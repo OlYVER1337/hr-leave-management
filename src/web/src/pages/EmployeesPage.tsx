@@ -267,7 +267,7 @@ export function EmployeesPage() {
     if (!availableRoles.some((item) => item.code === 'Manager')) return;
     if (roleAssignments.some((item) => item.roleCode === 'Manager')) return;
     if (!window.confirm(
-      `Cấp quyền Quản lý trực tiếp cho ${roleTarget.fullName}? Quyền chỉ gồm đọc hồ sơ/đơn của Team và quyết định đơn trong Team; không có quyền HR hoặc xem toàn công ty.`,
+      `Cấp quyền Quản lý trực tiếp cho ${roleTarget.fullName}? Quyền chỉ gồm đọc hồ sơ/đơn của Team và quyết định đơn trong Team; không có quyền HR hoặc xem toàn công ty. Quyền mới có hiệu lực sau khi nhân viên đăng nhập hoặc refresh token.`,
     )) return;
 
     setRoleSaving(true);
@@ -289,7 +289,7 @@ export function EmployeesPage() {
   async function onRevokeManagerRole() {
     if (!roleTarget) return;
     if (!window.confirm(
-      `Thu hồi quyền Quản lý của ${roleTarget.fullName}? Chỉ tiếp tục sau khi đã bàn giao toàn bộ nhân viên báo cáo trực tiếp.`,
+      `Thu hồi quyền Quản lý của ${roleTarget.fullName}? Chỉ tiếp tục sau khi đã bàn giao toàn bộ nhân viên báo cáo trực tiếp. Access token đang phát hành có thể còn hiệu lực đến khi hết hạn.`,
     )) return;
 
     setRoleSaving(true);
@@ -415,6 +415,7 @@ export function EmployeesPage() {
       <div className="role-management-content">
         <div className="inline-alert alert-warning">
           Vai trò có thể cấp ở đây chỉ là <strong>Quản lý trực tiếp</strong>: xem nhân viên và đơn nghỉ trong Team, tạo đơn cho bản thân và duyệt/từ chối đơn của Team. Không có quyền HR, Auditor hoặc scope All.
+          Thay đổi quyền được tính lại khi nhân viên đăng nhập hoặc refresh token; access token đã phát hành có thể còn hiệu lực đến khi hết hạn.
         </div>
         {roleError && <div className="inline-alert alert-warning" role="alert">{roleError}</div>}
 
