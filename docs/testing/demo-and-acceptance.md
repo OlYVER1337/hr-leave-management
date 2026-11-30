@@ -1,6 +1,6 @@
 # Kịch bản demo, kết quả kiểm thử và checklist nghiệm thu
 
-> **Snapshot ngày 27/11/2026:** `master` hiện tại là `edd71414809d155261498836763ab44000e712e5` (PR #22 chỉ cập nhật tài liệu). API Employees/direct reports đã hợp nhất qua [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19); đồng bộ pageSize đã merge qua [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20) và [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21). Regression HR/Leave/Web đã chạy trên cùng master SHA `edd71414809d155261498836763ab44000e712e5`: HR 162/162, Leave 129/129, Web 107/107; tổng 398/398, 0 failed/0 skipped. `npm audit` báo 0 vulnerabilities; TypeScript và Vite production build thành công. Người dùng xác nhận nghiệm thu runtime cả bốn màn hình phân trang. Approval benchmark arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`; không gắn nó vào master HEAD mới. Không có CI/CD theo quyết định dự án. Chi tiết ở Mục 7.2, 7.5 và 7.8.
+> **Snapshot ngày 30/11/2026:** `master` tại thời điểm mở hạng mục health là `462dd52dfb57a1c46aae4bffbdc044acee06b196` (PR #25 đã thống nhất ANNUAL về 12 ngày). Regression HR/Leave/Web gần nhất trước thay đổi health là trên SHA `edd71414809d155261498836763ab44000e712e5`: HR 162/162, Leave 129/129, Web 107/107; tổng 398/398, 0 failed/0 skipped. `npm audit` báo 0 vulnerabilities; TypeScript và Vite production build thành công. Người dùng xác nhận nghiệm thu runtime cả bốn màn hình phân trang. Approval benchmark arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`; không gắn nó vào master HEAD mới. Không có CI/CD theo quyết định dự án. Chi tiết regression ở Mục 7.2; benchmark ở Mục 7.5 và 7.8.
 
 ## 1. Kết quả kiểm thử hồi quy và tích hợp (lịch sử — 03/11/2026)
 
@@ -369,6 +369,8 @@ Scenario hoàn tất khoảng 1,4 giây; tổng thời gian chạy k6 khoảng 3
 - Health endpoints đã được tách: `/health/live` chỉ xác nhận tiến trình còn sống; `/health/ready` kiểm tra SQL của service, đồng thời Leave kiểm tra HR `/health/ready`; `/health` giữ alias readiness. Redis là optional, không tham gia readiness hoặc điều kiện khởi động service. Runtime verification khi SQL/Redis/HR outage vẫn cần thực hiện trên Compose stack.
 - HR HttpClient timeout 5 giây, chưa có circuit breaker/retry.
 - Hạn mức mặc định ANNUAL đã thống nhất 12 ngày giữa backend DemoDataSeeder, dữ liệu Demo của frontend và built-in fallback. Trong API mode, HR LeavePolicies vẫn là nguồn quota authoritative.
+- Health endpoint đã được tách trên feature branch: `/health/live` chỉ xác nhận tiến trình còn sống; `/health/ready` kiểm tra SQL của service, đồng thời Leave kiểm tra HR `/health/ready`; `/health` giữ alias readiness. Redis không thuộc readiness và không còn là điều kiện `depends_on`.
+- Runtime verification health trên Compose stack chưa thực hiện: cần xác nhận liveness 200/readiness 503 khi SQL dừng, Leave readiness 503 khi HR dừng, HR readiness vẫn 200 khi chỉ Redis dừng và hệ thống phục hồi sau khi bật lại dependency. Chỉ thực hiện trên stack kiểm thử cô lập.
 
 Thứ tự và tiêu chí hoàn thành được theo dõi ở [planning/BACKLOG.md](../planning/BACKLOG.md).
 
