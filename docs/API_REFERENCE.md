@@ -226,5 +226,5 @@ Application errors dùng Problem Details (application/problem+json). Client nên
 
 - Export/report backend riêng; KPI hiện tổng hợp từ các API hiện có.
 - Notification API/backend delivery.
-- Role/Permission catalog CRUD và React UI quản trị grants; hiện chỉ có baseline seeds và UserRole assignment APIs.
+- Role/Permission catalog CRUD chưa có. React Role Assignment UI đang ở feature branch `feature/hr-role-assignment-ui` (chưa merge), hiện chỉ cấp/thu hồi Manager theo allowlist Self/Team; không phải UI quản trị grants tùy ý.
 - API/worker đồng bộ tất cả LeaveBalance khi policy thay đổi.
