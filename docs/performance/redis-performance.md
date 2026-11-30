@@ -124,14 +124,23 @@ khi chạy; kiểm tra có HR/Manager hoạt động và cấu hình email/mật
 `.env`. Kết quả workload này cần được báo cáo riêng, không gộp vào số liệu
 catalog bên dưới.
 
+Chạy Workforce trên Compose project `hrbench` bằng runner có kiểm tra SHA:
+
 ```powershell
-docker compose @compose run --rm -e VUS=50 -e DURATION=5m k6 run /scripts/workforce.js
-docker compose @compose run --rm -e VUS=100 -e DURATION=5m k6 run /scripts/workforce.js
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 50 -PageSize 50 -Year 2026
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 100 -PageSize 50 -Year 2026
 ```
 
-Chạy lại hai mức trên khi `CACHE_ENABLED=false` nếu cần so sánh ON/OFF. Dùng
-Compose project `hrbench` cô lập như các lệnh bên trên. Đã chạy workforce
-benchmark Redis ON ngày 03/11/2026 trên 1.000 nhân viên và 5.000 đơn nghỉ:
+Chuẩn bị seed 1.000 nhân viên/5.000 đơn và credentials HR/Manager trong `.env`
+trước khi chạy. Runner build/recreate HR và Leave từ commit hiện tại, giữ
+nguyên database volume và không seed/xóa dữ liệu. Mỗi lượt lưu raw + summary
+JSON kèm Git SHA đầy đủ; chi tiết ở
+[validation guide](../testing/dynamic-authorization-validation.md#102-gắn-git-sha-cho-lần-chạy-tiếp-theo).
+
+Chạy tuần tự. Nếu cần A/B Redis ON/OFF, giữ source SHA, seed, page size, VU và
+duration đồng nhất; chỉ thay đổi `CACHE_ENABLED` rồi recreate HR/Leave trước
+lượt tiếp theo. Đã chạy workforce benchmark Redis ON ngày 03/11/2026 trên
+1.000 nhân viên và 5.000 đơn nghỉ:
 
 | VU | Thời lượng | Requests | RPS | p50 (ms) | p95 (ms) | HTTP lỗi |
 |---:|---:|---:|---:|---:|---:|---:|
