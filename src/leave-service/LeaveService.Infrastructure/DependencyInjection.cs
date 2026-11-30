@@ -1,5 +1,6 @@
 using LeaveService.Application.Abstractions;
 using LeaveService.Infrastructure.Clients;
+using LeaveService.Infrastructure.HealthChecks;
 using LeaveService.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -18,13 +19,18 @@ public static class DependencyInjection
         var hrServiceUrl = configuration["Services:Hr"]
             ?? throw new InvalidOperationException("Configuration 'Services:Hr' is required.");
 
-        services.AddDbContext<LeaveDbContext>(options => options.UseSqlServer(connectionString));
+        services.AddDbContextFactory<LeaveDbContext>(options => options.UseSqlServer(connectionString));
         services.AddScoped<ILeaveRequestRepository, LeaveRequestRepository>();
         services.AddScoped<HrCallMetrics>();
         services.AddHttpClient<ILeaveHrClient, HrServiceClient>(client =>
         {
             client.BaseAddress = new Uri(hrServiceUrl);
             client.Timeout = TimeSpan.FromSeconds(5);
+        });
+        services.AddHttpClient(HrServiceHealthCheck.HttpClientName, client =>
+        {
+            client.BaseAddress = new Uri(hrServiceUrl);
+            client.Timeout = TimeSpan.FromSeconds(2);
         });
         services.AddSingleton(TimeProvider.System);
         return services;
