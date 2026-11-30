@@ -758,6 +758,61 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
             2,
             await verifyContext.LeaveRequestHistories.CountAsync(item => item.LeaveRequestId == request.Id));
     }
+
+    // Calendar chỉ trả đơn Pending/Approved trong phạm vi Self/Team và không nạp balance/history.
+    [LeaveSqlFact]
+    public async Task ListCalendarAsync_ReturnsOnlyVisibleActiveRequestsInDateRange()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var selfEmployeeId = managerId;
+        var outsideEmployeeId = Guid.NewGuid();
+        var from = new DateOnly(2026, 1, 1);
+        var to = new DateOnly(2026, 1, 31);
+
+        LeaveRequest CreateRequest(Guid employeeId, LeaveRequestStatus status, DateOnly startDate) =>
+            new()
+            {
+                EmployeeId = employeeId,
+                DepartmentId = 3,
+                LeaveTypeId = 2,
+                StartDate = startDate,
+                EndDate = startDate,
+                TotalDays = 1m,
+                Reason = "Calendar projection test",
+                Status = status,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+
+        var teamPending = CreateRequest(teamEmployeeId, LeaveRequestStatus.Pending, new DateOnly(2026, 1, 5));
+        var selfApproved = CreateRequest(selfEmployeeId, LeaveRequestStatus.Approved, new DateOnly(2026, 1, 8));
+        var teamRejected = CreateRequest(teamEmployeeId, LeaveRequestStatus.Rejected, new DateOnly(2026, 1, 12));
+        var teamOutsideRange = CreateRequest(teamEmployeeId, LeaveRequestStatus.Approved, new DateOnly(2026, 2, 1));
+        var outsidePending = CreateRequest(outsideEmployeeId, LeaveRequestStatus.Pending, new DateOnly(2026, 1, 15));
+
+        await using (var context = _fixture.CreateContext())
+        {
+            context.LeaveRequests.AddRange(
+                teamPending, selfApproved, teamRejected, teamOutsideRange, outsidePending);
+            await context.SaveChangesAsync();
+        }
+
+        await using var queryContext = _fixture.CreateContext();
+        var result = await new LeaveRequestRepository(queryContext).ListCalendarAsync(
+            managerId,
+            ManagerAccess(),
+            [teamEmployeeId],
+            from,
+            to);
+
+        Assert.Equal(2, result.Count);
+        Assert.Contains(result, item => item.Id == teamPending.Id);
+        Assert.Contains(result, item => item.Id == selfApproved.Id);
+        Assert.DoesNotContain(result, item => item.Id == teamRejected.Id);
+        Assert.DoesNotContain(result, item => item.Id == teamOutsideRange.Id);
+        Assert.DoesNotContain(result, item => item.Id == outsidePending.Id);
+    }
+
 }
 
 public sealed class LeaveSqlFactAttribute : FactAttribute
