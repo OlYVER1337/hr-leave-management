@@ -1,0 +1,32 @@
+{
+  "workload": "employee-and-leave-reads",
+  "vus": 50,
+  "duration": "5m",
+  "page_size": 50,
+  "git_sha": "e147249170e1ccc08aa7070bafbb48d8bfef8342",
+  "image_tag": "not-provided",
+  "fixture": {
+    "name": "workforce-1000x5-v1",
+    "employees": 1000,
+    "leave_requests": 5000,
+    "managers": 25
+  },
+  "year": 2026,
+  "requests": 137975,
+  "rps": 459.9166666666667,
+  "p50_ms": 5.334439,
+  "p95_ms": 20.066599399999976,
+  "error_rate": 0,
+  "http_errors": 0,
+  "hr_direct_requests": 34495,
+  "hr_direct_total_time_ms": 224216.14990099863,
+  "hr_direct_avg_ms": 6.499960861023297,
+  "hr_direct_p95_ms": 11.275960099999965,
+  "leave_to_hr_calls": 34494,
+  "leave_to_hr_calls_per_second": 114.98,
+  "leave_api_requests": 103480,
+  "leave_to_hr_calls_per_leave_request": 0.33333977580208735,
+  "leave_to_hr_total_time_ms": 86986.2500000004,
+  "leave_to_hr_avg_ms": 2.5217791499971125,
+  "leave_to_hr_p95_ms": 4.98
+}
