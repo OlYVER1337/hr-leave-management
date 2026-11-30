@@ -31,6 +31,8 @@ public sealed class LeaveDbContext(DbContextOptions<LeaveDbContext> options) : D
         builder.Entity<LeaveRequest>(entity =>
         {
             entity.HasIndex(item => new { item.EmployeeId, item.Status, item.StartDate, item.EndDate });
+            // Phục vụ Calendar theo Status + khoảng StartDate cho scope All.
+            entity.HasIndex(item => new { item.Status, item.StartDate });
             entity.Property(item => item.TotalDays).HasPrecision(6, 1);
             entity.Property(item => item.Reason).HasMaxLength(1000).IsRequired();
             entity.Property(item => item.Status).HasConversion<string>().HasMaxLength(20);
