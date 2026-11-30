@@ -28,17 +28,30 @@ function Invoke-Compose {
         "-f", "docker-compose.loadtest.yml"
     ) + $Arguments
 
-    # Do not redirect native stderr (2>&1): Windows PowerShell 5.1 converts
-    # Docker progress lines into NativeCommandError records, which can terminate
-    # the script under Stop even when Compose itself succeeds. Let stderr stream
-    # directly to the terminal; capture stdout only for fixture verification.
-    $composeOutput = @(& docker compose @composeArguments)
-    $composeExitCode = $LASTEXITCODE
-    if ($composeExitCode -ne 0) {
-        throw "docker compose failed (exit code $composeExitCode): $($Arguments -join ' '). See Docker stderr above for the underlying error."
-    }
+    # Redirect native stderr to a file, not a PowerShell error stream.
+    # Windows PowerShell 5.1 can turn Docker stderr into NativeCommandError and
+    # terminate this script when ErrorActionPreference=Stop.
+    $stderrPath = [System.IO.Path]::GetTempFileName()
+    try {
+        $composeOutput = @(& docker compose @composeArguments 2> $stderrPath)
+        $composeExitCode = $LASTEXITCODE
+        $composeStderr = Get-Content -LiteralPath $stderrPath -Raw
 
-    return $composeOutput
+        if (-not [string]::IsNullOrWhiteSpace($composeStderr)) {
+            Write-Host $composeStderr.TrimEnd()
+        }
+
+        if ($composeExitCode -ne 0) {
+            $stdoutText = ($composeOutput | ForEach-Object { "$_" }) -join [Environment]::NewLine
+            $details = @($stdoutText, $composeStderr.Trim()) -join [Environment]::NewLine
+            throw "docker compose failed (exit code $composeExitCode): $($Arguments -join ' ')$([Environment]::NewLine)$details"
+        }
+
+        return $composeOutput
+    }
+    finally {
+        Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # Chỉ benchmark source đã commit; không gắn SHA của HEAD cho code chưa commit.
@@ -167,10 +180,19 @@ $k6Arguments = @(
     "-e", "REPORT_SUMMARY_JSON=/reports/$summaryReportName",
     "k6", "run", "/scripts/workforce.js"
 )
-# Let native stderr stream directly to the terminal. Do not use 2>&1 here:
-# Windows PowerShell 5.1 converts Docker/k6 progress into NativeCommandError.
-& docker compose @k6Arguments
-$k6ExitCode = $LASTEXITCODE
+# Keep native stderr out of the PowerShell error stream on Windows PowerShell 5.1.
+$k6StderrPath = [System.IO.Path]::GetTempFileName()
+try {
+    & docker compose @k6Arguments 2> $k6StderrPath
+    $k6ExitCode = $LASTEXITCODE
+    $k6Stderr = Get-Content -LiteralPath $k6StderrPath -Raw
+    if (-not [string]::IsNullOrWhiteSpace($k6Stderr)) {
+        Write-Host $k6Stderr.TrimEnd()
+    }
+}
+finally {
+    Remove-Item -LiteralPath $k6StderrPath -Force -ErrorAction SilentlyContinue
+}
 
 # Kiểm tra provenance trên cả raw export và summary, kể cả khi ngưỡng k6 fail.
 if (-not (Test-Path -LiteralPath $rawReportPath)) {
