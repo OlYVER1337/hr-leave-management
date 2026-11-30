@@ -74,9 +74,30 @@ Workload phân phối request đến HR Employees, Leave Requests, Leave Calenda
 
 Runner PowerShell tự lấy Git SHA đầy đủ từ `HEAD`, build/recreate HR và Leave
 từ working tree đã commit, chờ hai service ready, truyền `GIT_SHA` vào k6 và
-xác minh SHA trong cả raw JSON lẫn summary JSON. Trước khi chạy, cần có file
-`.env` với tài khoản HR/Manager và seed dữ liệu load-test đã được chuẩn bị
-trên Compose project cô lập `hrbench`.
+xác minh SHA trong cả raw JSON lẫn summary JSON. Runner cũng kiểm tra fixture
+trước khi chạy: bắt buộc đúng 1.000 nhân viên load-test, 5.000 đơn
+`LOADTEST:` và 25 Manager. Fixture này khớp quy mô benchmark v4; runner sẽ
+dừng nếu database còn fixture Approval 5.000 × 20 hoặc số liệu khác.
+
+Calendar có projection riêng: chỉ lấy trường mà giao diện lịch sử dụng,
+không tải `YearAllocations`, `LeaveBalances` hoặc lịch sử của từng đơn.
+Truy vấn vẫn áp dụng scope Self/Team/All, chỉ lấy Pending/Approved trong
+khoảng ngày, và sử dụng index `Status, StartDate`.
+
+Trước lần chạy đầu tiên hoặc sau khi Approval benchmark đã seed dataset lớn,
+hãy chuẩn bị fixture Workforce chuẩn trên Compose project cô lập `hrbench`:
+
+```powershell
+docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml cp .\\scripts\\load-test\\seed-scale-data.sql sqlserver:/tmp/seed-scale-data.sql
+
+docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml exec -T sqlserver /bin/bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d master -v EmployeeCount=1000 RequestsPerEmployee=5 ManagerCount=25 PendingPercent=25 -i /tmp/seed-scale-data.sql'
+```
+
+Seed chuẩn xóa đơn `LOADTEST:` và balances của toàn bộ namespace
+`loadtest.user.*`, sau đó giữ lại 1.000 nhân viên mục tiêu. Khi thu nhỏ fixture,
+seed xóa nhân viên load-test dư cùng các UserRole/RefreshToken/audit references
+của họ. Seed sẽ dừng thay vì xóa nếu nhân viên dư còn đơn nghỉ không mang marker
+`LOADTEST:`. Chỉ chạy trên project `hrbench`, không chạy trên database thật.
 
 Chạy tuần tự hai mức tải:
 
