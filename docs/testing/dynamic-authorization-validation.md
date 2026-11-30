@@ -74,8 +74,11 @@ Workload phân phối request đến HR Employees, Leave Requests, Leave Calenda
 
 Runner PowerShell tự lấy Git SHA đầy đủ từ `HEAD`, build/recreate HR và Leave
 từ working tree đã commit, chờ hai service ready, truyền `GIT_SHA` vào k6 và
-xác minh SHA trong cả raw JSON lẫn summary JSON. Runner cũng kiểm tra fixture
-trước khi chạy: bắt buộc đúng 1.000 nhân viên load-test, 5.000 đơn
+xác minh SHA trong cả raw JSON lẫn summary JSON. Bước kiểm tra fixture dùng
+`verify-workforce-fixture.sql` và `verify-workforce-fixture.sh` được copy vào
+container SQL; cách này tránh truyền SQL inline qua nhiều lớp quoting trên
+PowerShell/Docker/Bash. Khi Compose thất bại, runner giữ lại stdout/stderr trong
+thông báo lỗi. Runner cũng kiểm tra fixture trước khi chạy: bắt buộc đúng 1.000 nhân viên load-test, 5.000 đơn
 `LOADTEST:` và 25 Manager. Fixture này khớp quy mô benchmark v4; runner sẽ
 dừng nếu database còn fixture Approval 5.000 × 20 hoặc số liệu khác.
 
