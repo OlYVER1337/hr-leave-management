@@ -339,6 +339,31 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
         grantedByEmployeeId: null,
       },
     ]);
+    vi.mocked(grantEmployeeRole).mockImplementation(async () => {
+      vi.mocked(getEmployeeRoles).mockResolvedValue([
+        {
+          roleCode: 'Employee',
+          roleName: 'Nhân viên',
+          grantedAtUtc: '2026-01-01T00:00:00Z',
+          expiresAtUtc: null,
+          grantedByEmployeeId: null,
+        },
+        {
+          roleCode: 'Manager',
+          roleName: 'Quản lý',
+          grantedAtUtc: '2026-11-30T08:00:00Z',
+          expiresAtUtc: null,
+          grantedByEmployeeId: 'hr-1',
+        },
+      ]);
+      return {
+        roleCode: 'Manager',
+        roleName: 'Quản lý',
+        grantedAtUtc: '2026-11-30T08:00:00Z',
+        expiresAtUtc: null,
+        grantedByEmployeeId: 'hr-1',
+      };
+    });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(<EmployeesPage />);
@@ -355,6 +380,7 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
     await user.click(screen.getByRole('button', { name: 'Cấp vai trò Manager' }));
 
     await waitFor(() => expect(grantEmployeeRole).toHaveBeenCalledWith(manager.id, 'Manager'));
+    expect(await screen.findByText('Nhân viên đã có quyền Quản lý trực tiếp.')).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledOnce();
     confirm.mockRestore();
   });
