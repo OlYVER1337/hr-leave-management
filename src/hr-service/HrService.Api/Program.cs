@@ -4,7 +4,9 @@ using HrService.Application.Services;
 using HrService.Infrastructure.Authentication;
 using HrService.Infrastructure;
 using HrService.Infrastructure.Persistence;
+using HrService.Infrastructure.HealthChecks;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using System.Security.Claims;
 using System.Text;
@@ -16,7 +18,8 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<SqlServerHealthCheck>("sql", tags: ["ready"]);
 builder.Services.AddScoped<DepartmentService>();
 builder.Services.AddScoped<EmployeeService>();
 builder.Services.AddScoped<LeaveCatalogService>();
@@ -79,7 +82,20 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    // Liveness informa se o processo está ativo; não consulta dependências.
+    Predicate = _ => false
+});
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
+// Mantém /health como alias de readiness para clientes e scripts existentes.
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
 app.MapControllers();
 
 app.Run();
