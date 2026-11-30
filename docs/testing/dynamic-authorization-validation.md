@@ -88,7 +88,7 @@ Trước lần chạy đầu tiên hoặc sau khi Approval benchmark đã seed d
 hãy chuẩn bị fixture Workforce chuẩn trên Compose project cô lập `hrbench`:
 
 ```powershell
-docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml cp .\\scripts\\load-test\\seed-scale-data.sql sqlserver:/tmp/seed-scale-data.sql
+docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml cp .\scripts\load-test\seed-scale-data.sql sqlserver:/tmp/seed-scale-data.sql
 
 docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml exec -T sqlserver /bin/bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d master -v EmployeeCount=1000 RequestsPerEmployee=5 ManagerCount=25 PendingPercent=25 -i /tmp/seed-scale-data.sql'
 ```
