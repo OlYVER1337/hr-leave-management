@@ -11,26 +11,61 @@ namespace HrService.Tests;
 public sealed class UserRoleServiceTests
 {
     private static readonly DateTimeOffset Now =
-        new(2026, 11, 11, 8, 0, 0, TimeSpan.Zero);
+        new(2026, 11, 30, 8, 0, 0, TimeSpan.Zero);
 
-    // Grant hợp lệ trong phạm vi quyền actor phải tạo assignment và audit record.
+    private static readonly PermissionScopeGrant[] ManagerGrants =
+    [
+        new("employees.read", "Self"),
+        new("employees.read", "Team"),
+        new("leaves.read", "Self"),
+        new("leaves.read", "Team"),
+        new("leaves.create", "Self"),
+        new("leaves.cancel", "Self"),
+        new("leaves.decide", "Team")
+    ];
+
+    // Danh sách cấp quyền chỉ hiển thị Manager; HR và Auditor có phạm vi rộng không xuất hiện.
     [Fact]
-    public async Task GrantAsync_AddsAssignmentAndAuditWhenGrantIsWithinActorAccess()
+    public async Task GetAvailableRolesAsync_ReturnsOnlySafeManagerRole()
+    {
+        var actorId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.ListActiveRolesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([manager, CreateRole("HR"), CreateRole("Auditor")]);
+        repository.Setup(item => item.GetRolePermissionScopesAsync(
+                manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ManagerGrants);
+
+        var service = CreateService(repository, new Mock<IUnitOfWork>(), RoleManagerActorGrants());
+
+        var roles = await service.GetAvailableRolesAsync(actorId);
+
+        var role = Assert.Single(roles);
+        Assert.Equal("Manager", role.Code);
+    }
+
+    // Chỉ nhân viên đã phân loại Manager, đang active và không có role đặc quyền khác mới được cấp Manager.
+    [Fact]
+    public async Task GrantAsync_AddsTeamScopedManagerAssignmentAndAudit()
     {
         var actorId = Guid.NewGuid();
         var targetId = Guid.NewGuid();
-        var role = CreateRole("Auditor");
+        var manager = CreateRole("Manager");
         UserRole? addedAssignment = null;
         AuthzAuditLog? addedAudit = null;
         var repository = new Mock<IUserRoleRepository>();
         repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Employee { Id = targetId, IsActive = true });
-        repository.Setup(item => item.GetRoleByCodeAsync("Auditor", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(role);
-        repository.Setup(item => item.GetRolePermissionScopesAsync(role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("employees.read", "All")]);
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
+        repository.Setup(item => item.GetRolePermissionScopesAsync(manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ManagerGrants);
+        repository.Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<UserRole>());
         repository.Setup(item => item.GetUnrevokedAssignmentAsync(
-                targetId, role.Id, It.IsAny<CancellationToken>()))
+                targetId, manager.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserRole?)null);
         repository.Setup(item => item.Add(It.IsAny<UserRole>()))
             .Callback<UserRole>(assignment => addedAssignment = assignment);
@@ -39,58 +74,232 @@ public sealed class UserRoleServiceTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
+
         var service = CreateService(
             repository,
             unitOfWork,
-            [
-                new PermissionScopeGrant("roles.manage", "All"),
-                new PermissionScopeGrant("employees.read", "All")
-            ]);
+            [..RoleManagerActorGrants(), ..ManagerGrants]);
 
         var result = await service.GrantAsync(
             actorId,
             targetId,
-            new GrantUserRoleRequest(" Auditor ", null));
+            new GrantUserRoleRequest(" Manager ", null));
 
-        Assert.Equal("Auditor", result.RoleCode);
+        Assert.Equal("Manager", result.RoleCode);
         Assert.Equal(targetId, addedAssignment?.EmployeeId);
-        Assert.Equal(role.Id, addedAssignment?.RoleId);
+        Assert.Equal(manager.Id, addedAssignment?.RoleId);
         Assert.Equal(actorId, addedAssignment?.GrantedByEmployeeId);
         Assert.Equal(Now.UtcDateTime, addedAssignment?.GrantedAtUtc);
+        Assert.Null(addedAssignment?.ExpiresAtUtc);
         Assert.Equal("USER_ROLE_GRANTED", addedAudit?.Action);
         Assert.Equal(actorId, addedAudit?.ActorEmployeeId);
         Assert.Equal(targetId, addedAudit?.TargetEmployeeId);
         Assert.Equal("UserRole", addedAudit?.TargetType);
         Assert.NotNull(addedAudit?.AfterJson);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // Assignment hết hạn được gia hạn trên bản ghi hiện tại và audit phải giữ trạng thái trước cập nhật.
+    // Không cấp quyền Manager cho nhân viên vẫn đang có phân loại hồ sơ là Employee.
     [Fact]
-    public async Task GrantAsync_RenewsExpiredAssignmentInPlaceAndAuditsPreviousState()
+    public async Task GrantAsync_RejectsEmployeeWhoseProfileIsNotManager()
     {
         var actorId = Guid.NewGuid();
         var targetId = Guid.NewGuid();
-        var role = CreateRole("Auditor");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Employee, IsActive = true });
+        var service = CreateService(
+            repository,
+            new Mock<IUnitOfWork>(),
+            RoleManagerActorGrants());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.GrantAsync(actorId, targetId, new GrantUserRoleRequest("Manager", null)));
+
+        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
+    }
+
+    // API không chấp nhận HR, Auditor hoặc role bất kỳ khác dù người gọi có roles.manage.
+    [Fact]
+    public async Task GrantAsync_RejectsPrivilegedOrUnapprovedRole()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        var service = CreateService(
+            repository,
+            new Mock<IUnitOfWork>(),
+            RoleManagerActorGrants());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.GrantAsync(actorId, targetId, new GrantUserRoleRequest("HR", null)));
+
+        repository.Verify(item => item.GetRoleByCodeAsync(
+            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
+    }
+
+    // Nếu catalog bị chỉnh để Manager có thêm scope/quyền All, service phải fail closed.
+    [Fact]
+    public async Task GrantAsync_RejectsManagerRoleWhenCatalogGrantsBroaderPermissions()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
+        repository.Setup(item => item.GetRolePermissionScopesAsync(manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([..ManagerGrants, new PermissionScopeGrant("employees.read", "All")]);
+        repository.Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<UserRole>());
+        var service = CreateService(
+            repository,
+            new Mock<IUnitOfWork>(),
+            [..RoleManagerActorGrants(), ..ManagerGrants]);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.GrantAsync(actorId, targetId, new GrantUserRoleRequest("Manager", null)));
+
+        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
+    }
+
+    // Không cộng dồn Manager lên người đang có role HR/Auditor hoặc role đặc quyền khác.
+    [Fact]
+    public async Task GrantAsync_RejectsManagerWhenTargetHasAnotherPrivilegedRole()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
+        repository.Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new UserRole { Role = CreateRole("Auditor") }]);
+        var service = CreateService(
+            repository,
+            new Mock<IUnitOfWork>(),
+            [..RoleManagerActorGrants(), ..ManagerGrants]);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.GrantAsync(actorId, targetId, new GrantUserRoleRequest("Manager", null)));
+
+        repository.Verify(item => item.GetRolePermissionScopesAsync(
+            manager.Id, It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
+    }
+
+    // Người gọi phải có đủ quyền quản lý cả các scope mà Manager được cấp.
+    [Fact]
+    public async Task GrantAsync_RejectsManagerWhenActorCannotGrantTeamScope()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
+        repository.Setup(item => item.GetRolePermissionScopesAsync(manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ManagerGrants);
+        repository.Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<UserRole>());
+        var actorGrants = RoleManagerActorGrants()
+            .Concat(ManagerGrants.Where(grant => grant.Scope != "Team"))
+            .ToArray();
+        var service = CreateService(repository, new Mock<IUnitOfWork>(), actorGrants);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.GrantAsync(actorId, targetId, new GrantUserRoleRequest("Manager", null)));
+
+        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
+    }
+
+    // Không tự gán quyền cho chính mình.
+    [Fact]
+    public async Task GrantAsync_RejectsSelfAssignment()
+    {
+        var actorId = Guid.NewGuid();
+        var repository = new Mock<IUserRoleRepository>();
+        var service = CreateService(repository, new Mock<IUnitOfWork>(), RoleManagerActorGrants());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            service.GrantAsync(actorId, actorId, new GrantUserRoleRequest("Manager", null)));
+
+        repository.Verify(
+            item => item.GetEmployeeByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    // Manager không nhận thời hạn tự hết hạn để tránh một đội nhóm bị mất người duyệt bất ngờ.
+    [Fact]
+    public async Task GrantAsync_RejectsAutomaticExpirationForManager()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
+        repository.Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<UserRole>());
+        var service = CreateService(
+            repository,
+            new Mock<IUnitOfWork>(),
+            [..RoleManagerActorGrants(), ..ManagerGrants]);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.GrantAsync(
+                actorId,
+                targetId,
+                new GrantUserRoleRequest("Manager", Now.AddDays(30))));
+
+        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
+    }
+
+    // Gia hạn assignment Manager hết hạn trên chính row hiện tại và ghi lại trạng thái trước đó.
+    [Fact]
+    public async Task GrantAsync_RenewsExpiredManagerAssignmentWithoutIntroducingExpiry()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
         var existing = new UserRole
         {
             Id = 12,
             EmployeeId = targetId,
-            RoleId = role.Id,
-            Role = role,
-            GrantedAtUtc = Now.AddDays(-20).UtcDateTime,
+            RoleId = manager.Id,
+            Role = manager,
+            GrantedAtUtc = Now.AddDays(-60).UtcDateTime,
             ExpiresAtUtc = Now.AddDays(-1).UtcDateTime
         };
         AuthzAuditLog? audit = null;
         var repository = new Mock<IUserRoleRepository>();
         repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Employee { Id = targetId, IsActive = true });
-        repository.Setup(item => item.GetRoleByCodeAsync("Auditor", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(role);
-        repository.Setup(item => item.GetRolePermissionScopesAsync(role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("employees.read", "All")]);
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
+        repository.Setup(item => item.GetRolePermissionScopesAsync(manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ManagerGrants);
+        repository.Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<UserRole>());
         repository.Setup(item => item.GetUnrevokedAssignmentAsync(
-                targetId, role.Id, It.IsAny<CancellationToken>()))
+                targetId, manager.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         repository.Setup(item => item.Add(It.IsAny<AuthzAuditLog>()))
             .Callback<AuthzAuditLog>(value => audit = value);
@@ -100,19 +309,16 @@ public sealed class UserRoleServiceTests
         var service = CreateService(
             repository,
             unitOfWork,
-            [
-                new PermissionScopeGrant("roles.manage", "All"),
-                new PermissionScopeGrant("employees.read", "All")
-            ]);
+            [..RoleManagerActorGrants(), ..ManagerGrants]);
 
         var result = await service.GrantAsync(
             actorId,
             targetId,
-            new GrantUserRoleRequest("Auditor", Now.AddDays(30)));
+            new GrantUserRoleRequest("Manager", null));
 
-        Assert.Equal("Auditor", result.RoleCode);
+        Assert.Equal("Manager", result.RoleCode);
         Assert.Equal(Now.UtcDateTime, existing.GrantedAtUtc);
-        Assert.Equal(Now.AddDays(30).UtcDateTime, existing.ExpiresAtUtc);
+        Assert.Null(existing.ExpiresAtUtc);
         Assert.Equal(actorId, existing.GrantedByEmployeeId);
         Assert.Null(existing.RevokedAtUtc);
         Assert.Equal("USER_ROLE_RENEWED", audit?.Action);
@@ -121,173 +327,81 @@ public sealed class UserRoleServiceTests
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // Actor không được cấp role có quyền vượt quá permission scope mà chính họ được phép quản lý.
+    // Không thu hồi Employee, HR hoặc Auditor qua giao diện HR thông thường.
     [Fact]
-    public async Task GrantAsync_RejectsGrantThatExceedsActorsPermissionScope()
+    public async Task RevokeAsync_RejectsRolesOutsideManagerAllowlist()
     {
         var actorId = Guid.NewGuid();
         var targetId = Guid.NewGuid();
-        var role = CreateRole("WideReader");
         var repository = new Mock<IUserRoleRepository>();
-        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Employee { Id = targetId, IsActive = true });
-        repository.Setup(item => item.GetRoleByCodeAsync("WideReader", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(role);
-        repository.Setup(item => item.GetRolePermissionScopesAsync(role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("employees.read", "All")]);
-        var unitOfWork = new Mock<IUnitOfWork>();
-        var service = CreateService(
-            repository,
-            unitOfWork,
-            [
-                new PermissionScopeGrant("roles.manage", "All"),
-                new PermissionScopeGrant("employees.read", "Self")
-            ]);
+        var service = CreateService(repository, new Mock<IUnitOfWork>(), RoleManagerActorGrants());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
-            service.GrantAsync(
-                actorId,
-                targetId,
-                new GrantUserRoleRequest("WideReader", null)));
-
-        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
-        repository.Verify(item => item.Add(It.IsAny<AuthzAuditLog>()), Times.Never);
-        unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    // Không cho actor tự gán role cho chính mình.
-    [Fact]
-    public async Task GrantAsync_RejectsSelfAssignment()
-    {
-        var actorId = Guid.NewGuid();
-        var repository = new Mock<IUserRoleRepository>();
-        var service = CreateService(
-            repository,
-            new Mock<IUnitOfWork>(),
-            [new PermissionScopeGrant("roles.manage", "All")]);
-
-        await Assert.ThrowsAsync<ForbiddenException>(() =>
-            service.GrantAsync(
-                actorId,
-                actorId,
-                new GrantUserRoleRequest("HR", null)));
-
-        repository.Verify(
-            item => item.GetEmployeeByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    // Role có quyền quản lý role không được đặt thời hạn theo quy tắc bảo vệ administrator.
-    [Fact]
-    public async Task GrantAsync_RejectsExpirationForRoleThatGrantsRoleManagement()
-    {
-        var actorId = Guid.NewGuid();
-        var targetId = Guid.NewGuid();
-        var role = CreateRole("HR");
-        var repository = new Mock<IUserRoleRepository>();
-        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Employee { Id = targetId, IsActive = true });
-        repository.Setup(item => item.GetRoleByCodeAsync("HR", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(role);
-        repository.Setup(item => item.GetRolePermissionScopesAsync(role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("roles.manage", "All")]);
-        var service = CreateService(
-            repository,
-            new Mock<IUnitOfWork>(),
-            [new PermissionScopeGrant("roles.manage", "All")]);
-
-        await Assert.ThrowsAsync<RequestValidationException>(() =>
-            service.GrantAsync(
-                actorId,
-                targetId,
-                new GrantUserRoleRequest("HR", Now.AddDays(10))));
-
-        repository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Never);
-    }
-
-    // Không cho thu hồi assignment của administrator quản lý role cuối cùng còn hoạt động.
-    [Fact]
-    public async Task RevokeAsync_ProtectsLastActiveRoleManagementAdministrator()
-    {
-        var actorId = Guid.NewGuid();
-        var targetId = Guid.NewGuid();
-        var role = CreateRole("HR");
-        var assignment = new UserRole
-        {
-            EmployeeId = targetId,
-            RoleId = role.Id,
-            Role = role,
-            GrantedAtUtc = Now.AddDays(-20).UtcDateTime
-        };
-        var repository = new Mock<IUserRoleRepository>();
-        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Employee { Id = targetId, IsActive = true });
-        repository.Setup(item => item.GetRoleByCodeAsync("HR", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(role);
-        repository.Setup(item => item.GetUnrevokedAssignmentAsync(
-                targetId, role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(assignment);
-        repository.Setup(item => item.GetRolePermissionScopesAsync(role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("roles.manage", "All")]);
-        repository.Setup(item => item.HasOtherActiveRoleManagersAsync(
-                targetId, role.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-        var unitOfWork = new Mock<IUnitOfWork>();
-        var service = CreateService(
-            repository,
-            unitOfWork,
-            [new PermissionScopeGrant("roles.manage", "All")]);
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
             service.RevokeAsync(actorId, targetId, "HR"));
 
-        Assert.Null(assignment.RevokedAtUtc);
-        repository.Verify(item => item.Add(It.IsAny<AuthzAuditLog>()), Times.Never);
-        unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.GetEmployeeForUpdateByIdAsync(
+            It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    // Khi còn administrator khác, thu hồi phải lưu người thực hiện và audit.
+    // Không thể thu hồi quyền Manager khi còn nhân viên trực thuộc.
     [Fact]
-    public async Task RevokeAsync_RecordsActorAndAuditWhenAnotherAdministratorExists()
+    public async Task RevokeAsync_RejectsManagerWithActiveDirectReports()
     {
         var actorId = Guid.NewGuid();
         var targetId = Guid.NewGuid();
-        var role = CreateRole("HR");
+        var repository = new Mock<IUserRoleRepository>();
+        var employee = new Employee { Id = targetId, Role = Role.Manager, IsActive = true };
+        repository.Setup(item => item.GetEmployeeForUpdateByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        repository.Setup(item => item.HasDirectReportsAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var service = CreateService(repository, new Mock<IUnitOfWork>(), RoleManagerActorGrants());
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.RevokeAsync(actorId, targetId, "Manager"));
+
+        Assert.Equal(Role.Manager, employee.Role);
+        repository.Verify(item => item.Add(It.IsAny<AuthzAuditLog>()), Times.Never);
+    }
+
+    // Thu hồi Manager khi không còn nhân viên trực thuộc phải cập nhật cả UserRole và Role legacy.
+    [Fact]
+    public async Task RevokeAsync_RevokesManagerAndSynchronizesLegacyEmployeeRole()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var employee = new Employee { Id = targetId, Role = Role.Manager, IsActive = true };
         var assignment = new UserRole
         {
             EmployeeId = targetId,
-            RoleId = role.Id,
-            Role = role,
+            RoleId = manager.Id,
+            Role = manager,
             GrantedAtUtc = Now.AddDays(-20).UtcDateTime
         };
         AuthzAuditLog? audit = null;
         var repository = new Mock<IUserRoleRepository>();
-        repository.Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Employee { Id = targetId, IsActive = true });
-        repository.Setup(item => item.GetRoleByCodeAsync("HR", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(role);
+        repository.Setup(item => item.GetEmployeeForUpdateByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        repository.Setup(item => item.HasDirectReportsAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manager);
         repository.Setup(item => item.GetUnrevokedAssignmentAsync(
-                targetId, role.Id, It.IsAny<CancellationToken>()))
+                targetId, manager.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(assignment);
-        repository.Setup(item => item.GetRolePermissionScopesAsync(role.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("roles.manage", "All")]);
-        repository.Setup(item => item.HasOtherActiveRoleManagersAsync(
-                targetId, role.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         repository.Setup(item => item.Add(It.IsAny<AuthzAuditLog>()))
             .Callback<AuthzAuditLog>(value => audit = value);
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
-        var service = CreateService(
-            repository,
-            unitOfWork,
-            [new PermissionScopeGrant("roles.manage", "All")]);
+        var service = CreateService(repository, unitOfWork, RoleManagerActorGrants());
 
-        await service.RevokeAsync(actorId, targetId, "HR");
+        await service.RevokeAsync(actorId, targetId, "Manager");
 
         Assert.Equal(Now.UtcDateTime, assignment.RevokedAtUtc);
         Assert.Equal(actorId, assignment.RevokedByEmployeeId);
+        Assert.Equal(Role.Employee, employee.Role);
         Assert.Equal("USER_ROLE_REVOKED", audit?.Action);
         Assert.Equal(actorId, audit?.ActorEmployeeId);
         Assert.Equal(targetId, audit?.TargetEmployeeId);
@@ -295,6 +409,9 @@ public sealed class UserRoleServiceTests
         Assert.NotNull(audit?.AfterJson);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    private static IReadOnlyList<PermissionScopeGrant> RoleManagerActorGrants() =>
+        [new("roles.manage", "All")];
 
     private static UserRoleService CreateService(
         Mock<IUserRoleRepository> repository,
