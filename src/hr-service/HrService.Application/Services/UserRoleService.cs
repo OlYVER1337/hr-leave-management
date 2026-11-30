@@ -133,12 +133,14 @@ public sealed class UserRoleService(
                     "Không thể cấp thêm quyền Quản lý khi nhân viên đang có vai trò đặc quyền khác.");
             }
 
-            DateTime? expiresAtUtc = request.ExpiresAtUtc?.UtcDateTime;
-            if (expiresAtUtc.HasValue && expiresAtUtc.Value <= now)
+            if (request.ExpiresAtUtc.HasValue)
             {
-                throw ValidationError("expiresAtUtc", "Expiration must be later than the current UTC time.");
+                throw ValidationError(
+                    "expiresAtUtc",
+                    "Vai trò Manager được cấp không thời hạn; cần thu hồi thủ công sau khi bàn giao đội nhóm.");
             }
 
+            DateTime? expiresAtUtc = null;
             var targetGrants = await userRoleRepository.GetRolePermissionScopesAsync(
                 role.Id,
                 cancellationToken);
@@ -225,11 +227,23 @@ public sealed class UserRoleService(
             await RequireRoleManagementAsync(actorId, cancellationToken);
             EnsureNotSelf(actorId, employeeId);
 
-            var employee = await RequireEmployeeAsync(employeeId, cancellationToken);
             var normalizedRoleCode = roleCode?.Trim();
-            if (string.IsNullOrWhiteSpace(normalizedRoleCode))
+            if (!string.Equals(normalizedRoleCode, "Manager", StringComparison.OrdinalIgnoreCase))
             {
-                throw ValidationError("roleCode", "Role code is required.");
+                throw new ForbiddenException(
+                    "Từ màn hình nhân sự chỉ được thu hồi vai trò Manager; không được thu hồi Employee, HR hoặc Auditor.");
+            }
+
+            var employee = await userRoleRepository.GetEmployeeForUpdateByIdAsync(
+                employeeId,
+                cancellationToken)
+                ?? throw new NotFoundException($"Employee with id '{employeeId}' was not found.");
+
+            // Không để đội nhóm mất người có quyền duyệt khi còn báo cáo trực tiếp.
+            if (await userRoleRepository.HasDirectReportsAsync(employeeId, cancellationToken))
+            {
+                throw new ConflictException(
+                    "Không thể thu hồi vai trò Manager khi nhân viên còn nhân viên báo cáo trực tiếp. Hãy bàn giao đội nhóm trước.");
             }
 
             var role = await userRoleRepository.GetRoleByCodeAsync(
@@ -238,12 +252,6 @@ public sealed class UserRoleService(
             if (role is null)
             {
                 throw new NotFoundException($"Role '{normalizedRoleCode}' was not found.");
-            }
-
-            if (string.Equals(role.Code, "Employee", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new ConflictException(
-                    "Không thể thu hồi vai trò Employee mặc định của nhân viên.");
             }
 
             var assignment = await userRoleRepository.GetUnrevokedAssignmentAsync(
@@ -257,42 +265,16 @@ public sealed class UserRoleService(
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
-            var isCurrentlyEffective =
-                employee.IsActive &&
-                role.IsActive &&
-                (!assignment.ExpiresAtUtc.HasValue || assignment.ExpiresAtUtc.Value > now);
-
-            if (isCurrentlyEffective)
-            {
-                if (string.Equals(role.Code, "Manager", StringComparison.OrdinalIgnoreCase) &&
-                    await userRoleRepository.HasDirectReportsAsync(employeeId, cancellationToken))
-                {
-                    throw new ConflictException(
-                        "Không thể thu hồi vai trò Manager khi nhân viên còn nhân viên báo cáo trực tiếp. Hãy phân công lại đội nhóm trước.");
-                }
-
-                var roleGrants = await userRoleRepository.GetRolePermissionScopesAsync(
-                    role.Id,
-                    cancellationToken);
-                var grantsRoleManagement = roleGrants.Any(grant =>
-                    string.Equals(grant.PermissionCode, "roles.manage", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(grant.Scope, "All", StringComparison.OrdinalIgnoreCase));
-
-                if (grantsRoleManagement &&
-                    !await userRoleRepository.HasOtherActiveRoleManagersAsync(
-                        employeeId,
-                        role.Id,
-                        now,
-                        cancellationToken))
-                {
-                    throw new ConflictException(
-                        "Cannot revoke the last active role-management administrator.");
-                }
-            }
-
             var beforeJson = SerializeAssignment(assignment);
             assignment.RevokedByEmployeeId = actorId;
             assignment.RevokedAtUtc = now;
+
+            // Đồng bộ cột Role legacy trong cùng transaction với việc thu hồi RBAC.
+            // Nếu không, hồ sơ vẫn có thể được hiển thị/chọn như một Manager.
+            if (employee.Role == Role.Manager)
+            {
+                employee.Role = Role.Employee;
+            }
 
             userRoleRepository.Add(CreateAuditLog(
                 actorId,
