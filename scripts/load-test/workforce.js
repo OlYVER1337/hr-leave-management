@@ -224,6 +224,12 @@ export function handleSummary(data) {
     page_size: pageSize,
     git_sha: gitSha,
     image_tag: __ENV.IMAGE_TAG || 'not-provided',
+    fixture: {
+      name: __ENV.FIXTURE_NAME || 'not-provided',
+      employees: Number(__ENV.FIXTURE_EMPLOYEES || 0),
+      leave_requests: Number(__ENV.FIXTURE_REQUESTS || 0),
+      managers: Number(__ENV.FIXTURE_MANAGERS || 0),
+    },
     year,
     requests,
     rps: measuredSeconds > 0 ? requests / measuredSeconds : 0,
@@ -251,6 +257,7 @@ export function handleSummary(data) {
     page_size: pageSize,
     vus: vuCount,
     duration,
+    fixture: summary.fixture,
     year,
     generated_at_utc: new Date().toISOString(),
   };
