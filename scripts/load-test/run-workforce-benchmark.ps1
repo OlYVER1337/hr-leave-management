@@ -19,39 +19,112 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $repoRoot
 
+function ConvertTo-WindowsArgument {
+    param([AllowEmptyString()][string]$Value)
+
+    if ($Value.Length -gt 0 -and $Value -notmatch '[\s"]') {
+        return $Value
+    }
+
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append('"')
+    $backslashes = 0
+
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq [char]92) {
+            $backslashes++
+            continue
+        }
+
+        if ($character -eq [char]34) {
+            if ($backslashes -gt 0) {
+                [void]$builder.Append(('\' * (2 * $backslashes)))
+            }
+            [void]$builder.Append('\')
+            [void]$builder.Append('"')
+            $backslashes = 0
+            continue
+        }
+
+        if ($backslashes -gt 0) {
+            [void]$builder.Append(('\' * $backslashes))
+            $backslashes = 0
+        }
+        [void]$builder.Append($character)
+    }
+
+    if ($backslashes -gt 0) {
+        [void]$builder.Append(('\' * (2 * $backslashes)))
+    }
+    [void]$builder.Append('"')
+    return $builder.ToString()
+}
+
+function Invoke-NativeProcess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FilePath,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]$ArgumentList
+    )
+
+    # Start-Process redirects OS stdout/stderr directly to files. This avoids
+    # PowerShell 5.1 converting native stderr into terminating NativeCommandError.
+    $stdoutPath = [System.IO.Path]::GetTempFileName()
+    $stderrPath = [System.IO.Path]::GetTempFileName()
+    try {
+        $argumentText = (($ArgumentList | ForEach-Object {
+            ConvertTo-WindowsArgument -Value ([string]$_)
+        }) -join ' ')
+
+        $process = Start-Process -FilePath $FilePath -ArgumentList $argumentText `
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+
+        return [pscustomobject]@{
+            ExitCode = $process.ExitCode
+            StdOut   = [System.IO.File]::ReadAllText($stdoutPath)
+            StdErr   = [System.IO.File]::ReadAllText($stderrPath)
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$dockerCommand = Get-Command docker.exe -ErrorAction Stop
+$dockerPath = $dockerCommand.Source
+if ([string]::IsNullOrWhiteSpace($dockerPath)) {
+    $dockerPath = $dockerCommand.Definition
+}
+
 function Invoke-Compose {
     param([string[]]$Arguments)
 
     $composeArguments = @(
+        "compose",
         "-p", "hrbench",
         "-f", "docker-compose.yml",
         "-f", "docker-compose.loadtest.yml"
     ) + $Arguments
 
-    # Redirect native stderr to a file, not a PowerShell error stream.
-    # Windows PowerShell 5.1 can turn Docker stderr into NativeCommandError and
-    # terminate this script when ErrorActionPreference=Stop.
-    $stderrPath = [System.IO.Path]::GetTempFileName()
-    try {
-        $composeOutput = @(& docker compose @composeArguments 2> $stderrPath)
-        $composeExitCode = $LASTEXITCODE
-        $composeStderr = Get-Content -LiteralPath $stderrPath -Raw
+    $result = Invoke-NativeProcess -FilePath $dockerPath -ArgumentList $composeArguments
 
-        if (-not [string]::IsNullOrWhiteSpace($composeStderr)) {
-            Write-Host $composeStderr.TrimEnd()
-        }
-
-        if ($composeExitCode -ne 0) {
-            $stdoutText = ($composeOutput | ForEach-Object { "$_" }) -join [Environment]::NewLine
-            $details = @($stdoutText, $composeStderr.Trim()) -join [Environment]::NewLine
-            throw "docker compose failed (exit code $composeExitCode): $($Arguments -join ' ')$([Environment]::NewLine)$details"
-        }
-
-        return $composeOutput
+    if (-not [string]::IsNullOrWhiteSpace($result.StdErr)) {
+        Write-Host $result.StdErr.TrimEnd()
     }
-    finally {
-        Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
+
+    if ($result.ExitCode -ne 0) {
+        $details = @($result.StdOut.Trim(), $result.StdErr.Trim()) -join [Environment]::NewLine
+        throw "docker compose failed (exit code $($result.ExitCode)): $($Arguments -join ' ')$([Environment]::NewLine)$details"
     }
+
+    if ([string]::IsNullOrWhiteSpace($result.StdOut)) {
+        return
+    }
+
+    return ($result.StdOut -split '\r?\n' | Where-Object { $_ -ne '' })
 }
 
 # Chỉ benchmark source đã commit; không gắn SHA của HEAD cho code chưa commit.
@@ -180,19 +253,15 @@ $k6Arguments = @(
     "-e", "REPORT_SUMMARY_JSON=/reports/$summaryReportName",
     "k6", "run", "/scripts/workforce.js"
 )
-# Keep native stderr out of the PowerShell error stream on Windows PowerShell 5.1.
-$k6StderrPath = [System.IO.Path]::GetTempFileName()
-try {
-    & docker compose @k6Arguments 2> $k6StderrPath
-    $k6ExitCode = $LASTEXITCODE
-    $k6Stderr = Get-Content -LiteralPath $k6StderrPath -Raw
-    if (-not [string]::IsNullOrWhiteSpace($k6Stderr)) {
-        Write-Host $k6Stderr.TrimEnd()
-    }
+# Capture native output through Start-Process to avoid PowerShell 5.1 stderr handling.
+$k6Result = Invoke-NativeProcess -FilePath $dockerPath -ArgumentList (@("compose") + $k6Arguments)
+if (-not [string]::IsNullOrWhiteSpace($k6Result.StdOut)) {
+    Write-Host $k6Result.StdOut.TrimEnd()
 }
-finally {
-    Remove-Item -LiteralPath $k6StderrPath -Force -ErrorAction SilentlyContinue
+if (-not [string]::IsNullOrWhiteSpace($k6Result.StdErr)) {
+    Write-Host $k6Result.StdErr.TrimEnd()
 }
+$k6ExitCode = $k6Result.ExitCode
 
 # Kiểm tra provenance trên cả raw export và summary, kể cả khi ngưỡng k6 fail.
 if (-not (Test-Path -LiteralPath $rawReportPath)) {
