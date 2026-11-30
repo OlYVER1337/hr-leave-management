@@ -112,6 +112,8 @@ public sealed class HealthCheckTests
                 webHost.UseTestServer();
                 webHost.ConfigureServices(services =>
                 {
+                    // TestServer dùng endpoint routing như ứng dụng thật.
+                    services.AddRouting();
                     services.AddHealthChecks()
                         .AddCheck(
                             "sql",
