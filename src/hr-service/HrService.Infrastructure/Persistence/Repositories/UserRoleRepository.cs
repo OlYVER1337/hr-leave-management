@@ -19,23 +19,18 @@ public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleReposit
         var executionStrategy = dbContext.Database.CreateExecutionStrategy();
 
         await executionStrategy.ExecuteInTransactionAsync(
-            dbContext,
-            async (context, token) =>
+            async token =>
             {
                 // Mỗi lần retry phải truy vấn lại entity mới từ database.
-                context.ChangeTracker.Clear();
+                dbContext.ChangeTracker.Clear();
                 await operation(token);
-                return true;
             },
-            async (context, token) =>
+            async token =>
             {
-                context.ChangeTracker.Clear();
+                dbContext.ChangeTracker.Clear();
                 return await verifySucceeded(token);
             },
-            async (context, token) =>
-                await context.Database.BeginTransactionAsync(
-                    IsolationLevel.Serializable,
-                    token),
+            IsolationLevel.Serializable,
             cancellationToken);
     }
 
