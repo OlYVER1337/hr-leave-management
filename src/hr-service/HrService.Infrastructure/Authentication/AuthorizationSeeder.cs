@@ -346,10 +346,10 @@ public sealed class AuthorizationSeeder(
                     $"Không tìm thấy Role '{legacyRoleCode}' tương ứng với Employee.Role của nhân viên {employee.Id}.");
             }
 
-            // Any existing assignment (including revoked/expired history) means
-            // this employee-role pair has already been handled. Do not silently
-            // restore a role that an administrator intentionally revoked.
-            if (employee.UserRoles.Any(assignment => assignment.RoleId == role.Id))
+            // Khi nhân viên đã có bất kỳ UserRole history nào, RBAC là nguồn quyết định.
+            // Không tự backfill theo Employee.Role nữa vì có thể cấp lại Manager ngoài ý muốn
+            // hoặc khôi phục quyền mà quản trị viên đã chủ động chưa cấp/thu hồi.
+            if (employee.UserRoles.Count > 0)
             {
                 continue;
             }
