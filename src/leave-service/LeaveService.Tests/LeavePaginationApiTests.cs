@@ -60,6 +60,62 @@ public sealed class LeavePaginationApiTests
         hrClient.VerifyNoOtherCalls();
     }
 
+    // Calendar route sử dụng projection gọn và giữ leaves.read:All, không yêu cầu HR team lookup.
+    [Fact]
+    public async Task CalendarEndpoint_ReturnsProjectedCalendarItems()
+    {
+        var employeeId = Guid.NewGuid();
+        var from = new DateOnly(2026, 1, 1);
+        var to = new DateOnly(2026, 1, 31);
+        var expected = new[]
+        {
+            new LeaveCalendarItemResponse(
+                Guid.NewGuid(),
+                employeeId,
+                null,
+                3,
+                2,
+                new DateOnly(2026, 1, 12),
+                new DateOnly(2026, 1, 12),
+                1m,
+                "Calendar API test",
+                LeaveRequestStatus.Approved,
+                DateTime.UtcNow)
+        };
+
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId,
+                It.Is<LeaveAccess>(access => access.CanReadAll),
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                from,
+                to,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var hrClient = new Mock<ILeaveHrClient>();
+        using var host = await CreateHostAsync(repository, hrClient);
+        using var client = host.GetTestClient();
+        AddPermissionHeaders(client, employeeId);
+
+        var response = await client.GetAsync(
+            $"/api/v1/leave-requests/calendar?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadAsStringAsync();
+        Assert.Contains(expected[0].Id.ToString(), json);
+        Assert.Contains("\"status\":1", json);
+        Assert.DoesNotContain("\"balances\"", json);
+        hrClient.VerifyNoOtherCalls();
+        repository.Verify(item => item.ListCalendarAsync(
+            employeeId,
+            It.Is<LeaveAccess>(access => access.CanReadAll),
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+            from,
+            to,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // Xác nhận hai route approve/reject cũ trả 404; route PATCH decision là contract duy nhất.
     [Theory]
     [InlineData("/api/v1/leave-requests/00000000-0000-0000-0000-000000000001/approve")]
