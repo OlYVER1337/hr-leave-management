@@ -70,6 +70,14 @@ public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleReposit
             .FirstOrDefaultAsync(employee => employee.Id == employeeId, cancellationToken);
     }
 
+    public Task<Employee?> GetEmployeeForUpdateByIdAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken = default)
+    {
+        return dbContext.Employees
+            .FirstOrDefaultAsync(employee => employee.Id == employeeId, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<SecurityRole>> ListActiveRolesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -145,6 +153,15 @@ public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleReposit
         return grants
             .Select(grant => new PermissionScopeGrant(grant.PermissionCode, grant.Scope))
             .ToArray();
+    }
+
+    public Task<bool> HasDirectReportsAsync(
+        Guid managerId,
+        CancellationToken cancellationToken = default)
+    {
+        return dbContext.Employees
+            .AsNoTracking()
+            .AnyAsync(employee => employee.ManagerId == managerId && employee.IsActive, cancellationToken);
     }
 
     public Task<bool> HasDirectReportsAsync(
