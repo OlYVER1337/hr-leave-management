@@ -12,6 +12,19 @@ public sealed class UserRoleService(
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
 {
+    // Chỉ cho cấp vai trò Quản lý theo phạm vi Team trong giao diện nghiệp vụ.
+    // HR và Auditor có quyền toàn công ty nên không nằm trong danh sách tự cấp.
+    private static readonly HashSet<string> ManagerRoleScopes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "employees.read:Self",
+        "employees.read:Team",
+        "leaves.read:Self",
+        "leaves.read:Team",
+        "leaves.create:Self",
+        "leaves.cancel:Self",
+        "leaves.decide:Team"
+    };
+
     public async Task<IReadOnlyList<RoleOptionResponse>> GetAvailableRolesAsync(
         Guid actorId,
         CancellationToken cancellationToken = default)
@@ -19,13 +32,29 @@ public sealed class UserRoleService(
         await RequireRoleManagementAsync(actorId, cancellationToken);
 
         var roles = await userRoleRepository.ListActiveRolesAsync(cancellationToken);
-        return roles
-            .Select(role => new RoleOptionResponse(
+        var availableRoles = new List<RoleOptionResponse>();
+
+        foreach (var role in roles)
+        {
+            if (!string.Equals(role.Code, "Manager", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var grants = await userRoleRepository.GetRolePermissionScopesAsync(role.Id, cancellationToken);
+            if (!IsSafeManagerRole(role.Code, grants))
+            {
+                continue;
+            }
+
+            availableRoles.Add(new RoleOptionResponse(
                 role.Code,
                 role.Name,
                 role.Description,
-                role.IsSystem))
-            .ToArray();
+                role.IsSystem));
+        }
+
+        return availableRoles;
     }
 
     public async Task<IReadOnlyList<UserRoleAssignmentResponse>> GetEmployeeRolesAsync(
@@ -63,12 +92,26 @@ public sealed class UserRoleService(
                 throw new ConflictException("Cannot assign a role to an inactive employee.");
             }
 
+            // Manager trong RBAC phải khớp phân loại Manager của hồ sơ nhân viên,
+            // nếu không nhân viên sẽ không xuất hiện trong luồng phân công quản lý trực tiếp.
+            if (employee.Role != Role.Manager)
+            {
+                throw new ForbiddenException(
+                    "Chỉ nhân viên đã được phân loại Quản lý mới được cấp vai trò Manager.");
+            }
+
             var roleCode = request.RoleCode?.Trim();
             if (string.IsNullOrWhiteSpace(roleCode) || roleCode.Length > 50)
             {
                 throw ValidationError(
                     "roleCode",
                     "Role code is required and cannot exceed 50 characters.");
+            }
+
+            if (!string.Equals(roleCode, "Manager", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ForbiddenException(
+                    "Chỉ được cấp vai trò Manager có phạm vi Team từ màn hình nhân sự.");
             }
 
             var role = await userRoleRepository.GetRoleByCodeAsync(roleCode, cancellationToken);
@@ -78,6 +121,18 @@ public sealed class UserRoleService(
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
+            var activeAssignments = await userRoleRepository.ListActiveAssignmentsAsync(
+                employeeId,
+                now,
+                cancellationToken);
+            if (activeAssignments.Any(assignment =>
+                    !string.Equals(assignment.Role.Code, "Employee", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(assignment.Role.Code, "Manager", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ForbiddenException(
+                    "Không thể cấp thêm quyền Quản lý khi nhân viên đang có vai trò đặc quyền khác.");
+            }
+
             DateTime? expiresAtUtc = request.ExpiresAtUtc?.UtcDateTime;
             if (expiresAtUtc.HasValue && expiresAtUtc.Value <= now)
             {
@@ -87,20 +142,13 @@ public sealed class UserRoleService(
             var targetGrants = await userRoleRepository.GetRolePermissionScopesAsync(
                 role.Id,
                 cancellationToken);
-            EnsureGrantDoesNotEscalate(actorAuthorization, targetGrants);
-
-            var grantsRoleManagement = targetGrants.Any(grant =>
-                string.Equals(grant.PermissionCode, "roles.manage", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(grant.Scope, "All", StringComparison.OrdinalIgnoreCase));
-
-            // An administrator assignment must not expire automatically and leave
-            // the system without an account able to manage roles.
-            if (grantsRoleManagement && expiresAtUtc.HasValue)
+            if (!IsSafeManagerRole(role.Code, targetGrants))
             {
-                throw ValidationError(
-                    "expiresAtUtc",
-                    "A role that grants roles.manage with All scope cannot have an expiration.");
+                throw new ForbiddenException(
+                    "Vai trò Manager hiện có quyền ngoài phạm vi Team cho phép; không thể cấp tự động.");
             }
+
+            EnsureGrantDoesNotEscalate(actorAuthorization, targetGrants);
 
             var existing = await userRoleRepository.GetUnrevokedAssignmentAsync(
                 employeeId,
@@ -192,6 +240,12 @@ public sealed class UserRoleService(
                 throw new NotFoundException($"Role '{normalizedRoleCode}' was not found.");
             }
 
+            if (string.Equals(role.Code, "Employee", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ConflictException(
+                    "Không thể thu hồi vai trò Employee mặc định của nhân viên.");
+            }
+
             var assignment = await userRoleRepository.GetUnrevokedAssignmentAsync(
                 employeeId,
                 role.Id,
@@ -210,6 +264,13 @@ public sealed class UserRoleService(
 
             if (isCurrentlyEffective)
             {
+                if (string.Equals(role.Code, "Manager", StringComparison.OrdinalIgnoreCase) &&
+                    await userRoleRepository.HasDirectReportsAsync(employeeId, cancellationToken))
+                {
+                    throw new ConflictException(
+                        "Không thể thu hồi vai trò Manager khi nhân viên còn nhân viên báo cáo trực tiếp. Hãy phân công lại đội nhóm trước.");
+                }
+
                 var roleGrants = await userRoleRepository.GetRolePermissionScopesAsync(
                     role.Id,
                     cancellationToken);
@@ -294,6 +355,24 @@ public sealed class UserRoleService(
         {
             throw new ForbiddenException("You cannot grant or revoke roles for your own account.");
         }
+    }
+
+    private static bool IsSafeManagerRole(
+        string roleCode,
+        IReadOnlyList<PermissionScopeGrant> grants)
+    {
+        if (!string.Equals(roleCode, "Manager", StringComparison.OrdinalIgnoreCase) || grants.Count == 0)
+        {
+            return false;
+        }
+
+        // Danh sách trắng tránh vô tình cấp quyền All/HR nếu catalog bị thay đổi.
+        var keys = grants.Select(grant => $"{grant.PermissionCode}:{grant.Scope}");
+        return keys.All(ManagerRoleScopes.Contains) &&
+            ManagerRoleScopes.Contains("leaves.decide:Team") &&
+            grants.Any(grant =>
+                string.Equals(grant.PermissionCode, "leaves.decide", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(grant.Scope, "Team", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void EnsureGrantDoesNotEscalate(
