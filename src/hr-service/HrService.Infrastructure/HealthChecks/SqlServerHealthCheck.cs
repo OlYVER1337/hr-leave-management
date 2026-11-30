@@ -28,6 +28,10 @@ public sealed class SqlServerHealthCheck(
                 ? HealthCheckResult.Healthy("Kết nối SQL Server thành công.")
                 : HealthCheckResult.Unhealthy("Không thể kết nối SQL Server.");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             return HealthCheckResult.Unhealthy("Kiểm tra kết nối SQL Server quá thời gian cho phép.", exception);
