@@ -124,6 +124,8 @@ namespace LeaveService.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("EmployeeId", "Status", "StartDate", "EndDate");
 
+                    b.HasIndex("Status", "StartDate");
+
                     b.ToTable("LeaveRequests");
                 });
 

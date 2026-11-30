@@ -124,14 +124,27 @@ khi chạy; kiểm tra có HR/Manager hoạt động và cấu hình email/mật
 `.env`. Kết quả workload này cần được báo cáo riêng, không gộp vào số liệu
 catalog bên dưới.
 
+Chạy Workforce trên Compose project `hrbench` bằng runner có kiểm tra SHA:
+
 ```powershell
-docker compose @compose run --rm -e VUS=50 -e DURATION=5m k6 run /scripts/workforce.js
-docker compose @compose run --rm -e VUS=100 -e DURATION=5m k6 run /scripts/workforce.js
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 50 -PageSize 50 -Year 2026
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 100 -PageSize 50 -Year 2026
 ```
 
-Chạy lại hai mức trên khi `CACHE_ENABLED=false` nếu cần so sánh ON/OFF. Dùng
-Compose project `hrbench` cô lập như các lệnh bên trên. Đã chạy workforce
-benchmark Redis ON ngày 03/11/2026 trên 1.000 nhân viên và 5.000 đơn nghỉ:
+Chuẩn bị fixture đúng 1.000 nhân viên/5.000 đơn/25 Manager và credentials
+HR/Manager trong `.env` trước khi chạy. Sau khi chuyển từ Approval fixture
+5.000 × 20 về Workforce fixture, chạy seed chuẩn theo hướng dẫn trong
+[validation guide](../testing/dynamic-authorization-validation.md#4-workforce-reads--50-và-100-vu).
+Seed chỉ dọn namespace `loadtest.user.*`; không chạy trên database thật.
+Runner xác minh quy mô fixture, build/recreate HR và Leave, giữ nguyên volume
+và không tự seed/xóa dữ liệu trong lúc benchmark. Mỗi lượt lưu raw + summary
+JSON kèm Git SHA đầy đủ; chi tiết ở
+[validation guide](../testing/dynamic-authorization-validation.md#102-gắn-git-sha-cho-lần-chạy-tiếp-theo).
+
+Chạy tuần tự. Nếu cần A/B Redis ON/OFF, giữ source SHA, seed, page size, VU và
+duration đồng nhất; chỉ thay đổi `CACHE_ENABLED` rồi recreate HR/Leave trước
+lượt tiếp theo. Đã chạy workforce benchmark Redis ON ngày 03/11/2026 trên
+1.000 nhân viên và 5.000 đơn nghỉ:
 
 | VU | Thời lượng | Requests | RPS | p50 (ms) | p95 (ms) | HTTP lỗi |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -179,12 +192,10 @@ lặp lại một request đã duyệt. Hãy chạy lại seed SQL trước mỗ
 khôi phục các đơn Pending; 1.000 nhân viên × 5 request tạo khoảng 1.250 đơn
 Pending theo fixture hiện tại.
 
-Chạy workforce reads 50 và 100 VU:
-
-```powershell
-docker compose @compose run --rm -e VUS=50 -e DURATION=5m k6 run /scripts/workforce.js
-docker compose @compose run --rm -e VUS=100 -e DURATION=5m k6 run /scripts/workforce.js
-```
+Các lượt Workforce 50/100 VU mới phải dùng
+`scripts/load-test/run-workforce-benchmark.ps1` để bảo đảm Git SHA được ghi
+và xác minh trong cả raw/summary report. Không dùng lại lệnh k6 thủ công cũ
+ở phần lịch sử này.
 
 Chạy decision/approval 50 VU; trước lượt 100 VU, seed lại dữ liệu để khôi phục
 trạng thái Pending:

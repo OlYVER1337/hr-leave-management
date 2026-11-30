@@ -6,6 +6,10 @@ const hrBaseUrl = __ENV.HR_BASE_URL || 'http://host.docker.internal:18081';
 const leaveBaseUrl = __ENV.LEAVE_BASE_URL || 'http://host.docker.internal:18082';
 const vuCount = Number(__ENV.VUS || 50);
 const duration = __ENV.DURATION || '5m';
+const gitSha = String(__ENV.GIT_SHA || '').trim();
+if (!/^[a-f0-9]{40}$/i.test(gitSha)) {
+  throw new Error('GIT_SHA must be the full 40-character commit SHA from git rev-parse HEAD.');
+}
 const year = Number(__ENV.YEAR || new Date().getUTCFullYear());
 // Pagination is mandatory on list APIs. Keep the benchmark bounded and reproducible.
 const pageSize = Number(__ENV.PAGE_SIZE || 50);
@@ -218,8 +222,14 @@ export function handleSummary(data) {
     vus: vuCount,
     duration,
     page_size: pageSize,
-    git_sha: __ENV.GIT_SHA || 'not-provided',
+    git_sha: gitSha,
     image_tag: __ENV.IMAGE_TAG || 'not-provided',
+    fixture: {
+      name: __ENV.FIXTURE_NAME || 'not-provided',
+      employees: Number(__ENV.FIXTURE_EMPLOYEES || 0),
+      leave_requests: Number(__ENV.FIXTURE_REQUESTS || 0),
+      managers: Number(__ENV.FIXTURE_MANAGERS || 0),
+    },
     year,
     requests,
     rps: measuredSeconds > 0 ? requests / measuredSeconds : 0,
@@ -247,15 +257,17 @@ export function handleSummary(data) {
     page_size: pageSize,
     vus: vuCount,
     duration,
+    fixture: summary.fixture,
     year,
     generated_at_utc: new Date().toISOString(),
   };
   const output = JSON.stringify(summary, null, 2);
+  const outputs = { stdout: output };
   if (__ENV.REPORT_JSON) {
-    return {
-      stdout: output,
-      [__ENV.REPORT_JSON]: JSON.stringify(data, null, 2),
-    };
+    outputs[__ENV.REPORT_JSON] = JSON.stringify(data, null, 2);
   }
-  return { stdout: output };
+  if (__ENV.REPORT_SUMMARY_JSON) {
+    outputs[__ENV.REPORT_SUMMARY_JSON] = output;
+  }
+  return outputs;
 }

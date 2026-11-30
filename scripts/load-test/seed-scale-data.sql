@@ -32,6 +32,17 @@ CREATE TABLE #LoadTestEmployees
     Code nvarchar(20) NOT NULL
 );
 
+-- Giữ toàn bộ namespace load-test để dọn fixture cũ khi giảm quy mô seed.
+CREATE TABLE #AllLoadTestEmployees
+(
+    EmployeeId uniqueidentifier NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE #ExtraLoadTestEmployees
+(
+    EmployeeId uniqueidentifier NOT NULL PRIMARY KEY
+);
+
 USE HR_DB;
 
 DECLARE @ManagerId uniqueidentifier;
@@ -174,6 +185,21 @@ INNER JOIN #LoadTestManagers AS m ON m.Number = a.ManagerNumber;
 IF (SELECT COUNT(*) FROM #LoadTestEmployees) <> @EmployeeCount
     THROW 51003, 'The requested load-test employee set could not be prepared.', 1;
 
+INSERT INTO #AllLoadTestEmployees (EmployeeId)
+SELECT Id
+FROM HR_DB.dbo.Employees
+WHERE Email LIKE N'loadtest.user.%@example.invalid';
+
+INSERT INTO #ExtraLoadTestEmployees (EmployeeId)
+SELECT allEmployees.EmployeeId
+FROM #AllLoadTestEmployees AS allEmployees
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM #LoadTestEmployees AS targetEmployees
+    WHERE targetEmployees.EmployeeId = allEmployees.EmployeeId
+);
+
 USE Leave_DB;
 
 DECLARE @LeaveTypeId int;
@@ -188,6 +214,18 @@ WHERE Code = N'ANNUAL' AND IsActive = 1;
 
 IF @LeaveTypeId IS NULL
     THROW 51004, 'An active ANNUAL leave type is required before seeding requests.', 1;
+
+-- Chỉ reseed khi toàn bộ namespace load-test không có request ngoài fixture.
+-- Dừng trước mọi thao tác xóa để không làm mất dữ liệu được tạo thủ công trên stack test.
+IF EXISTS
+(
+    SELECT 1
+    FROM dbo.LeaveRequests AS request
+    INNER JOIN #AllLoadTestEmployees AS loadTest
+        ON loadTest.EmployeeId = request.EmployeeId
+    WHERE request.Reason NOT LIKE N'LOADTEST:%'
+)
+    THROW 51013, 'Load-test employees still own non-LOADTEST leave requests; review them before reseeding.', 1;
 
 CREATE TABLE #LoadTestRequests
 (
@@ -207,12 +245,12 @@ BEGIN TRANSACTION;
 
 DELETE request
 FROM dbo.LeaveRequests AS request
-INNER JOIN #LoadTestEmployees AS employee ON employee.EmployeeId = request.EmployeeId
+INNER JOIN #AllLoadTestEmployees AS employee ON employee.EmployeeId = request.EmployeeId
 WHERE request.Reason LIKE N'LOADTEST:%';
 
 DELETE balance
 FROM dbo.LeaveBalances AS balance
-INNER JOIN #LoadTestEmployees AS employee ON employee.EmployeeId = balance.EmployeeId;
+INNER JOIN #AllLoadTestEmployees AS employee ON employee.EmployeeId = balance.EmployeeId;
 
 -- Materialize calendar trước khi lọc để SQL Server không đẩy DATEADD
 -- lên toàn bộ Cartesian row source của sys.all_objects và đánh giá ngày ngoài năm.
@@ -278,6 +316,59 @@ INSERT INTO #ScheduleDates (RequestSlot, CalendarDate)
 SELECT RequestSlot, CalendarDate
 FROM RankedScheduleDates;
 
+CREATE TABLE #EmployeeScheduleDates
+(
+    EmployeeNumber int NOT NULL,
+    RequestSlot int NOT NULL,
+    CalendarDate date NOT NULL,
+    PRIMARY KEY (EmployeeNumber, RequestSlot)
+);
+
+IF @PendingPercent = 25
+BEGIN
+    -- Workforce: phân bổ đều trên cả năm thay vì đặt mọi nhân viên vào cùng các tuần đầu.
+    -- Các đơn của cùng nhân viên cách nhau khoảng một phần năm số ngày làm việc,
+    -- giữ không chồng lấn và tạo số sự kiện Calendar gần với fixture v4.
+    DECLARE @SpreadWindow int =
+        (SELECT COUNT(*) / @RequestsPerEmployee FROM #BusinessDays);
+
+    IF @SpreadWindow < 1
+        THROW 51014, 'Not enough business days to spread the Workforce fixture.', 1;
+
+    INSERT INTO #EmployeeScheduleDates (EmployeeNumber, RequestSlot, CalendarDate)
+    SELECT
+        employeeNumber.EmployeeNumber,
+        requestSlot.RequestSlot,
+        businessDay.CalendarDate
+    FROM #LoadTestEmployees AS loadTest
+    CROSS APPLY
+    (
+        SELECT TRY_CONVERT(int, SUBSTRING(loadTest.Code, 3, 7)) AS EmployeeNumber
+    ) AS employeeNumber
+    CROSS JOIN #ScheduleDates AS requestSlot
+    INNER JOIN #BusinessDays AS businessDay
+        ON businessDay.BusinessDayNumber =
+            ((employeeNumber.EmployeeNumber - 1) % @SpreadWindow) + 1 +
+            ((requestSlot.RequestSlot - 1) * @SpreadWindow)
+    WHERE requestSlot.RequestSlot <= @RequestsPerEmployee;
+END
+ELSE
+BEGIN
+    -- Approval sustained: các đơn của mỗi nhân viên cách nhau 5 ngày làm việc.
+    INSERT INTO #EmployeeScheduleDates (EmployeeNumber, RequestSlot, CalendarDate)
+    SELECT
+        employeeNumber.EmployeeNumber,
+        requestSlot.RequestSlot,
+        requestSlot.CalendarDate
+    FROM #LoadTestEmployees AS loadTest
+    CROSS APPLY
+    (
+        SELECT TRY_CONVERT(int, SUBSTRING(loadTest.Code, 3, 7)) AS EmployeeNumber
+    ) AS employeeNumber
+    CROSS JOIN #ScheduleDates AS requestSlot
+    WHERE requestSlot.RequestSlot <= @RequestsPerEmployee;
+END;
+
 ;WITH EmployeeNumbers AS
 (
     SELECT
@@ -334,8 +425,9 @@ FROM RequestNumbers AS numbers
 INNER JOIN EmployeeNumbers AS employee
     ON employee.EmployeeNumber =
         ((numbers.Number - 1) / @RequestsPerEmployee) % @EmployeeCount + 1
-INNER JOIN #ScheduleDates AS schedule
-    ON schedule.RequestSlot = ((numbers.Number - 1) % @RequestsPerEmployee) + 1;
+INNER JOIN #EmployeeScheduleDates AS schedule
+    ON schedule.EmployeeNumber = employee.EmployeeNumber
+   AND schedule.RequestSlot = ((numbers.Number - 1) % @RequestsPerEmployee) + 1;
 
 IF (SELECT COUNT(*) FROM #LoadTestRequests) <> @RequestCount
     THROW 51012, 'Could not allocate enough unique non-holiday business dates for the load-test requests.', 1;
@@ -426,6 +518,35 @@ LEFT JOIN #LoadTestRequests AS request ON request.EmployeeId = employee.Employee
 GROUP BY employee.EmployeeId;
 
 COMMIT TRANSACTION;
+
+-- Xóa phần nhân viên load-test dư khi seed giảm từ 5.000 về 1.000.
+-- Các request/balance của toàn bộ namespace đã được dọn trong Leave_DB phía trên.
+USE HR_DB;
+
+DELETE FROM dbo.AuthzAuditLog
+WHERE ActorEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees)
+   OR TargetEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+UPDATE dbo.UserRoles
+SET GrantedByEmployeeId = NULL
+WHERE GrantedByEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+UPDATE dbo.UserRoles
+SET RevokedByEmployeeId = NULL
+WHERE RevokedByEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+DELETE FROM dbo.UserRoles
+WHERE EmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+DELETE FROM dbo.RefreshTokens
+WHERE EmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+UPDATE dbo.Employees
+SET ManagerId = NULL
+WHERE ManagerId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+DELETE FROM dbo.Employees
+WHERE Id IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
 
 SELECT
     @EmployeeCount AS SeededEmployees,

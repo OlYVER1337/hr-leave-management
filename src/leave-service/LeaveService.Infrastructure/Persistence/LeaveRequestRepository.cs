@@ -511,6 +511,67 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         return (rows, totalCount);
     }
 
+    public async Task<IReadOnlyList<LeaveCalendarItemResponse>> ListCalendarAsync(
+        Guid employeeId,
+        LeaveAccess access,
+        IReadOnlyCollection<Guid> teamEmployeeIds,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default)
+    {
+        IQueryable<LeaveRequest> query = context.LeaveRequests.AsNoTracking();
+
+        if (!access.CanReadAll)
+        {
+            // Team membership lấy từ HR tại thời điểm truy vấn; không dùng ApproverId snapshot.
+            var canReadSelf = access.CanReadSelf;
+            var canReadTeam = access.CanReadTeam && teamEmployeeIds.Count > 0;
+            var teamIds = canReadTeam
+                ? teamEmployeeIds.Distinct().ToArray()
+                : Array.Empty<Guid>();
+
+            if (canReadSelf && canReadTeam)
+            {
+                query = query.Where(item =>
+                    item.EmployeeId == employeeId || teamIds.Contains(item.EmployeeId));
+            }
+            else if (canReadTeam)
+            {
+                query = query.Where(item => teamIds.Contains(item.EmployeeId));
+            }
+            else if (canReadSelf)
+            {
+                query = query.Where(item => item.EmployeeId == employeeId);
+            }
+            else
+            {
+                query = query.Where(item => false);
+            }
+        }
+
+        // Calendar chỉ cần Pending/Approved trong khoảng ngày; không nạp navigation
+        // YearAllocations, LeaveBalances hoặc thực hiện sort mà UI không yêu cầu.
+        return await query
+            .Where(item =>
+                (item.Status == LeaveRequestStatus.Pending ||
+                 item.Status == LeaveRequestStatus.Approved) &&
+                item.EndDate >= from &&
+                item.StartDate <= to)
+            .Select(item => new LeaveCalendarItemResponse(
+                item.Id,
+                item.EmployeeId,
+                item.ApproverId,
+                item.DepartmentId,
+                item.LeaveTypeId,
+                item.StartDate,
+                item.EndDate,
+                item.TotalDays,
+                item.Reason,
+                item.Status,
+                item.CreatedAtUtc))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListVisibleAsync(
             Guid employeeId,

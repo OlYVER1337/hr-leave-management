@@ -1433,6 +1433,88 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             Times.Once);
     }
 
+    // Calendar dùng repository projection riêng, chỉ truy vấn đúng team hiện tại và khoảng ngày.
+    [Fact]
+    public async Task GetCalendarAsync_UsesScopedProjectionAndDateRange()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var from = new DateOnly(2026, 1, 1);
+        var to = new DateOnly(2026, 1, 31);
+        var expected = new[]
+        {
+            new LeaveCalendarItemResponse(
+                Guid.NewGuid(), teamEmployeeId, managerId, 7, 1,
+                new DateOnly(2026, 1, 5), new DateOnly(2026, 1, 5),
+                1m, "Calendar fixture", LeaveRequestStatus.Pending, DateTime.UtcNow)
+        };
+
+        var access = ManagerAccess();
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                managerId,
+                access,
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamEmployeeId)),
+                from,
+                to,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetTeamEmployeeIdsAsync(
+                managerId, "Bearer manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([teamEmployeeId]);
+
+        var service = new LeaveRequestService(repository.Object, hrClient.Object, TimeProvider.System);
+        var result = await service.GetCalendarAsync(
+            managerId, "Bearer manager", access, from, to);
+
+        Assert.Equal(expected, result);
+        repository.Verify(item => item.ListCalendarAsync(
+            managerId,
+            access,
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamEmployeeId)),
+            from,
+            to,
+            It.IsAny<CancellationToken>()), Times.Once);
+        hrClient.Verify(item => item.GetTeamEmployeeIdsAsync(
+            managerId, "Bearer manager", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // Calendar không gọi HR hoặc database khi thiếu khoảng ngày bắt buộc.
+    [Fact]
+    public async Task GetCalendarAsync_RejectsMissingDateBoundsBeforeCallingDependencies()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var service = new LeaveRequestService(repository.Object, hrClient.Object, TimeProvider.System);
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.GetCalendarAsync(
+                Guid.NewGuid(), "Bearer manager", ManagerAccess(),
+                from: new DateOnly(2026, 1, 1), to: null));
+
+        repository.VerifyNoOtherCalls();
+        hrClient.VerifyNoOtherCalls();
+    }
+
+    // Calendar giữ giới hạn 62 ngày để tránh trả về tập dữ liệu quá rộng.
+    [Fact]
+    public async Task GetCalendarAsync_RejectsRangesLongerThan62Days()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var service = new LeaveRequestService(repository.Object, hrClient.Object, TimeProvider.System);
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.GetCalendarAsync(
+                Guid.NewGuid(), "Bearer manager", ManagerAccess(),
+                from: new DateOnly(2026, 1, 1), to: new DateOnly(2026, 3, 4)));
+
+        repository.VerifyNoOtherCalls();
+        hrClient.VerifyNoOtherCalls();
+    }
+
     private static LeaveAccess ManagerAccess() =>
         new([
             new LeavePermissionGrant("leaves.read", ["Self", "Team"]),

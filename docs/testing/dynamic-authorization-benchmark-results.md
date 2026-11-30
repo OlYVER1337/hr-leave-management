@@ -104,10 +104,100 @@ Tỷ lệ Leave → HR calls trên Leave request gần như giữ nguyên ở kh
 ### 4.3. Nhận xét Workforce
 
 - Hai lần chạy đều có 0 HTTP errors.
-- Throughput chỉ tăng 5,5% khi VU tăng 100%; p95 tăng từ 2,24 giây lên 4,51 giây.
-- HR direct avg/p95 và Leave → HR avg/p95 đều tăng ở 100 VU.
-- Tỷ lệ gọi HR của Leave Service ổn định, nên chưa có bằng chứng rằng số lượng lookup trên mỗi Leave request là nguyên nhân làm số lần gọi tăng bất thường.
-- Cần đo tiếp CPU/SQL query/response size trong chính khoảng workload để xác định bottleneck. Chưa nên quy nguyên nhân cho Redis, SQL Server hoặc một service cụ thể.
+
+### 4.4. Điều tra và benchmark xác nhận lại ngày 30/11/2026
+
+#### Lượt bất thường ban đầu — không hợp lệ để so sánh baseline
+
+Lượt 100 VU lúc 13:10:30 trên SHA
+`5b20de09b723a03b7420a44eb7dc20b0b4faae85` ghi nhận 7.485 requests,
+24,95 RPS, p50 1.522,52 ms, p95 13.670,96 ms và 0 HTTP errors. Git SHA đã
+khớp raw/summary nhưng runner lúc đó chưa xác minh fixture.
+
+Đối chiếu cấu hình seed cho thấy Approval benchmark có thể dùng 5.000 nhân viên
+× 20 đơn (100.000 đơn), trong khi Workforce v4 dùng 1.000 nhân viên × 5 đơn
+(5.000 đơn). Runner cũ không kiểm tra fixture và seed giảm quy mô không dọn hết
+nhân viên load-test dư. Vì vậy lượt này không đủ điều kiện so sánh với baseline
+v4 và không chứng minh regression do riêng một commit.
+
+Một chi phí đọc dư thừa cũng được xác định trong Calendar: đường đọc dùng chung
+repository path với danh sách, nạp `YearAllocations` và đọc balances cho từng
+đơn trong tháng dù Calendar không cần các dữ liệu đó. PR này tách Calendar sang
+DTO projection gọn và thêm index `Status, StartDate`. Seed Workforce được phân
+bố lại trên năm; runner xác minh fixture trước khi chạy.
+
+#### Kết quả sau sửa — fixture đã xác minh
+
+Cả hai lượt dưới đây do người chạy cung cấp từ terminal. Runner xác nhận Git SHA
+trong raw và summary JSON, đồng thời xác minh fixture `workforce-1000x5-v1`
+(1.000 employees / 5.000 leave requests / 25 managers).
+
+| Thuộc tính | Workforce 50 VU | Workforce 100 VU |
+|---|---:|---:|
+| Thời điểm | 14:07:26 | 13:57:47 |
+| Git SHA | `e147249170e1ccc08aa7070bafbb48d8bfef8342` | `e147249170e1ccc08aa7070bafbb48d8bfef8342` |
+| Fixture | 1.000 / 5.000 / 25 | 1.000 / 5.000 / 25 |
+| Page size / year / duration | 50 / 2026 / 5m | 50 / 2026 / 5m |
+| Requests | 137.975 | 255.233 |
+| RPS | 459,92 | 850,78 |
+| P50 | 5,33 ms | 10,72 ms |
+| P95 | 20,07 ms | 43,68 ms |
+| HTTP errors | 0 | 0 |
+| HR direct requests | 34.495 | 63.807 |
+| HR direct avg / p95 | 6,50 / 11,28 ms | 12,86 / 27,67 ms |
+| Leave → HR calls | 34.494 | 63.805 |
+| Leave → HR avg / p95 | 2,52 / 4,98 ms | 5,95 / 14,63 ms |
+
+So với trung vị v4 (mục 11.2), Workforce mới cải thiện như sau:
+
+| Chỉ số | 50 VU | 100 VU |
+|---|---:|---:|
+| RPS | +3,0% | +14,1% |
+| P50 | giảm 48,7% | giảm 58,3% |
+| P95 | giảm 13,1% | giảm 47,6% |
+
+Khi tăng concurrency từ 50 lên 100 VU, throughput tăng 85,0% trong khi VU tăng
+100%; p95 tăng từ 20,07 lên 43,68 ms. Cả hai lượt hoàn tất toàn bộ iteration,
+không có HTTP errors hoặc iteration bị gián đoạn.
+
+#### Giới hạn khi diễn giải
+
+- Hai lượt dùng cùng SHA, page size, duration và fixture; không seed lại giữa
+  hai lượt. Tuy nhiên lượt 100 VU chạy trước, lượt 50 VU chạy sau nên trạng thái
+  cache có thể thuận lợi hơn ở lượt thứ hai. Không xem đây là A/B test cân bằng
+  thứ tự hoàn toàn.
+- Baseline v4 là trung vị ba lượt sạch ở SHA lịch sử `fcf1992`, không phải
+  cùng binary. So sánh thể hiện chênh lệch hiệu năng giữa các mốc, không cô lập
+  tác động của riêng Calendar projection hay index.
+- `image_tag` trong cả hai summary là `not-provided`; immutable image IDs và
+  CPU/RAM/SQL waits đồng bộ chưa được lưu. Do đó chưa xác định định lượng mức
+  đóng góp của từng thay đổi hoặc nút thắt tài nguyên.
+- Raw và summary report được tạo tại máy chạy trong
+  `docs/testing/evidence/dynamic-authorization/`. Cần commit bốn file evidence
+  cùng tài liệu để bảo đảm repository chứa đầy đủ bằng chứng:
+  - `workforce-100vu-page50-20261130-135747-raw.json`
+  - `workforce-100vu-page50-20261130-135747-summary.json`
+  - `workforce-50vu-page50-20261130-140726-raw.json`
+  - `workforce-50vu-page50-20261130-140726-summary.json`
+
+**Kết luận:** Sau khi chuẩn hóa fixture và cập nhật Calendar read path, cả hai
+mức tải đều không có HTTP errors và vượt baseline v4 về throughput/latency.
+Kết quả là bằng chứng tốt cho cải thiện ở môi trường local này; cần lặp lại
+theo thứ tự tải đảo chiều hoặc xen kẽ và lưu image/resource metadata nếu cần
+
+#### Kiểm thử sau thay đổi Calendar
+
+Trên branch `feature/workforce-benchmark-git-sha`, tại HEAD
+`c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`, người chạy xác nhận:
+
+| Suite | Passed | Failed | Skipped | Kết quả |
+|---|---:|---:|---:|---|
+| LeaveService.slnx (.NET 10.0.13) | 140 | 0 | 0 | Thành công |
+
+Build solution thành công; test hoàn tất trong 17,9 giây. Đây là kết quả do người
+chạy cung cấp từ terminal trên HEAD nêu trên, không phải CI run.
+
+kết luận chặt hơn về độ ổn định và nguyên nhân cải thiện.
 
 ## 5. Kết quả Approval
 
@@ -271,14 +361,21 @@ Các giá trị P50/P95 trong bảng trung bình là trung bình số học củ
 
 ### 10.5. Hành động để tạo baseline tái lập
 
-Lần chạy tiếp theo cần:
-1. Checkout một commit cố định và ghi GIT_SHA từ git rev-parse HEAD.
-2. Build/recreate cả HR và Leave từ cùng source; lưu image ID bất biến sau build.
-3. Truyền GIT_SHA và IMAGE_TAG vào k6 bằng biến môi trường để benchmark_metadata không còn not-provided.
-4. Giữ PAGE_SIZE=50, seed version, số nhân viên/đơn, VU, duration, CPU/RAM limit và trạng thái cache giống nhau khi so sánh.
-5. Thu thập Docker CPU/memory và SQL waits/query durations đồng bộ với toàn bộ 5 phút workload.
+Sáu lượt paged-v2 ngày 16/11 là evidence lịch sử: raw JSON vẫn giữ nguyên số liệu,
+nhưng `git_sha` và `image_tag` đều `not-provided`; không thể gắn ngược các lượt
+đo đó với một source revision chắc chắn.
 
-Lệnh PowerShell tham khảo nằm ở docs/testing/dynamic-authorization-validation.md. Benchmark catalog Redis ON/OFF trong docs/performance/redis-performance.md là workload riêng, không trộn với số liệu Workforce paged-v2.
+Quy trình cho lượt chạy mới:
+1. Checkout một commit đã commit đầy đủ; runner từ chối source có thay đổi chưa commit.
+2. Chạy `scripts/load-test/run-workforce-benchmark.ps1` cho 50 và 100 VU, cùng PAGE_SIZE=50, YEAR, seed và duration.
+3. Runner build/recreate HR + Leave từ source HEAD, truyền Git SHA đầy đủ vào k6, lưu raw + summary JSON và kiểm tra metadata trong cả hai file.
+4. So sánh các lượt chỉ khi seed version, số nhân viên/đơn, page size, duration và trạng thái cache giống nhau.
+5. Thu thập Docker CPU/memory và SQL waits/query durations đồng bộ nếu mục tiêu là phân tích bottleneck; đây là phần profiling riêng, không phải điều kiện gắn SHA.
+
+Lệnh PowerShell và tiêu chí kiểm tra report nằm trong
+[validation guide](dynamic-authorization-validation.md#102-gắn-git-sha-cho-lần-chạy-tiếp-theo).
+Benchmark catalog Redis ON/OFF trong `docs/performance/redis-performance.md` là
+workload riêng, không trộn với số liệu Workforce paged-v2.
 
 ## 11. Benchmark v4 — SHA fcf1992
 

@@ -319,6 +319,49 @@ public sealed class LeaveRequestService(
             access.CanRead ? counts.Total : null);
     }
 
+    public async Task<IReadOnlyList<LeaveCalendarItemResponse>> GetCalendarAsync(
+        Guid employeeId,
+        string authorization,
+        LeaveAccess access,
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        if (!access.CanRead)
+        {
+            throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
+        }
+
+        if (!from.HasValue || !to.HasValue)
+        {
+            throw Invalid("from", "Calendar queries require both from and to dates.");
+        }
+
+        if (from.Value > to.Value)
+        {
+            throw Invalid("from", "The start date must not be later than the end date.");
+        }
+
+        if (to.Value.DayNumber - from.Value.DayNumber + 1 > MaximumCalendarRangeDays)
+        {
+            throw Invalid("to", $"Calendar queries cannot exceed {MaximumCalendarRangeDays} days.");
+        }
+
+        // Team scope luôn được xác minh với HR hiện tại; lỗi HR thì fail closed.
+        var teamEmployeeIds = access.CanReadTeam && !access.CanReadAll
+            ? await hrClient.GetTeamEmployeeIdsAsync(employeeId, authorization, cancellationToken)
+            : Array.Empty<Guid>();
+
+        return await repository.ListCalendarAsync(
+            employeeId,
+            access,
+            teamEmployeeIds,
+            from.Value,
+            to.Value,
+            cancellationToken);
+    }
+
     public async Task<IReadOnlyList<LeaveRequestResponse>> GetVisibleAsync(
         Guid employeeId,
         string authorization,
