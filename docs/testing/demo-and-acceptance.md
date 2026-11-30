@@ -306,7 +306,7 @@ Các đường dẫn ở cột bằng chứng trỏ tới source, test hoặc t�
 - HR sở hữu Role, Permission, UserRole assignment, Scope rules và audit log.
 - Scope đang thực thi là Self, Team, All. Department chưa có filter nghiệp vụ.
 - Leave Team reads/decisions xác minh current reporting line từ HR; không dùng `ApproverId` snapshot làm quyền hiện tại.
-- UserRole assignment APIs đã có; React UI quản trị UserRole assignment và Role/Permission catalog CRUD chưa có.
+- UserRole assignment APIs đã có. Role Assignment UI đang ở nhánh `feature/hr-role-assignment-ui`, chưa merge: chỉ cấp/thu hồi Manager với bộ permission/scope Self + Team đã allowlist; không cấp HR, Auditor hoặc Scope All. Role/Permission catalog CRUD vẫn chưa có.
 - Permission-driven React UI đã merge vào `master` qua PR #18; menu, route và action đọc `authz_v=1` + `perm`, backend vẫn là enforcement cuối.
 - `Employee.Role` và Role claim legacy vẫn tồn tại cho tương thích/hiển thị, lọc/thống kê và một số nghiệp vụ legacy; không phải nguồn xác định quyền hiệu lực.
 - PR #19 đã hợp nhất `/my-team` vào `GET /api/v1/employees?directReportsOnly=true`; endpoint `GET /api/v1/me/team` cũ đã gỡ khỏi controller/runtime/OpenAPI. Manager API trên HR Bench trả HTTP 200 với `managerId` trùng JWT `sub`. Người dùng xác nhận HR scope `All` cho CRUD nhân viên/phòng ban và duyệt/từ chối đơn nghỉ phép.
@@ -432,6 +432,18 @@ Không đánh dấu Swagger hoặc demo là nghiệm thu xong chỉ dựa trên 
 PR #20 sửa trang Nhân viên phụ trách; PR #21 đồng bộ cách gửi `pageSize` cho toàn bộ danh sách. `usePagedBlock` mặc định gửi mỗi request cho đúng một trang đang hiển thị thay vì tải một block nhiều trang. Phạm vi gồm Employees, Manager Team, Leave Requests và Approvals. Regression Web đạt 107/107 trên master SHA `edd71414809d155261498836763ab44000e712e5`; TypeScript và Vite production build thành công.
 
 **Nghiệm thu runtime:** người dùng xác nhận cả bốn màn hình Employees, Manager Team, Leave Requests và Approvals đều phân trang đúng. Hạng mục nghiệm thu này đã hoàn tất. Ảnh/log Network không được lưu thành artifact trong repository; trạng thái hoàn tất dựa trên xác nhận nghiệm thu của người dùng, không phải screenshot/HAR đã lưu.
+
+### 7.9. Role Assignment UI — feature branch, chờ nghiệm thu
+
+Nhánh `feature/hr-role-assignment-ui` bổ sung khu vực **Quản lý vai trò** trong trang Nhân viên. Phạm vi cố ý giới hạn để tránh cấp thừa quyền:
+
+- Chỉ HR có `roles.manage:All` trong API mode mới thấy thao tác; chỉ hồ sơ đang hoạt động và có phân loại Manager mới đủ điều kiện.
+- Vai trò duy nhất được cấp qua UI/API workflow này là `Manager`, với đúng các grant: `employees.read:Self/Team`, `leaves.read:Self/Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Nếu catalog Manager có thêm/bớt bất kỳ grant nào, backend fail closed và không cho cấp.
+- Không cấp `HR`, `Auditor`, quyền `All`, hay role khác; không tự cấp cho chính mình; không cộng dồn Manager lên người đang có role đặc quyền khác. Manager không có thời hạn tự hết hạn; thu hồi thủ công sau khi bàn giao đội nhóm.
+- Không thể thu hồi Manager khi còn direct reports đang hoạt động. Khi thu hồi hợp lệ, RBAC assignment và `Employee.Role` được cập nhật trong cùng transaction; audit được ghi cùng lần lưu.
+- CRUD Employee thông thường không cho tạo/nâng lên HR; HR profile hiện có được giữ read-only ở trường phân loại.
+
+**Kiểm thử:** đã bổ sung HR unit/API tests và Web tests cho allowlist, scope escalation, hồ sơ target, direct reports, cấp và thu hồi. Chưa có kết quả chạy trên máy người triển khai tại thời điểm cập nhật tài liệu; chờ HR/Leave regression, Web tests + production build và runtime HR Bench trước khi merge.
 
 ## 8. Quy trình tái xác minh sau merge
 
