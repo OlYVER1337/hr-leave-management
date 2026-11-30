@@ -56,7 +56,7 @@ public sealed class UserRoleApiIntegrationTests
         AddAuthorizationHeaders(
             client,
             actorId,
-            """[{"p":"roles.manage","s":["All"]}]""");
+            """[{"p":"roles.manage","s":["All"]},{"p":"employees.read","s":["All"]},{"p":"leaves.read","s":["All"]},{"p":"leaves.create","s":["Self"]},{"p":"leaves.cancel","s":["Self"]},{"p":"leaves.decide","s":["All"]}]""");
 
         var response = await client.GetAsync("/api/v1/roles");
 
@@ -104,7 +104,15 @@ public sealed class UserRoleApiIntegrationTests
                 actorId,
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new PermissionScopeGrant("roles.manage", "All")]);
+            .ReturnsAsync(
+            [
+                new PermissionScopeGrant("roles.manage", "All"),
+                new PermissionScopeGrant("employees.read", "All"),
+                new PermissionScopeGrant("leaves.read", "All"),
+                new PermissionScopeGrant("leaves.create", "Self"),
+                new PermissionScopeGrant("leaves.cancel", "Self"),
+                new PermissionScopeGrant("leaves.decide", "All")
+            ]);
         using var host = await CreateHostAsync(userRoleRepository, authorizationRepository);
         using var client = host.GetTestClient();
         AddAuthorizationHeaders(
