@@ -71,19 +71,31 @@ public sealed class UserRoleApiIntegrationTests
     {
         var actorId = Guid.NewGuid();
         var userRoleRepository = new Mock<IUserRoleRepository>();
+        var managerRole = new SecurityRole
+        {
+            Id = 4,
+            Code = "Manager",
+            Name = "Quản lý",
+            Description = "Quản lý trực tiếp nhân viên.",
+            IsSystem = true,
+            IsActive = true
+        };
         userRoleRepository
             .Setup(item => item.ListActiveRolesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([managerRole]);
+        userRoleRepository
+            .Setup(item => item.GetRolePermissionScopesAsync(
+                managerRole.Id,
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
-                new SecurityRole
-                {
-                    Id = 4,
-                    Code = "Auditor",
-                    Name = "Kiểm toán",
-                    Description = "Chỉ xem dữ liệu.",
-                    IsSystem = true,
-                    IsActive = true
-                }
+                new PermissionScopeGrant("employees.read", "Self"),
+                new PermissionScopeGrant("employees.read", "Team"),
+                new PermissionScopeGrant("leaves.read", "Self"),
+                new PermissionScopeGrant("leaves.read", "Team"),
+                new PermissionScopeGrant("leaves.create", "Self"),
+                new PermissionScopeGrant("leaves.cancel", "Self"),
+                new PermissionScopeGrant("leaves.decide", "Team")
             ]);
         var authorizationRepository = new Mock<IAuthorizationRepository>();
         authorizationRepository
@@ -103,8 +115,10 @@ public sealed class UserRoleApiIntegrationTests
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Auditor", body, StringComparison.Ordinal);
-        Assert.Contains("Kiểm toán", body, StringComparison.Ordinal);
+        Assert.Contains("Manager", body, StringComparison.Ordinal);
+        Assert.Contains("Quản lý", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Auditor", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HR", body, StringComparison.Ordinal);
     }
 
     private static void AddAuthorizationHeaders(
