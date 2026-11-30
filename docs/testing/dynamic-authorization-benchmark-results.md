@@ -271,14 +271,21 @@ Các giá trị P50/P95 trong bảng trung bình là trung bình số học củ
 
 ### 10.5. Hành động để tạo baseline tái lập
 
-Lần chạy tiếp theo cần:
-1. Checkout một commit cố định và ghi GIT_SHA từ git rev-parse HEAD.
-2. Build/recreate cả HR và Leave từ cùng source; lưu image ID bất biến sau build.
-3. Truyền GIT_SHA và IMAGE_TAG vào k6 bằng biến môi trường để benchmark_metadata không còn not-provided.
-4. Giữ PAGE_SIZE=50, seed version, số nhân viên/đơn, VU, duration, CPU/RAM limit và trạng thái cache giống nhau khi so sánh.
-5. Thu thập Docker CPU/memory và SQL waits/query durations đồng bộ với toàn bộ 5 phút workload.
+Sáu lượt paged-v2 ngày 16/11 là evidence lịch sử: raw JSON vẫn giữ nguyên số liệu,
+nhưng `git_sha` và `image_tag` đều `not-provided`; không thể gắn ngược các lượt
+đo đó với một source revision chắc chắn.
 
-Lệnh PowerShell tham khảo nằm ở docs/testing/dynamic-authorization-validation.md. Benchmark catalog Redis ON/OFF trong docs/performance/redis-performance.md là workload riêng, không trộn với số liệu Workforce paged-v2.
+Quy trình cho lượt chạy mới:
+1. Checkout một commit đã commit đầy đủ; runner từ chối source có thay đổi chưa commit.
+2. Chạy `scripts/load-test/run-workforce-benchmark.ps1` cho 50 và 100 VU, cùng PAGE_SIZE=50, YEAR, seed và duration.
+3. Runner build/recreate HR + Leave từ source HEAD, truyền Git SHA đầy đủ vào k6, lưu raw + summary JSON và kiểm tra metadata trong cả hai file.
+4. So sánh các lượt chỉ khi seed version, số nhân viên/đơn, page size, duration và trạng thái cache giống nhau.
+5. Thu thập Docker CPU/memory và SQL waits/query durations đồng bộ nếu mục tiêu là phân tích bottleneck; đây là phần profiling riêng, không phải điều kiện gắn SHA.
+
+Lệnh PowerShell và tiêu chí kiểm tra report nằm trong
+[validation guide](dynamic-authorization-validation.md#102-gắn-git-sha-cho-lần-chạy-tiếp-theo).
+Benchmark catalog Redis ON/OFF trong `docs/performance/redis-performance.md` là
+workload riêng, không trộn với số liệu Workforce paged-v2.
 
 ## 11. Benchmark v4 — SHA fcf1992
 
