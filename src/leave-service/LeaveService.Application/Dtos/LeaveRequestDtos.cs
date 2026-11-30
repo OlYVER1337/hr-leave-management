@@ -51,6 +51,22 @@ public sealed record LeaveRequestResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<LeaveRequestHistoryResponse>? History = null);
 
+/// <summary>
+/// Projection rút gọn cho lịch nghỉ: không tải số dư hoặc lịch sử của từng đơn.
+/// </summary>
+public sealed record LeaveCalendarItemResponse(
+    Guid Id,
+    Guid EmployeeId,
+    Guid? ApproverId,
+    int DepartmentId,
+    int LeaveTypeId,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    decimal TotalDays,
+    string Reason,
+    LeaveRequestStatus Status,
+    DateTime CreatedAtUtc);
+
 public sealed record HrEmployeeSnapshot(
     Guid Id,
     string Code,
