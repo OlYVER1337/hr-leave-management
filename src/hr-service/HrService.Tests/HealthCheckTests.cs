@@ -72,7 +72,18 @@ public sealed class HealthCheckTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, legacyHealth.StatusCode);
     }
 
-    private static async Task<IHost> CreateHealthHostAsync()
+    [Fact]
+    public async Task HealthEndpoints_IgnoreOptionalDependencyFailures()
+    {
+        using var host = await CreateHealthHostAsync(sqlAvailable: true);
+        using var client = host.GetTestClient();
+
+        var readiness = await client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.OK, readiness.StatusCode);
+    }
+
+    private static async Task<IHost> CreateHealthHostAsync(bool sqlAvailable = false)
     {
         var host = new HostBuilder()
             .ConfigureWebHost(webHost =>
@@ -83,8 +94,15 @@ public sealed class HealthCheckTests
                     services.AddHealthChecks()
                         .AddCheck(
                             "sql",
-                            () => HealthCheckResult.Unhealthy("SQL unavailable"),
-                            tags: ["ready"]);
+                            () => sqlAvailable
+                                ? HealthCheckResult.Healthy()
+                                : HealthCheckResult.Unhealthy("SQL unavailable"),
+                            tags: ["ready"])
+                        // Redis là cache tùy chọn: lỗi cache không được làm readiness thất bại.
+                        .AddCheck(
+                            "redis",
+                            () => HealthCheckResult.Unhealthy("Redis unavailable"),
+                            tags: ["optional"]);
                 });
                 webHost.Configure(app =>
                 {
