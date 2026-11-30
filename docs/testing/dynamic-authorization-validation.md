@@ -72,21 +72,32 @@ Không nên ghép thêm nhiều tầng dấu nháy vào lệnh `sqlcmd -Q` trên
 
 Workload phân phối request đến HR Employees, Leave Requests, Leave Calendar và Manager Approval Inbox. Metric tách biệt request trực tiếp vào HR và các HTTP call nội bộ từ Leave Service sang HR. Calendar được đo trong cửa sổ 31 ngày (01/01–31/01 theo `YEAR`) vì API giới hạn mỗi truy vấn lịch tối đa 62 ngày; không dùng query cả năm.
 
-Service `k6` được khai báo trong profile `loadtest`, vì vậy phải thêm `--profile loadtest` vào lệnh Compose:
+Runner PowerShell tự lấy Git SHA đầy đủ từ `HEAD`, build/recreate HR và Leave
+từ working tree đã commit, chờ hai service ready, truyền `GIT_SHA` vào k6 và
+xác minh SHA trong cả raw JSON lẫn summary JSON. Trước khi chạy, cần có file
+`.env` với tài khoản HR/Manager và seed dữ liệu load-test đã được chuẩn bị
+trên Compose project cô lập `hrbench`.
+
+Chạy tuần tự hai mức tải:
 
 ```powershell
-docker compose @compose --profile loadtest run --rm `
-  -e VUS=50 `
-  -e DURATION=5m `
-  -e REPORT_JSON=/reports/workforce-50.json `
-  k6 run /scripts/workforce.js
-
-docker compose @compose --profile loadtest run --rm `
-  -e VUS=100 `
-  -e DURATION=5m `
-  -e REPORT_JSON=/reports/workforce-100.json `
-  k6 run /scripts/workforce.js
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 50 -PageSize 50 -Year 2026
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 100 -PageSize 50 -Year 2026
 ```
+
+Runner không seed hoặc xóa dữ liệu. Nó chỉ khởi động SQL/Redis khi cần, build
+và recreate hai API; các volume của project `hrbench` được giữ nguyên. Chỉ cho
+phép chạy khi source sạch; các raw/summary Workforce JSON từ lượt trước được
+giữ lại để có thể chạy tiếp mức tải còn lại.
+
+Mỗi lượt tạo hai file timestamped trong
+`docs/testing/evidence/dynamic-authorization/`:
+- `*-raw.json`: dữ liệu k6 có `benchmark_metadata.git_sha`.
+- `*-summary.json`: metrics tổng hợp có `git_sha`, VU, page size và duration.
+
+Runner từ chối SHA thiếu/sai định dạng, report thiếu, JSON không hợp lệ hoặc
+SHA/metadata không khớp source hiện tại. Nếu ngưỡng k6 thất bại, report vẫn
+được giữ lại để điều tra nhưng script kết thúc với lỗi.
 
 Đọc các trường trong JSON summary:
 
@@ -360,19 +371,25 @@ Xem từng lần và cách diễn giải tại dynamic-authorization-benchmark-r
 
 ### 10.2. Gắn Git SHA cho lần chạy tiếp theo
 
-PowerShell tại thư mục repository:
+Dùng runner thay vì tự truyền biến môi trường thủ công:
 
-    $env:GIT_SHA = (git rev-parse HEAD).Trim()
+```powershell
+.\scripts\load-test\run-workforce-benchmark.ps1 -Vus 50 -PageSize 50 -Year 2026
+```
 
-Khi chạy Workforce benchmark, truyền Git SHA vào container k6 bằng biến `GIT_SHA`. Ví dụ:
+Runner lấy SHA bằng `git rev-parse HEAD`, yêu cầu đủ 40 ký tự hex và source
+đã commit sạch, build/recreate HR + Leave từ source đó, rồi truyền SHA vào k6.
+Nó ghi cả raw và summary JSON, sau đó đọc lại hai file để xác minh
+`benchmark_metadata.git_sha` và `git_sha` khớp đúng HEAD.
 
-    docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml --profile loadtest run --rm -e GIT_SHA=$env:GIT_SHA -e VUS=50 -e DURATION=5m -e REPORT_JSON=/reports/workforce-50vu-run1.json k6 run /scripts/workforce.js
-
-Sau khi chạy, kiểm tra summary hoặc raw JSON có trường `git_sha` đúng bằng kết quả `git rev-parse HEAD`. Chỉ cần lưu Git SHA cùng kết quả benchmark; không bắt buộc thu thập image ID hoặc metadata bổ sung.
+Có thể chạy lượt 100 VU bằng cách đổi `-Vus 100`. Phải chạy tuần tự và không
+chạy workload khác đồng thời. Runner không seed, không xóa database và không
+xóa volume `hrbench`; thực hiện seed/verify theo Mục 3 trước khi chạy nếu
+dataset chưa sẵn sàng.
 
 ### 10.3. Điều kiện so sánh và giới hạn
 
-- Ghi lại Git SHA của source chạy benchmark trong report. Các tham số workload còn lại giữ theo cấu hình của lượt đo cần thực hiện; không yêu cầu image ID trong evidence.
+- Ghi Git SHA đầy đủ của source chạy benchmark trong cả raw và summary report. Git SHA là metadata bắt buộc; không bắt buộc image ID trong evidence.
 - Seed/load test chỉ thực hiện trong project hrbench riêng. Không xóa volume stack phát triển hr-leave.
 - Workforce là sustained load 5 phút; Approval script là per-vu-iterations burst, không ghép RPS hoặc percentile hai workload.
 - Custom HR metrics ghi request đo trong vòng VU, loại trừ login, pagination-contract checks và warm-up.
