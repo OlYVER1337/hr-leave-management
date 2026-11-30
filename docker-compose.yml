@@ -11,7 +11,7 @@ x-dotnet-service: &dotnet-service
     Jwt__Issuer: hr-leave
     Jwt__Audience: hr-leave-clients
   healthcheck:
-    test: ["CMD", "curl", "-fs", "http://localhost:8080/health"]
+    test: ["CMD", "curl", "-fs", "http://localhost:8080/health/ready"]
     interval: 10s
     timeout: 5s
     retries: 10
@@ -76,8 +76,6 @@ services:
     depends_on:
       sqlserver:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     build:
       context: ./src/hr-service
       dockerfile: ../../docker/dotnet.Dockerfile
@@ -111,8 +109,6 @@ services:
     <<: *dotnet-service
     depends_on:
       sqlserver:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       hr-service:
         condition: service_healthy

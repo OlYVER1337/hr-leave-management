@@ -1,9 +1,11 @@
 using HrService.Api.Authorization;
+using HrService.Api.HealthChecks;
 using HrService.Api.Middleware;
 using HrService.Application.Services;
 using HrService.Infrastructure.Authentication;
 using HrService.Infrastructure;
 using HrService.Infrastructure.Persistence;
+using HrService.Infrastructure.HealthChecks;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Security.Claims;
@@ -16,7 +18,8 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<SqlServerHealthCheck>("sql", tags: ["ready"]);
 builder.Services.AddScoped<DepartmentService>();
 builder.Services.AddScoped<EmployeeService>();
 builder.Services.AddScoped<LeaveCatalogService>();
@@ -79,7 +82,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.MapHealthChecks("/health");
+app.MapServiceHealthEndpoints();
 app.MapControllers();
 
 app.Run();

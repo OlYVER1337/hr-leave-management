@@ -1,6 +1,6 @@
 # Kịch bản demo, kết quả kiểm thử và checklist nghiệm thu
 
-> **Snapshot ngày 27/11/2026:** `master` hiện tại là `edd71414809d155261498836763ab44000e712e5` (PR #22 chỉ cập nhật tài liệu). API Employees/direct reports đã hợp nhất qua [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19); đồng bộ pageSize đã merge qua [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20) và [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21). Regression HR/Leave/Web đã chạy trên cùng master SHA `edd71414809d155261498836763ab44000e712e5`: HR 162/162, Leave 129/129, Web 107/107; tổng 398/398, 0 failed/0 skipped. `npm audit` báo 0 vulnerabilities; TypeScript và Vite production build thành công. Người dùng xác nhận nghiệm thu runtime cả bốn màn hình phân trang. Approval benchmark arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`; không gắn nó vào master HEAD mới. Không có CI/CD theo quyết định dự án. Chi tiết ở Mục 7.2, 7.5 và 7.8.
+> **Snapshot ngày 30/11/2026:** `master` tại thời điểm mở hạng mục health là `462dd52dfb57a1c46aae4bffbdc044acee06b196` (PR #25 đã thống nhất ANNUAL về 12 ngày). Regression HR/Leave/Web gần nhất trước thay đổi health là trên SHA `edd71414809d155261498836763ab44000e712e5`: HR 162/162, Leave 129/129, Web 107/107; tổng 398/398, 0 failed/0 skipped. `npm audit` báo 0 vulnerabilities; TypeScript và Vite production build thành công. Người dùng xác nhận nghiệm thu runtime cả bốn màn hình phân trang. Hạng mục health trên PR #26 được kiểm thử trên source SHA `b6666951080e8afa5f936935a255a034442f0088`: HR 167/167 và Leave 135/135, tổng 302/302; runtime xác nhận hành vi khi Redis, HR, SQL dừng và recovery thành công. Approval benchmark arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`; không gắn nó vào master HEAD mới. Không có CI/CD theo quyết định dự án. Chi tiết regression ở Mục 7.2; benchmark ở Mục 7.5 và 7.8.
 
 ## 1. Kết quả kiểm thử hồi quy và tích hợp (lịch sử — 03/11/2026)
 
@@ -366,9 +366,11 @@ Scenario hoàn tất khoảng 1,4 giây; tổng thời gian chạy k6 khoảng 3
 - Leave Balance GET và POST self-sync đều cập nhật `PolicyDays` authoritative từ HR; `Entitled = max(PolicyDays, Used + Pending)`. Request lưu `PolicyVersionId` và `PolicyDaysAtCreation` trong yearly allocation. Chưa có API/worker bulk reconciliation cho mọi nhân viên.
 - Backend HR policy year, Leave request validation và balance default year dùng UTC+07; frontend `leaveService.ts` dùng `Asia/Ho_Chi_Minh`. Cần rà soát các màn hình frontend còn lại ở ranh giới ngày/năm.
 - API `GET /api/v1/leave-requests/{id}` trả thông tin chi tiết đơn và `history` trong cùng response; permission/scope trên request được áp dụng trước khi trả lịch sử. Frontend gọi API này khi mở modal chi tiết; nút **Xem lịch sử** chỉ đóng/mở timeline.
-- Health endpoint chưa tách readiness/liveness và chưa kiểm tra database readiness.
 - HR HttpClient timeout 5 giây, chưa có circuit breaker/retry.
 - Hạn mức mặc định ANNUAL đã thống nhất 12 ngày giữa backend DemoDataSeeder, dữ liệu Demo của frontend và built-in fallback. Trong API mode, HR LeavePolicies vẫn là nguồn quota authoritative.
+- Health checks đã hoàn tất trên PR #26, source SHA `b6666951080e8afa5f936935a255a034442f0088`: `/health/live` chỉ xác nhận tiến trình còn sống; `/health/ready` kiểm tra SQL của service, đồng thời Leave kiểm tra HR `/health/ready`; `/health` giữ alias readiness. Redis không thuộc readiness và không còn là điều kiện `depends_on`.
+- Regression trên cùng source SHA: HR **167/167**, Leave **135/135**, tổng **302/302**, không có test fail; cả hai solution build thành công.
+- Runtime trên Compose stack cô lập `hrbench` đã đạt: bình thường HR/Leave live và ready đều 200; khi Redis dừng, cả hai readiness vẫn 200; khi HR dừng, Leave live 200 và ready 503; khi SQL dừng, cả hai live 200 và ready 503; sau khi bật lại SQL, cả bốn endpoint live/ready đều trở về 200.
 
 Thứ tự và tiêu chí hoàn thành được theo dõi ở [planning/BACKLOG.md](../planning/BACKLOG.md).
 
@@ -442,3 +444,4 @@ PR #20 sửa trang Nhân viên phụ trách; PR #21 đồng bộ cách gửi `pa
 5. Không dùng `DURATION=5m` của `approval.js` làm bằng chứng soak test; cần scenario duration-based riêng.
 
 Mục 1–6 vẫn chứa các kịch bản demo, yêu cầu và chẩn đoán lịch sử; các kết quả mới nhất về trạng thái repository/test/benchmark được tổng hợp tại Mục 7.
+
