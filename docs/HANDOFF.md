@@ -9,13 +9,15 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 | Thuộc tính | Giá trị |
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
-| Master revision hiện tại | **6f84b5767b72d408261df803007d79747d1a0891** (sau khi squash merge PR #26 ngày 30/11/2026) |
+| Code baseline sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
 | Đồng bộ tài liệu và regression evidence | [PR #22](https://github.com/OlYVER1337/hr-leave-management/pull/22), merge commit **edd71414809d155261498836763ab44000e712e5**; chỉ cập nhật tài liệu, không đổi source code |
 | PR permission-driven UI | [PR #18](https://github.com/OlYVER1337/hr-leave-management/pull/18), merge commit **d69156aa8990e2d92d21ad0dac1f9e0a7e1d2c5e** |
 | Readiness/liveness | [PR #26](https://github.com/OlYVER1337/hr-leave-management/pull/26), merge commit **6f84b5767b72d408261df803007d79747d1a0891** |
+| Role Assignment UI Manager | [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27), merge commit **7b2d876fa091bdf60c387a94b9b429b322aaf597** |
+| Calendar optimization + Workforce evidence | [PR #29](https://github.com/OlYVER1337/hr-leave-management/pull/29), merge commit **d4181233af13de47ec0754b6b77f4b77480ef163** |
 | Sửa lỗi HR OpenAPI | [0a34e13](https://github.com/OlYVER1337/hr-leave-management/commit/0a34e131fb7550695492d42614a3d74e385beab0) và [01be3cf](https://github.com/OlYVER1337/hr-leave-management/commit/01be3cfa7a03efcf6ad63d3a16b4d6eafb706444). |
 | Merge Dynamic Authorization V1 | [PR #6](https://github.com/OlYVER1337/hr-leave-management/pull/6), merge commit **81b987043ce4663ad11800bb331ffdbc013bd1d2** |
 | Trạng thái production | Chưa có bằng chứng triển khai hoặc nghiệm thu production. |
@@ -42,6 +44,15 @@ Web chạy bằng Node 20 container: `npm ci` thành công, `npm audit` báo **0
 TRX của HR và Leave được tạo trong `%TEMP%\hr-regression-edd71414809d155261498836763ab44000e712e5\hr` và `...\leave`. Chúng hiện nằm trong thư mục TEMP của máy chạy test, chưa được commit vào repository; terminal output được dùng để ghi nhận số liệu ở đây.
 
 Người dùng cũng đã xác nhận nghiệm thu runtime cả bốn màn hình phân trang: Employees, Manager Team, Leave Requests và Approvals. Chi tiết nghiệm thu được ghi tại Mục 6.5. Chưa có ảnh/log Network được lưu thành artifact trong repository.
+
+**Cập nhật sau PR #27 và PR #29 — 30/11/2026:**
+
+- PR #27 đã đưa Role Assignment UI Manager vào master. HR regression **179/179** và Web **111/111** đạt trên feature head `6e1e6c0b80e16794d9eac03809fc7a34336e6feb`; Leave **135/135** là lượt gần nhất trước PR vì Leave Service không đổi trong PR #27. Người dùng đã nghiệm thu runtime việc cấp/thu hồi Manager, chặn thu hồi khi còn direct reports và Manager xử lý Team request.
+- PR #29 tối ưu Calendar read path, chuẩn hóa seed/fixture và runner Workforce; merge commit là `d4181233af13de47ec0754b6b77f4b77480ef163`.
+- Leave Service sau thay đổi Calendar đạt **140/140 tests**, 0 failed/0 skipped, build thành công. Người chạy xác nhận kết quả trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`. Các commit sau đó trước merge chỉ cập nhật evidence/tài liệu, không thay đổi source code.
+- Workforce đã chạy với SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000 employees / 5.000 requests / 25 managers, PAGE_SIZE=50, YEAR=2026, thời lượng 5 phút. Kết quả: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai 0 HTTP errors và 0 interrupted iterations. Bốn raw/summary JSON được commit trong `docs/testing/evidence/dynamic-authorization/`.
+- Regression HR/Leave/Web **398/398** trên cùng SHA `edd71414809d155261498836763ab44000e712e5` ngày 27/11 vẫn là full-suite regression cùng revision gần nhất trước PR #27/#29; không cộng các kết quả HR/Web PR #27 và Leave PR #29 thành một bộ chạy cùng SHA.
+- **Clean-environment deployment và end-to-end sign-off vẫn đang chờ người dùng thực hiện.** Không coi lịch sử test/benchmark trên stack `hrbench` là bằng chứng đã dựng thành công trên máy/database sạch.
 
 ## 2. Dựng hệ thống local lần đầu
 
@@ -383,7 +394,7 @@ Bảng đầy đủ các lượt arrival-rate ngày 26/11 (cả lượt hợp l�
 - PR #19 đã hợp nhất `/my-team` vào API dùng chung `GET /api/v1/employees?directReportsOnly=true`; endpoint `GET /api/v1/me/team` cũ đã gỡ khỏi controller/runtime/OpenAPI. Manager direct-report API đã được kiểm tra trên HR Bench; người dùng đã nghiệm thu tài khoản HR scope `All` cho CRUD nhân viên/phòng ban và duyệt/từ chối đơn nghỉ phép.
 - PR #20 sửa trang Nhân viên phụ trách gửi đúng `pageSize` theo dropdown.
 - PR #21 đổi mặc định `usePagedBlock` để mỗi request gửi đúng một trang UI; áp dụng cho Danh sách nhân viên, Nhân viên phụ trách, Đơn nghỉ phép và Hộp thư phê duyệt. Dropdown 10/25/50 tương ứng `pageSize=10/25/50`; khả năng tải gộp block chỉ còn khi màn hình cấu hình tường minh.
-- Role Assignment UI đang được triển khai trên nhánh `feature/hr-role-assignment-ui` (chưa merge): chỉ HR có `roles.manage:All` ở API mode và hồ sơ Manager đang hoạt động mới thấy thao tác. Luồng thông thường chỉ cấp/thu hồi Manager đúng quyền Self/Team; không cấp HR, Auditor hoặc Scope All. Nhân viên mới luôn nhận baseline Employee trong transaction tạo hồ sơ; hồ sơ có phân loại Manager vẫn phải được HR cấp riêng RBAC Manager. Seeder chỉ backfill legacy khi nhân viên chưa có bất kỳ UserRole history nào, tránh tự cấp Manager sau restart. CRUD Role/Permission catalog vẫn chưa có.
+- Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27). Chỉ HR có `roles.manage:All` ở API mode mới thấy thao tác; chỉ nhân viên active có phân loại Manager mới đủ điều kiện. UI chỉ cấp/thu hồi role Manager với đúng 7 grant allowlist: `employees.read:Self`, `employees.read:Team`, `leaves.read:Self`, `leaves.read:Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Không cấp HR, Auditor hoặc Scope All; không tự cấp; không gán chồng role đặc quyền. Nhân viên mới nhận baseline Employee trong transaction tạo hồ sơ; profile Manager không tự có quyền RBAC Manager. Thu hồi bị chặn khi còn direct reports; khi hợp lệ, UserRole và `Employee.Role` được cập nhật trong cùng transaction và ghi audit. Người dùng đã nghiệm thu runtime các luồng này trên HR Bench. CRUD Role/Permission catalog vẫn chưa có.
 - Leave request lưu policy version và quota snapshot theo yearly allocation. Policy được chọn theo ngày tạo đơn ở business timezone UTC+07; request cũ giữ snapshot đã tạo.
 - Balance dùng PolicyDays, Used và Pending; Entitled được suy ra để tránh số dư âm khi quota giảm. Chưa có bulk reconciliation cho toàn bộ nhân viên.
 - Access JWT xác thực stateless; thay đổi/revoke UserRole không thu hồi tức thời access token đã phát, token cũ còn hiệu lực đến expiry. Refresh token có thể bị thu hồi.
@@ -404,7 +415,7 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 | 3 | System design: kiến trúc, service ownership, giao tiếp và lỗi | [System design](architecture/SYSTEM_DESIGN.md), [Architecture diagrams](architecture/README.md) | Tài liệu đã có; đối chiếu lại với source khi có thay đổi. |
 | 4 | Database design: ERD, schema, index/constraint, migrations và seed | [Database design](architecture/DATABASE_DESIGN.md), EF Core migrations trong từng service, scripts seed | Đã có tài liệu/source; migration và seed cần xác nhận chạy được trên database mới. |
 | 5 | API documentation: Swagger/OpenAPI, request/response và lỗi | [API reference](API_REFERENCE.md), Swagger UI và OpenAPI JSON ở Development | Đã có; Swagger runtime chỉ được bật trong Development. |
-| 6 | Frontend Design System và components tái sử dụng | [Design System](design/DESIGN_SYSTEM.md), [Wireframes](design/WIREFRAMES.md), `src/web/src/` | Đã có tài liệu và UI permission-driven. Role Assignment UI đang được triển khai trên feature branch, chỉ hỗ trợ cấp/thu hồi Manager theo allowlist tối thiểu; chưa có CRUD Role/Permission catalog. |
+| 6 | Frontend Design System và components tái sử dụng | [Design System](design/DESIGN_SYSTEM.md), [Wireframes](design/WIREFRAMES.md), `src/web/src/` | Đã có tài liệu, permission-driven UI và Role Assignment UI cho Manager đã merge qua PR #27; luồng cấp/thu hồi Manager theo allowlist tối thiểu đã được nghiệm thu. CRUD Role/Permission catalog chưa có. |
 | 7 | Redis design/evidence: key, TTL, invalidation, miss và fallback | [Redis performance report](performance/redis-performance.md), cache implementation và tests | Đã có báo cáo Catalog Redis ON/OFF, cache key/TTL/invalidation/fallback; không dùng cache làm căn cứ duy nhất để quyết định số dư/duyệt đơn. |
 | 8 | Test & performance report: unit/integration, k6, Redis ON/OFF | [Demo/acceptance](testing/demo-and-acceptance.md), [Validation guide](testing/dynamic-authorization-validation.md), [Approval benchmark guide](testing/approval-benchmark-guide.md), [evidence](testing/evidence/) | Đã có kết quả lịch sử và benchmark Approval ngày 26/11; regression tests cần chạy lại và gắn SHA nếu cần sign-off theo revision hiện tại. |
 | 9 | Deployment package: Dockerfile, Compose, `.env.example`, README và chạy máy mới | `docker-compose.yml`, `docker-compose.loadtest.yml`, Dockerfiles, `.env.example`, [README](../README.md) | Đã có cấu hình; chưa có bằng chứng clean-machine deployment/production. |
@@ -476,3 +487,62 @@ Không đánh dấu checklist hoàn tất chỉ dựa trên tài liệu hoặc k
 - [Approval benchmark guide và kết quả 26/11](testing/approval-benchmark-guide.md)
 - [Demo, kết quả kiểm thử và acceptance](testing/demo-and-acceptance.md)
 - [Backlog](planning/BACKLOG.md)
+
+## 16. Clean-environment deployment và end-to-end sign-off — đang chờ thực hiện
+
+Đây là bước nghiệm thu cuối đang được người triển khai thực hiện. Tất cả ô bên dưới phải được tick sau khi chạy trên máy/thư mục và database mới; kết quả cũ của `hrbench` không thay thế cho lần chạy này.
+
+### 16.1. Clone master và tạo cấu hình riêng
+
+~~~powershell
+git clone https://github.com/OlYVER1337/hr-leave-management.git
+Set-Location .\\hr-leave-management
+git switch master
+git pull --ff-only origin master
+git rev-parse HEAD
+
+Copy-Item .env.example .env
+notepad .env
+~~~
+
+Trong `.env`, đặt mật khẩu SQL Server và `JWT_KEY` riêng đủ mạnh. Bật `INITIAL_HR_ENABLED=true` và khai báo HR admin local. Để demo đủ ba vai trò, bật `DEMO_DATA_ENABLED=true`, đặt credentials riêng cho Manager/Employee và giữ `VITE_DEMO_MODE=false`. Không dùng mật khẩu mẫu trong môi trường thật và không commit `.env`.
+
+### 16.2. Dựng stack sạch
+
+Chỉ chạy trên clone/database local mới:
+
+~~~powershell
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail 150 sqlserver hr-service leave-service web
+
+Invoke-RestMethod http://localhost:8081/health/live
+Invoke-RestMethod http://localhost:8081/health/ready
+Invoke-RestMethod http://localhost:8082/health/live
+Invoke-RestMethod http://localhost:8082/health/ready
+~~~
+
+Mở frontend `http://localhost:3000`. Trong Development, kiểm tra HR/Leave Swagger UI tại `/swagger` và OpenAPI JSON tại `/openapi/v1.json` trên cổng 8081/8082. Xác nhận frontend ở API mode, không phải Demo mode. Kiểm tra log để chắc chắn migrations và khởi tạo tài khoản đã hoàn tất; không chỉ dựa vào trạng thái container Running.
+
+### 16.3. Luồng nghiệm thu ba vai trò
+
+- [ ] HR đăng nhập bằng tài khoản khởi tạo; tạo/xác nhận phòng ban và hồ sơ Manager active.
+- [ ] HR dùng Quản lý vai trò cấp RBAC Manager cho hồ sơ Manager; xác nhận assignment chỉ có bộ grant Self/Team allowlist.
+- [ ] HR tạo Employee và gán Manager trực tiếp; xác nhận Employee không tự nhận role đặc quyền.
+- [ ] Employee đăng nhập, xem balance và tạo một đơn ANNUAL hợp lệ trong ngày làm việc tương lai.
+- [ ] Manager đăng nhập, chỉ nhìn thấy đơn trong Team và duyệt đơn.
+- [ ] Employee đăng nhập lại; xác nhận trạng thái Approved và đối chiếu Used/Pending/Entitled/Available.
+- [ ] Thử user không có quyền hoặc Manager khác Team; xác nhận backend trả 403/không lộ dữ liệu ngoài scope.
+- [ ] Xác nhận HR/Manager/Employee có thể logout và đăng nhập lại đúng tài khoản.
+
+### 16.4. Kiểm tra và ghi nhận
+
+- [ ] HR/Leave health live + ready đều đạt; frontend truy cập được.
+- [ ] HR và Leave Swagger UI/OpenAPI JSON trả HTTP 200 ở Development.
+- [ ] Migrations tạo schema mới thành công; tài khoản HR và dữ liệu demo khởi tạo đúng.
+- [ ] Luồng Employee request → Manager approval → Employee balance hoàn tất.
+- [ ] Ghi lại master SHA, thời điểm chạy, kết quả từng mục và log lỗi (nếu có) vào biên bản nghiệm thu.
+- [ ] Chỉ đánh dấu hoàn tất bàn giao sau khi các mục bắt buộc trên đã chạy đạt.
+
+Không dùng `docker compose down -v` để xử lý sự cố trước khi xác định đúng Compose project và volume. Lệnh đó xóa volume database của project đang chọn. Clean run này không yêu cầu chạy load-test seed 1.000 × 5; đó là fixture riêng cho benchmark, không phải dữ liệu demo ba vai trò.
+
