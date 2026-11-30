@@ -56,7 +56,7 @@ Danh sách phân trang:
 | POST /api/v1/lookup/employees/batch | employees.read:Self/Team/All | Lookup tối đa 100 ID; Team chỉ gồm direct report active theo ManagerId hiện tại; All có thể đọc inactive |
 | GET /api/v1/lookup/employees/{id} | employees.read:Self/Team/All | Snapshot theo scope; Team chỉ đọc direct report active theo ManagerId hiện tại; All có thể đọc inactive |
 
-Danh sách nhân viên và direct reports dùng chung `GET /api/v1/employees?page=1&pageSize=20`. Thêm `directReportsOnly=true` để chỉ lấy direct reports đang hoạt động của caller; backend tự lấy actor ID từ JWT và bắt buộc `employees.read:Team`. Bộ lọc này dùng chung search, role/status/department filter, sort, pagination và `X-Total-Count`; không nhận `managerId` từ client. Trang giao diện `/my-team` vẫn tồn tại nhưng không phải API riêng. `GET /api/v1/me/team` đã bị loại khỏi controller và OpenAPI trên nhánh `feature/consolidate-employees-team-api`; nhánh này chưa merge vào `master`.
+Danh sách nhân viên và direct reports dùng chung `GET /api/v1/employees?page=1&pageSize=20`. Thêm `directReportsOnly=true` để chỉ lấy direct reports đang hoạt động của caller; backend tự lấy actor ID từ JWT và bắt buộc `employees.read:Team`. Bộ lọc này dùng chung search, role/status/department filter, sort, pagination và `X-Total-Count`; không nhận `managerId` từ client. Trang giao diện `/my-team` vẫn tồn tại nhưng không phải API riêng. `GET /api/v1/me/team` đã được loại khỏi controller/runtime/OpenAPI; việc hợp nhất đã merge qua [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19).
 
 ### 2.3. Quản lý Role assignment
 
@@ -80,7 +80,7 @@ Allowlist bắt buộc đúng và đủ: `employees.read:Self/Team`, `leaves.rea
 
 Nhân viên mới nhận baseline Employee assignment trong transaction tạo hồ sơ. Chọn phân loại Manager trong Employee form không tự cấp quyền duyệt; HR phải cấp Manager riêng qua Role Assignment UI. Seeder chỉ backfill legacy khi nhân viên chưa có bất kỳ UserRole history nào, tránh tự cấp Manager sau restart.
 
-Giới hạn: API hiện không có endpoint tạo Role mới hoặc sửa RolePermissions/RolePermissionScopes. React Role Assignment UI đang triển khai trên nhánh `feature/hr-role-assignment-ui`, chưa merge vào master.
+Giới hạn: API hiện không có endpoint tạo Role mới hoặc sửa RolePermissions/RolePermissionScopes. React Role Assignment UI cho phép HR cấp/thu hồi Manager theo allowlist Self/Team và đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27); đây không phải UI quản trị grants tùy ý.
 
 ### 2.4. Department và leave catalog
 
@@ -226,5 +226,5 @@ Application errors dùng Problem Details (application/problem+json). Client nên
 
 - Export/report backend riêng; KPI hiện tổng hợp từ các API hiện có.
 - Notification API/backend delivery.
-- Role/Permission catalog CRUD chưa có. React Role Assignment UI đang ở feature branch `feature/hr-role-assignment-ui` (chưa merge), hiện chỉ cấp/thu hồi Manager theo allowlist Self/Team; không phải UI quản trị grants tùy ý.
+- Role/Permission catalog CRUD chưa có. React Role Assignment UI đã merge qua PR #27 và chỉ cấp/thu hồi Manager theo allowlist Self/Team; không phải UI quản trị grants tùy ý.
 - API/worker đồng bộ tất cả LeaveBalance khi policy thay đổi.

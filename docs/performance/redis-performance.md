@@ -482,3 +482,19 @@ git status --short
 ```
 
 Đây là sustained constant-VU workload; không so trực tiếp RPS với benchmark per-vu-iterations burst vì executor và think time khác nhau. Reseed trước mỗi lượt lặp lại vì các request đã được approve sẽ không còn Pending.
+
+## 8. Workforce sau Calendar optimization — 30/11/2026
+
+[PR #29](https://github.com/OlYVER1337/hr-leave-management/pull/29) bổ sung Calendar projection gọn và index `Status, StartDate`, đồng thời chuẩn hóa fixture Workforce và Git SHA trong runner. Hai lượt runtime dưới đây dùng cùng source SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000 employees / 5.000 requests / 25 managers, PAGE_SIZE=50, YEAR=2026, duration 5 phút.
+
+| Chỉ số | 50 VU | 100 VU |
+|---|---:|---:|
+| Requests | 137.975 | 255.233 |
+| RPS | 459,92 | 850,78 |
+| P50 | 5,33 ms | 10,72 ms |
+| P95 | 20,07 ms | 43,68 ms |
+| HTTP errors | 0 | 0 |
+
+So với trung vị Workforce v4 ở [benchmark results, Mục 11.2](../testing/dynamic-authorization-benchmark-results.md), throughput tăng 3,0% (50 VU) và 14,1% (100 VU); P95 giảm 13,1% và 47,6%. Runner xác minh fixture và Git SHA trong cả raw/summary.
+
+Bốn raw/summary JSON đã được commit trong `docs/testing/evidence/dynamic-authorization/`. Lượt 100 VU chạy trước 50 VU trên cùng fixture, không seed lại giữa hai lượt; trạng thái cache có thể thuận lợi hơn cho lượt 50 VU. Image IDs, CPU/RAM/SQL waits đồng bộ chưa được lưu. Đây là workload Workforce đọc dữ liệu, **không phải phép đo Redis ON/OFF**; không dùng nó để kết luận tác động riêng của Redis hoặc năng lực production.

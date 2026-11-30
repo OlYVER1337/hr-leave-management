@@ -4,17 +4,22 @@ Hệ thống quản lý nhân sự và nghỉ phép, được xây dựng theo k
 
 ## Trạng thái triển khai hiện tại
 
-Dynamic Authorization V1 đã được tích hợp vào `master` qua [PR #6](https://github.com/OlYVER1337/hr-leave-management/pull/6). Permission-driven React UI đã được merge qua [PR #18](https://github.com/OlYVER1337/hr-leave-management/pull/18), merge commit `d69156aa8990e2d92d21ad0dac1f9e0a7e1d2c5e`. Đây là trạng thái source trên Git, không phải xác nhận triển khai production.
+**Code baseline sau PR #29:** master đã tích hợp [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27) (Manager Role Assignment UI) và [PR #29](https://github.com/OlYVER1337/hr-leave-management/pull/29) (Calendar read optimization và Workforce benchmark). PR #27 có merge commit `7b2d876fa091bdf60c387a94b9b429b322aaf597`; PR #29 có merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Đây là trạng thái source trên Git, không phải xác nhận triển khai production.
 
-Backend HR/Leave sử dụng Dynamic RBAC: HR_DB quản lý Roles, Permissions, UserRoles, Scope rules và audit log; login/refresh tính lại quyền hiệu lực rồi phát JWT với `authz_v=1` và claim `perm`. Các scope được thực thi là Self, Team, All; Department có trong schema nhưng chưa có bộ lọc nghiệp vụ.
+Backend HR/Leave sử dụng Dynamic RBAC: HR_DB quản lý Roles, Permissions, UserRoles, scope rules và audit log; login/refresh tính lại quyền hiệu lực rồi phát JWT với `authz_v=1` và claim `perm`. Các scope đang thực thi là Self, Team, All; Department có trong schema nhưng chưa có bộ lọc nghiệp vụ.
 
-React đã đọc permission/scope từ JWT để điều khiển menu, route guard và từng action; quyền được dựng lại khi restore session và cập nhật sau refresh. Role claim và `Employee.Role` vẫn được giữ cho tương thích/hiển thị và một số chức năng quản lý nhân viên, nhưng không phải nguồn quyết định quyền truy cập. Backend vẫn là lớp enforcement cuối cùng.
+React dùng permission/scope từ JWT để điều khiển menu, route guard và action. Backend vẫn là lớp enforcement cuối cùng. HR có thể cấp/thu hồi vai trò Manager qua giao diện Quản lý vai trò; workflow chỉ cho phép bộ grant Self/Team tối thiểu đã allowlist, không cấp HR, Auditor hoặc Scope All. Hồ sơ nhân viên mới nhận baseline Employee; phân loại hồ sơ Manager không tự cấp quyền RBAC Manager. CRUD Role/Permission catalog chưa được triển khai.
 
-`Employee.Role` chưa bị xóa: hiện còn phục vụ nhãn vai trò, lọc/thống kê danh sách nhân viên, DTO tạo/cập nhật, một số kiểm tra nghiệp vụ legacy và backfill ban đầu sang `UserRoles`. Giá trị này không tự động đại diện cho toàn bộ Role assignment hoặc effective permission của nhân viên.
+Employees/direct reports đã dùng chung API `GET /api/v1/employees?directReportsOnly=true` qua PR #19; phân trang bốn màn hình Employees, Manager Team, Leave Requests và Approvals đã được nghiệm thu qua PR #20/#21. PR #29 tối ưu truy vấn Calendar bằng DTO projection gọn, bổ sung index và chuẩn hóa fixture/metadata của Workforce benchmark.
 
-Nhánh `feature/consolidate-employees-team-api` đang hợp nhất danh sách nhân viên và direct reports: trang `/my-team` dùng `GET /api/v1/employees?directReportsOnly=true`; endpoint cũ `GET /api/v1/me/team` đã bị loại khỏi controller/runtime và OpenAPI trên nhánh này. Thay đổi API này chưa được merge vào `master`; trạng thái kiểm thử và nghiệm thu được ghi trong [Handoff checklist](docs/HANDOFF.md). Chưa có UI quản trị UserRole assignment hoặc CRUD catalog Role/Permission.
+Leave Service lưu requests, balances, yearly allocations và histories trong Leave_DB. Nhân viên có thể khởi tạo/đồng bộ balance theo HR catalog authoritative; request lưu PolicyVersionId và PolicyDaysAtCreation. Entitled được tính bằng `max(PolicyDays, Used + Pending)` để giữ usage lịch sử khi quota giảm. Chưa có API HR bulk reconciliation cho toàn bộ nhân viên. Lịch sử thao tác được trả kèm response của `GET /api/v1/leave-requests/{id}`; không có endpoint history riêng.
 
-Leave Service lưu requests, balances, yearly allocations và histories trong Leave_DB. Nhân viên có thể khởi tạo/đồng bộ balance của chính mình theo HR catalog authoritative qua `POST /api/v1/leave-balances/mine/synchronize`; cả GET và POST balance đều đồng bộ PolicyDays hiện hành từ HR trước khi trả dữ liệu. Request lưu PolicyVersionId và PolicyDaysAtCreation theo từng năm; Entitled được tính bằng `max(PolicyDays, Used + Pending)` để giữ nguyên usage lịch sử khi quota giảm. Luồng tạo đơn, duyệt, từ chối và hủy đều refresh quota trong transaction cập nhật Used/Pending. Chưa có API HR bulk reconciliation cho toàn bộ nhân viên. Lịch sử thao tác được lưu trong `LeaveRequestHistories` và trả kèm response của `GET /api/v1/leave-requests/{id}`; không có endpoint history riêng.
+**Bằng chứng gần nhất đã ghi nhận:**
+- Leave Service sau thay đổi Calendar: **140/140 tests passed**, 0 failed/0 skipped; chạy trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`.
+- Workforce trên SHA đo `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000 employees / 5.000 requests / 25 managers: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai không có HTTP errors. Raw/summary JSON nằm trong `docs/testing/evidence/dynamic-authorization/`.
+- Regression HR/Leave/Web **398/398** là lượt chạy thống nhất gần nhất trước PR #27/#29, trên SHA `edd71414809d155261498836763ab44000e712e5`; không gộp nó với Leave 140/140 thành một lượt chạy cùng revision.
+
+**Việc chưa xác nhận:** triển khai từ môi trường sạch, full end-to-end demo trên database mới và sign-off cuối kỳ. Checklist thực hiện tại [Handoff](docs/HANDOFF.md) và [Demo & acceptance](docs/testing/demo-and-acceptance.md). Chưa có bằng chứng triển khai hoặc nghiệm thu production.
 
 Các khoảng trống và thứ tự hoàn thiện được theo dõi tại [Backlog](docs/planning/BACKLOG.md). Mô tả kiến trúc, database, authorization và API chi tiết nằm trong [docs index](docs/README.md).
 
@@ -235,7 +240,7 @@ Sau khi đã tạo và lưu `.env`, chạy ở thư mục gốc repository:
 docker compose up --build -d
 ```
 
-Lệnh này build và khởi động các container được khai báo trong Compose, bao gồm SQL Server, Redis, HR Service, Leave Service và frontend. Các backend được cấu hình chờ SQL Server/Redis healthy trước khi khởi động; Leave Service cũng phụ thuộc vào HR Service.
+Lệnh này build và khởi động SQL Server, Redis, HR Service, Leave Service và frontend. HR/Leave cần SQL Server sẵn sàng; Redis là cache best-effort, không phải dependency bắt buộc để service trở thành ready. Leave Service kiểm tra HR readiness; Redis outage không làm readiness fail vì cache có thể fallback về SQL.
 
 Kiểm tra trạng thái container:
 

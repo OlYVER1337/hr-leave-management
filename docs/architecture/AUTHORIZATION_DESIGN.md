@@ -244,11 +244,11 @@ Outbox, asynchronous read model, backfill/reconciliation giữa hai service khô
 - Login/refresh tính lại quyền và phát `authz_v=1` cùng claim `perm`.
 - HR/Leave API và React menu, route guard, action đã dùng Permission + Scope; backend là lớp enforcement cuối cùng.
 - Backend có API xem/gán/thu hồi UserRole assignment; grant/revoke dùng transaction, kiểm tra quyền hiện tại của actor, chống self-grant và privilege escalation, bảo vệ quản trị viên cuối cùng, đồng thời ghi audit.
-- Trên nhánh `feature/consolidate-employees-team-api`, danh sách nhân viên và direct reports được hợp nhất qua `GET /api/v1/employees` với `directReportsOnly=true`; route cũ `GET /api/v1/me/team` đã bị loại khỏi controller/runtime/OpenAPI. Nhánh đã được build lên HR Bench và Manager direct-report request đã được xác nhận HTTP 200 với `managerId` khớp JWT `sub`.
+- Danh sách nhân viên và direct reports đã hợp nhất qua `GET /api/v1/employees` với `directReportsOnly=true` trong [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19); route cũ `GET /api/v1/me/team` đã bị loại khỏi controller/runtime/OpenAPI. Manager direct-report request đã được xác nhận HTTP 200 với `managerId` khớp JWT `sub` trên HR Bench.
 
 ### Giới hạn hiện tại
 - Chưa có API/UI CRUD catalog để tạo Role tùy ý, activate/deactivate Role/Permission hoặc chỉnh `RolePermissions`/`RolePermissionScopes`.
-- React Role Assignment UI đang được triển khai trên nhánh `feature/hr-role-assignment-ui`, chưa merge vào master. UI chỉ cấp/thu hồi Manager theo allowlist Self/Team ở trên; không cấp HR/Auditor/All.
+- React Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27). UI chỉ cấp/thu hồi Manager theo allowlist Self/Team ở trên; không cấp HR/Auditor/All. CRUD Role/Permission catalog tùy ý vẫn chưa có.
 - `Employee.Role` và JWT Role claim legacy vẫn được giữ cho nhãn hiển thị/tương thích, lọc/thống kê, DTO và backfill; không phải nguồn authorization. Trong workflow HR Manager mới, hồ sơ phải được phân loại Manager trước khi gán RBAC Manager; khi thu hồi RBAC Manager hợp lệ, service đồng bộ hồ sơ về Employee trong cùng transaction. Các thay đổi ngoài workflow này không tự đồng bộ.
 - Department scope có trong schema nhưng chưa có bộ lọc dữ liệu được triển khai.
 - Access JWT đã phát không bị thu hồi tức thời khi gán/thu hồi Role hoặc deactivate; token cũ còn hiệu lực đến expiry. Login/refresh tiếp theo mới tính quyền hiện tại.
@@ -258,9 +258,9 @@ Chưa mô tả V1 là hệ thống CRUD Role/Permission tùy ý end-to-end cho t
 
 ### Trạng thái source sau merge
 
-Dynamic Authorization V1 đã được tích hợp vào `master` qua PR #6. Permission-driven React UI tiếp tục được tích hợp qua [PR #18](https://github.com/OlYVER1337/hr-leave-management/pull/18), merge commit `d69156aa8990e2d92d21ad0dac1f9e0a7e1d2c5e` ngày 27/11/2026. React hiện dùng permission/scope từ JWT cho menu, route và action; Role legacy chỉ còn vai trò tương thích/hiển thị.
+Dynamic Authorization V1 đã được tích hợp vào `master` qua PR #6. Permission-driven React UI được tích hợp qua [PR #18](https://github.com/OlYVER1337/hr-leave-management/pull/18); Role Assignment UI Manager được tích hợp qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27), merge commit `7b2d876fa091bdf60c387a94b9b429b322aaf597`. React dùng permission/scope từ JWT cho menu, route và action; Role legacy chỉ còn vai trò tương thích/hiển thị.
 
-Việc gộp direct reports vào `GET /api/v1/employees?directReportsOnly=true` đang ở nhánh `feature/consolidate-employees-team-api` và chưa merge vào `master`. Department scope và Role/Permission catalog CRUD vẫn là các giới hạn riêng.
+Việc gộp direct reports vào `GET /api/v1/employees?directReportsOnly=true` đã merge qua PR #19. Role Assignment UI Manager đã merge qua PR #27; Department scope và Role/Permission catalog CRUD vẫn là các giới hạn riêng.
 
 ## Benchmark Approval sustained — 25/11/2026
 

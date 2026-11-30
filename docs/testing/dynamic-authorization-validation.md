@@ -383,7 +383,7 @@ Tất cả dùng duration 5m, PAGE_SIZE=50, year=2026; các lượt kéo dài x�
 
 Xem từng lần và cách diễn giải tại dynamic-authorization-benchmark-results.md.
 
-**Giới hạn bằng chứng:** benchmark_metadata trong cả sáu raw JSON đang ghi git_sha=not-provided và image_tag=not-provided. Không gắn các kết quả này với một binary/revision chính xác; không xem đây là baseline bất biến cho nghiệm thu. Các số liệu ở các mục trước thuộc ngày 12–13/11 là lịch sử, không thay thế kết quả mới.
+**Giới hạn bằng chứng:** benchmark_metadata trong cả sáu raw JSON đang ghi git_sha=not-provided và image_tag=not-provided. Không gắn các kết quả này với một binary/revision chính xác; không xem đây là baseline bất biến cho nghiệm thu. Các số liệu ở các mục trước thuộc ngày 12–13/11 là lịch sử, không thay thế kết quả mới. PR #29 ngày 30/11 đã bổ sung runner bắt buộc Git SHA và xác minh fixture 1.000/5.000/25; kết quả mới được lưu riêng tại bốn file `workforce-*-20261130-*-raw/summary.json` trong cùng thư mục evidence. Sáu JSON ngày 16/11 nói trên vẫn giữ `not-provided`; không gán hồi tố SHA cho chúng.
 
 ### 10.2. Gắn Git SHA cho lần chạy tiếp theo
 
@@ -414,6 +414,28 @@ dataset chưa sẵn sàng.
 - Không dùng số liệu local benchmark để cam kết production throughput.
 
 
+
+
+### 10.4. Kết quả xác minh sau PR #29 — 30/11/2026
+
+Hai lượt chạy tuần tự trên cùng SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture Workforce `1000 employees / 5000 leave requests / 25 managers`, PAGE_SIZE=50, YEAR=2026, duration=5m. Runner xác nhận fixture trước khi gọi k6 và xác minh Git SHA trong cả raw + summary:
+
+| Chỉ số | 50 VU | 100 VU |
+|---|---:|---:|
+| Requests | 137.975 | 255.233 |
+| RPS | 459,92 | 850,78 |
+| P50 | 5,33 ms | 10,72 ms |
+| P95 | 20,07 ms | 43,68 ms |
+| HTTP errors | 0 | 0 |
+| Interrupted iterations | 0 | 0 |
+
+Evidence:
+- `workforce-50vu-page50-20261130-140726-raw.json`
+- `workforce-50vu-page50-20261130-140726-summary.json`
+- `workforce-100vu-page50-20261130-135747-raw.json`
+- `workforce-100vu-page50-20261130-135747-summary.json`
+
+Lượt 100 VU chạy trước 50 VU; không seed lại giữa hai lượt. Có thể có ảnh hưởng warm-cache ở lượt sau, vì vậy không xem thứ tự này là A/B test cân bằng. Xem bảng phân tích và so sánh v4 trong [benchmark results, Mục 4.4](dynamic-authorization-benchmark-results.md).
 
 ## 11. Kết quả xác minh sau merge — 20/11/2026
 
