@@ -215,17 +215,17 @@ WHERE Code = N'ANNUAL' AND IsActive = 1;
 IF @LeaveTypeId IS NULL
     THROW 51004, 'An active ANNUAL leave type is required before seeding requests.', 1;
 
--- Không xóa nhân viên test dư nếu chúng còn request không thuộc fixture LOADTEST.
--- Dừng trước mọi thao tác xóa để tránh làm mất dữ liệu được tạo thủ công trên stack test.
+-- Chỉ reseed khi toàn bộ namespace load-test không có request ngoài fixture.
+-- Dừng trước mọi thao tác xóa để không làm mất dữ liệu được tạo thủ công trên stack test.
 IF EXISTS
 (
     SELECT 1
     FROM dbo.LeaveRequests AS request
-    INNER JOIN #ExtraLoadTestEmployees AS extra
-        ON extra.EmployeeId = request.EmployeeId
+    INNER JOIN #AllLoadTestEmployees AS loadTest
+        ON loadTest.EmployeeId = request.EmployeeId
     WHERE request.Reason NOT LIKE N'LOADTEST:%'
 )
-    THROW 51013, 'Extra load-test employees still own non-LOADTEST leave requests; review them before shrinking the fixture.', 1;
+    THROW 51013, 'Load-test employees still own non-LOADTEST leave requests; review them before reseeding.', 1;
 
 CREATE TABLE #LoadTestRequests
 (
