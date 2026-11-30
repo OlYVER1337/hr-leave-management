@@ -164,16 +164,24 @@ Các endpoint đã chuyển sang Permission + Scope không sử dụng claim rol
 
 Các endpoint quản lý UserRoles:
 
-- GET /api/v1/roles: liệt kê Role đang hoạt động để giao diện chọn.
+- GET /api/v1/roles: trong workflow HR hiện tại chỉ trả Role `Manager` khi cấu hình catalog khớp đúng allowlist quyền Team.
 - GET /api/v1/employees/{employeeId}/roles: xem các Role đang hiệu lực của nhân viên.
-- POST /api/v1/employees/{employeeId}/roles: gán Role, có thể kèm ExpiresAtUtc.
-- DELETE /api/v1/employees/{employeeId}/roles/{roleCode}: thu hồi Role.
+- POST /api/v1/employees/{employeeId}/roles: workflow HR chỉ cho gán `Manager` cho hồ sơ đang hoạt động có `Employee.Role = Manager`; không nhận role khác hoặc ExpiresAtUtc.
+- DELETE /api/v1/employees/{employeeId}/roles/{roleCode}: workflow HR chỉ cho thu hồi `Manager`, không cho thu hồi Employee/HR/Auditor.
 
-Toàn bộ endpoint yêu cầu roles.manage với Scope All trong JWT và service đọc lại quyền hiện tại từ HR_DB trước khi thực hiện. Không cho phép thao tác trên tài khoản của chính người gọi, nhân viên đích phải đang hoạt động khi gán Role, Role đích phải đang hoạt động.
+Toàn bộ endpoint yêu cầu `roles.manage:All` trong JWT và service đọc lại quyền hiện tại từ HR_DB trước khi thực hiện. Không cho phép thao tác trên tài khoản của chính người gọi. Người cấp phải có đủ Permission/Scope của role đích; `All` của người cấp bao phủ scope hẹp hơn của cùng permission.
 
-Khi gán, mọi cặp Permission/Scope của Role đích phải nằm trong quyền hiện tại của người cấp; Scope All của người cấp được xem là bao phủ các Scope hẹp hơn của cùng Permission. Vì vậy người cấp không thể trao quyền mà bản thân không có. Role có roles.manage:All không được đặt thời hạn tự hết hiệu lực; khi thu hồi, hệ thống từ chối nếu đó là gán Role quản trị cuối cùng còn hiệu lực.
+**Allowlist Manager cho workflow này phải khớp chính xác** (không được thêm hoặc bớt grant):
+- `employees.read:Self`, `employees.read:Team`.
+- `leaves.read:Self`, `leaves.read:Team`.
+- `leaves.create:Self`, `leaves.cancel:Self`.
+- `leaves.decide:Team`.
 
-Mọi thao tác gán, gia hạn và thu hồi ghi AuthzAuditLog cùng lần SaveChanges với thay đổi UserRoles. Nếu một gán đã hết hạn nhưng chưa bị thu hồi, thao tác gán lại cập nhật bản ghi hiện tại và lưu trạng thái trước/sau trong audit để không vi phạm unique index có filter RevokedAtUtc IS NULL. API này quản lý gán Role đã tồn tại; tạo Role mới và chỉnh RolePermissions/RolePermissionScopes là phạm vi quản trị danh mục riêng.
+Không cấp `roles.manage`, bất kỳ scope `All`, HR hoặc Auditor qua màn hình này. Backend fail closed nếu Role Manager trong catalog có grant khác allowlist. Không cộng dồn Manager nếu target đang có role đặc quyền khác. Manager không tự hết hạn; cần thu hồi chủ động sau khi bàn giao đội nhóm.
+
+Khi thu hồi, backend từ chối nếu nhân viên còn direct reports đang hoạt động. Nếu hợp lệ, `UserRole.RevokedAtUtc`, `RevokedByEmployeeId` và `Employee.Role = Employee` được lưu trong cùng transaction; thao tác ghi `AuthzAuditLog`. Không thể sửa hạ phân loại hồ sơ Manager trong Employee CRUD khi RBAC Manager còn hiệu lực. Employee CRUD cũng không được dùng để tạo/nâng tài khoản HR; HR profile hiện có giữ phân loại read-only.
+
+Các thao tác gán, gia hạn bản ghi hết hạn và thu hồi ghi `AuthzAuditLog` cùng lần SaveChanges với thay đổi UserRoles. API hiện không cung cấp CRUD Role/Permission catalog; tạo Role mới và chỉnh RolePermissions/RolePermissionScopes vẫn là phạm vi quản trị danh mục riêng.
 
 Quyền trong access token đã phát không bị thay đổi tại chỗ. Login/refresh tiếp theo tính lại Permission từ UserRoles; access token cũ vẫn có hiệu lực đến khi hết hạn.
 
@@ -240,8 +248,8 @@ Outbox, asynchronous read model, backfill/reconciliation giữa hai service khô
 
 ### Giới hạn hiện tại
 - Chưa có API/UI CRUD catalog để tạo Role tùy ý, activate/deactivate Role/Permission hoặc chỉnh `RolePermissions`/`RolePermissionScopes`.
-- Chưa có React UI quản trị UserRole assignment; hiện chỉ có backend GET/POST/DELETE assignment APIs.
-- `Employee.Role` và JWT Role claim legacy vẫn được giữ. Chúng phục vụ nhãn hiển thị/tương thích, lọc/thống kê, DTO quản lý nhân viên, một số kiểm tra nghiệp vụ legacy và backfill; không phải nguồn authorization. `Employee.Role` không tự đồng bộ với UserRole assignment động.
+- React Role Assignment UI đang được triển khai trên nhánh `feature/hr-role-assignment-ui`, chưa merge vào master. UI chỉ cấp/thu hồi Manager theo allowlist Self/Team ở trên; không cấp HR/Auditor/All.
+- `Employee.Role` và JWT Role claim legacy vẫn được giữ cho nhãn hiển thị/tương thích, lọc/thống kê, DTO và backfill; không phải nguồn authorization. Trong workflow HR Manager mới, hồ sơ phải được phân loại Manager trước khi gán RBAC Manager; khi thu hồi RBAC Manager hợp lệ, service đồng bộ hồ sơ về Employee trong cùng transaction. Các thay đổi ngoài workflow này không tự đồng bộ.
 - Department scope có trong schema nhưng chưa có bộ lọc dữ liệu được triển khai.
 - Access JWT đã phát không bị thu hồi tức thời khi gán/thu hồi Role hoặc deactivate; token cũ còn hiệu lực đến expiry. Login/refresh tiếp theo mới tính quyền hiện tại.
 
