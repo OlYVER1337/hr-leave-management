@@ -149,6 +149,10 @@ $k6Arguments = @(
     "-e", "DURATION=$Duration",
     "-e", "PAGE_SIZE=$PageSize",
     "-e", "YEAR=$Year",
+    "-e", "FIXTURE_NAME=workforce-1000x5-v1",
+    "-e", "FIXTURE_EMPLOYEES=$fixtureEmployees",
+    "-e", "FIXTURE_REQUESTS=$fixtureRequests",
+    "-e", "FIXTURE_MANAGERS=$fixtureManagers",
     "-e", "REPORT_JSON=/reports/$rawReportName",
     "-e", "REPORT_SUMMARY_JSON=/reports/$summaryReportName",
     "k6", "run", "/scripts/workforce.js"
@@ -182,6 +186,17 @@ if ([int]$summaryReport.vus -ne $Vus -or [int]$summaryReport.page_size -ne $Page
     throw "Workload metadata trong summary report không khớp tham số chạy."
 }
 
+if ($summaryReport.fixture.name -cne "workforce-1000x5-v1" -or
+    [int]$summaryReport.fixture.employees -ne 1000 -or
+    [int]$summaryReport.fixture.leave_requests -ne 5000 -or
+    [int]$summaryReport.fixture.managers -ne 25 -or
+    $rawReport.benchmark_metadata.fixture.name -cne "workforce-1000x5-v1" -or
+    [int]$rawReport.benchmark_metadata.fixture.employees -ne 1000 -or
+    [int]$rawReport.benchmark_metadata.fixture.leave_requests -ne 5000 -or
+    [int]$rawReport.benchmark_metadata.fixture.managers -ne 25) {
+    throw "Fixture metadata trong raw/summary report không khớp fixture đã xác minh."
+}
+
 $currentSha = (& git rev-parse HEAD 2>$null)
 if ($LASTEXITCODE -ne 0 -or ($currentSha | Out-String).Trim() -cne $gitSha) {
     throw "HEAD đã thay đổi trong lúc benchmark; không thể xác nhận provenance."
@@ -190,6 +205,7 @@ if ($LASTEXITCODE -ne 0 -or ($currentSha | Out-String).Trim() -cne $gitSha) {
 Write-Host ""
 Write-Host "Đã xác minh Git SHA trong cả raw và summary report."
 Write-Host "Git SHA       : $gitSha"
+Write-Host "Fixture       : $($summaryReport.fixture.name) ($($summaryReport.fixture.employees) employees / $($summaryReport.fixture.leave_requests) requests / $($summaryReport.fixture.managers) managers)"
 Write-Host "Requests      : $($summaryReport.requests)"
 Write-Host "RPS           : $($summaryReport.rps)"
 Write-Host "P50 / P95 (ms): $($summaryReport.p50_ms) / $($summaryReport.p95_ms)"
