@@ -88,7 +88,10 @@ public sealed class UserRoleServiceTests
             .ReturnsAsync(ManagerGrants);
         repository.Setup(item => item.ListActiveAssignmentsAsync(
                 targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<UserRole>());
+            .ReturnsAsync(
+            [
+                new UserRole { Role = CreateRole("Employee") }
+            ]);
         repository.Setup(item => item.GetUnrevokedAssignmentAsync(
                 targetId, manager.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserRole?)null);
