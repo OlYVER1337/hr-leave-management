@@ -416,7 +416,7 @@ dataset chưa sẵn sàng.
 
 
 
-### 10.3. Kết quả xác minh sau PR #29 — 30/11/2026
+### 10.4. Kết quả xác minh sau PR #29 — 30/11/2026
 
 Hai lượt chạy tuần tự trên cùng SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture Workforce `1000 employees / 5000 leave requests / 25 managers`, PAGE_SIZE=50, YEAR=2026, duration=5m. Runner xác nhận fixture trước khi gọi k6 và xác minh Git SHA trong cả raw + summary:
 
