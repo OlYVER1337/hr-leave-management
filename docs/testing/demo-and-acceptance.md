@@ -1,6 +1,6 @@
 # Kịch bản demo, kết quả kiểm thử và checklist nghiệm thu
 
-> **Snapshot ngày 30/11/2026:** `master` tại thời điểm mở hạng mục health là `462dd52dfb57a1c46aae4bffbdc044acee06b196` (PR #25 đã thống nhất ANNUAL về 12 ngày). Regression HR/Leave/Web gần nhất trước thay đổi health là trên SHA `edd71414809d155261498836763ab44000e712e5`: HR 162/162, Leave 129/129, Web 107/107; tổng 398/398, 0 failed/0 skipped. `npm audit` báo 0 vulnerabilities; TypeScript và Vite production build thành công. Người dùng xác nhận nghiệm thu runtime cả bốn màn hình phân trang. Hạng mục health trên PR #26 được kiểm thử trên source SHA `b6666951080e8afa5f936935a255a034442f0088`: HR 167/167 và Leave 135/135, tổng 302/302; runtime xác nhận hành vi khi Redis, HR, SQL dừng và recovery thành công. Approval benchmark arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`; không gắn nó vào master HEAD mới. Không có CI/CD theo quyết định dự án. Chi tiết regression ở Mục 7.2; benchmark ở Mục 7.5 và 7.8.
+> **Snapshot ngày 30/11/2026:** master hiện tại sau squash merge PR #27 là `7b2d876fa091bdf60c387a94b9b429b322aaf597`; baseline khi bắt đầu hạng mục health là `462dd52dfb57a1c46aae4bffbdc044acee06b196` (PR #25 đã thống nhất ANNUAL về 12 ngày). Regression full-stack gần nhất cùng SHA trước PR #27 là `edd71414809d155261498836763ab44000e712e5`: HR 162/162, Leave 129/129, Web 107/107; tổng 398/398, 0 failed/0 skipped. Riêng PR #27, feature head `6e1e6c0b80e16794d9eac03809fc7a34336e6feb` đạt HR 179/179 và Web 111/111 (20/20 files); TypeScript/Vite build thành công, `npm audit` 0 vulnerabilities. Leave 135/135 là lượt gần nhất trước PR #27; PR này không đổi Leave Service và không chạy lại suite đó, nên không gộp thành một lượt regression cùng SHA. Người dùng xác nhận runtime Role Assignment UI trên HR Bench: cấp Manager theo allowlist, Manager xem direct reports và duyệt Team, không thể hủy đơn người khác; kiểm tra thu hồi/least privilege đạt. Người dùng cũng xác nhận nghiệm thu runtime cả bốn màn hình phân trang. Hạng mục health trên PR #26 được kiểm thử trên source SHA `b6666951080e8afa5f936935a255a034442f0088`: HR 167/167 và Leave 135/135, tổng 302/302; runtime xác nhận hành vi khi Redis, HR, SQL dừng và recovery thành công. Approval benchmark arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`; không gắn nó vào master HEAD mới. Không có CI/CD theo quyết định dự án. Chi tiết regression ở Mục 7.2; benchmark ở Mục 7.5 và 7.8.
 
 ## 1. Kết quả kiểm thử hồi quy và tích hợp (lịch sử — 03/11/2026)
 
@@ -224,6 +224,7 @@ khi có API tương ứng. HR không được tạo đơn nghỉ; xác nhận ro
 | ASP.NET Core, React/TypeScript, EF Core, migrations, OpenAPI | Đạt | Hai solution .NET 10, Vite/React, EF migrations và OpenAPI ở Development |
 | JWT, phân quyền và vòng đời token | Đạt một phần | HR/Leave API và React menu/route/action sử dụng permission/scope trong JWT; Role claim và `Employee.Role` legacy còn phục vụ nhãn hiển thị/tương thích và một số nghiệp vụ nhân viên, không là nguồn authorize cho API đã migrate. Access JWT đã phát vẫn hợp lệ tới expiry. |
 | Nghiệp vụ HR | Đạt | CRUD nhân viên/phòng ban, quản lý trực tiếp, danh mục nghỉ/ngày lễ và kiểm tra dữ liệu |
+| Role Assignment UI | Đạt qua PR #27 | HR có `roles.manage:All` cấp/thu hồi RBAC Manager theo allowlist Self/Team; có kiểm tra fail-closed, baseline Employee, direct-report guard và audit. HR 179/179, Web 111/111 trên feature head; runtime được người dùng xác nhận. |
 | Nghiệp vụ nghỉ phép | Đạt | Tạo/xem/hủy/duyệt/từ chối, số dư, phân bổ năm, ngày làm việc và history |
 | Tính đồng thời | Đạt | SQL integration test cho tạo đơn cạnh tranh, trùng ngày và quyết định cạnh tranh |
 | Redis catalog cache | Đạt | Ba nhóm cache, key riêng, TTL mặc định 30 phút, invalidation, SQL fallback và authoritative reads |
@@ -297,7 +298,7 @@ Các đường dẫn ở cột bằng chứng trỏ tới source, test hoặc t�
   chứa bí mật vào báo cáo, log hoặc Git.
 
 
-## 7. Trạng thái source và bằng chứng — tổng hợp đến 27/11/2026
+## 7. Trạng thái source và bằng chứng — tổng hợp đến 30/11/2026
 
 ### 7.1. Repository và Dynamic Authorization
 
@@ -306,7 +307,7 @@ Các đường dẫn ở cột bằng chứng trỏ tới source, test hoặc t�
 - HR sở hữu Role, Permission, UserRole assignment, Scope rules và audit log.
 - Scope đang thực thi là Self, Team, All. Department chưa có filter nghiệp vụ.
 - Leave Team reads/decisions xác minh current reporting line từ HR; không dùng `ApproverId` snapshot làm quyền hiện tại.
-- UserRole assignment APIs đã có. Role Assignment UI đang ở nhánh `feature/hr-role-assignment-ui`, chưa merge: chỉ cấp/thu hồi Manager với bộ permission/scope Self + Team đã allowlist; không cấp HR, Auditor hoặc Scope All. Role/Permission catalog CRUD vẫn chưa có.
+- UserRole assignment APIs và Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27), squash commit `7b2d876fa091bdf60c387a94b9b429b322aaf597`. UI chỉ cho HR có `roles.manage:All` cấp/thu hồi Manager theo allowlist 7 grant Self/Team; backend fail closed nếu catalog lệch allowlist hoặc target không hợp lệ. Không cấp HR, Auditor hay Scope All. Không thu hồi khi còn direct reports; thu hồi hợp lệ cập nhật assignment và `Employee.Role` trong cùng transaction và ghi audit. Role/Permission catalog CRUD vẫn chưa có.
 - Permission-driven React UI đã merge vào `master` qua PR #18; menu, route và action đọc `authz_v=1` + `perm`, backend vẫn là enforcement cuối.
 - `Employee.Role` và Role claim legacy vẫn tồn tại cho tương thích/hiển thị, lọc/thống kê và một số nghiệp vụ legacy; không phải nguồn xác định quyền hiệu lực.
 - PR #19 đã hợp nhất `/my-team` vào `GET /api/v1/employees?directReportsOnly=true`; endpoint `GET /api/v1/me/team` cũ đã gỡ khỏi controller/runtime/OpenAPI. Manager API trên HR Bench trả HTTP 200 với `managerId` trùng JWT `sub`. Người dùng xác nhận HR scope `All` cho CRUD nhân viên/phòng ban và duyệt/từ chối đơn nghỉ phép.
@@ -433,18 +434,28 @@ PR #20 sửa trang Nhân viên phụ trách; PR #21 đồng bộ cách gửi `pa
 
 **Nghiệm thu runtime:** người dùng xác nhận cả bốn màn hình Employees, Manager Team, Leave Requests và Approvals đều phân trang đúng. Hạng mục nghiệm thu này đã hoàn tất. Ảnh/log Network không được lưu thành artifact trong repository; trạng thái hoàn tất dựa trên xác nhận nghiệm thu của người dùng, không phải screenshot/HAR đã lưu.
 
-### 7.9. Role Assignment UI — feature branch, chờ nghiệm thu
+### 7.9. Role Assignment UI — PR #27 đã merge và nghiệm thu
 
-Nhánh `feature/hr-role-assignment-ui` bổ sung khu vực **Quản lý vai trò** trong trang Nhân viên. Phạm vi cố ý giới hạn để tránh cấp thừa quyền:
+[PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27) đã được squash merge vào `master` ngày 30/11/2026. Merge commit là `7b2d876fa091bdf60c387a94b9b429b322aaf597`; feature head đã kiểm thử trước merge là `6e1e6c0b80e16794d9eac03809fc7a34336e6feb`.
 
-- Chỉ HR có `roles.manage:All` trong API mode mới thấy thao tác; chỉ hồ sơ đang hoạt động và có phân loại Manager mới đủ điều kiện.
-- Vai trò duy nhất được cấp qua UI/API workflow này là `Manager`, với đúng các grant: `employees.read:Self/Team`, `leaves.read:Self/Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Nếu catalog Manager có thêm/bớt bất kỳ grant nào, backend fail closed và không cho cấp.
-- Không cấp `HR`, `Auditor`, quyền `All`, hay role khác; không tự cấp cho chính mình; không cộng dồn Manager lên người đang có role đặc quyền khác. Nhân viên mới chỉ được gán baseline Employee trong transaction tạo hồ sơ; phân loại hồ sơ Manager không tự cấp `leaves.decide:Team`. Seeder không backfill thêm role khi nhân viên đã có bất kỳ UserRole history nào, nên restart không tự cấp Manager. Manager không có thời hạn tự hết hạn; thu hồi thủ công sau khi bàn giao đội nhóm.
-- Không thể thu hồi Manager khi còn direct reports đang hoạt động. Khi thu hồi hợp lệ, RBAC assignment và `Employee.Role` được cập nhật trong cùng transaction; audit được ghi cùng lần lưu.
-- CRUD Employee thông thường không cho tạo/nâng lên HR; HR profile hiện có được giữ read-only ở trường phân loại.
+**Phạm vi và guardrails:**
+- Chỉ HR có `roles.manage:All` trong API mode mới thấy thao tác; target phải active và có phân loại hồ sơ Manager.
+- Chỉ cấp role `Manager` với đúng 7 grant: `employees.read:Self`, `employees.read:Team`, `leaves.read:Self`, `leaves.read:Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Nếu catalog Manager thiếu/thừa grant, backend fail closed.
+- Không cấp `HR`, `Auditor`, scope `All` hoặc role khác; không tự cấp cho chính mình, không gán chồng lên target có role đặc quyền khác. Employee mới nhận baseline Employee; phân loại hồ sơ Manager không tự cấp RBAC Manager. Seeder không backfill thêm role khi target đã có bất kỳ UserRole history nào.
+- Thu hồi Manager bị chặn khi còn direct reports đang hoạt động. Khi thu hồi hợp lệ, assignment và `Employee.Role` được cập nhật trong cùng transaction và audit được ghi. Manager không tự hết hạn; HR thu hồi thủ công khi không còn phụ trách nhóm.
+- Chỉ có `leaves.cancel:Self`, vì vậy Manager không thể hủy đơn nghỉ thay nhân viên khác. CRUD Employee không cho tạo/nâng role HR.
 
-**Kiểm thử:** đã bổ sung HR unit/API tests và Web tests cho allowlist, scope escalation, hồ sơ target, direct reports, cấp và thu hồi. Chưa có kết quả chạy trên máy người triển khai tại thời điểm cập nhật tài liệu; chờ HR/Leave regression, Web tests + production build và runtime HR Bench trước khi merge.
+**Automated tests trên feature head `6e1e6c0b80e16794d9eac03809fc7a34336e6feb`:**
 
+| Suite | Passed | Failed | Skipped | Ghi chú |
+|---|---:|---:|---:|---|
+| HR Service | 179 | 0 | 0 | Build thành công |
+| Web | 111 | 0 | 0 | 20/20 test files; TypeScript và Vite production build thành công; `npm audit` 0 vulnerabilities |
+| Leave Service | 135 | 0 | 0 | Lượt gần nhất trước PR #27; PR này không thay đổi `src/leave-service/` và suite không được chạy lại trong PR #27 |
+
+Các kết quả trên không phải một lượt full regression cùng SHA: HR/Web được chạy trên feature head PR #27; Leave 135/135 là kết quả đã ghi nhận trước đó. Người nhận bàn giao cần chạy cả ba suite trên cùng checkout nếu cần một baseline full regression mới.
+
+**Runtime acceptance trên HR Bench do người dùng xác nhận:** HR tạo hồ sơ Manager, cấp RBAC Manager và tạo Employee trực thuộc; Manager đăng nhập thấy direct reports, đọc và xử lý đơn thuộc Team. Đã kiểm tra Manager không thể hủy đơn của nhân viên khác; thu hồi Manager bị chặn khi còn direct reports và thu hồi hợp lệ vẫn giữ đúng least privilege. Dialog hiển thị assignment hiện tại và cảnh báo token cần đăng nhập/refresh lại sau thay đổi role.
 ## 8. Quy trình tái xác minh sau merge
 
 Để gắn kết quả kiểm thử với chính xác revision `master`:
