@@ -11,6 +11,7 @@ public sealed class EmployeeService(
     IDepartmentRepository departmentRepository,
     IPasswordHasher passwordHasher,
     IRefreshTokenRepository refreshTokenRepository,
+    IUserRoleRepository userRoleRepository,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork)
 {
@@ -374,8 +375,36 @@ public sealed class EmployeeService(
         };
         employee.PasswordHash = passwordHasher.Hash(employee, password!);
 
-        employeeRepository.Add(employee);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Mọi hồ sơ mới chỉ nhận baseline Employee; phân loại Manager không tự cấp quyền duyệt.
+        // Assignment nền và hồ sơ được lưu cùng transaction để user mới có quyền Self ngay sau khi tạo.
+        await userRoleRepository.BeginSerializableTransactionAsync(cancellationToken);
+        try
+        {
+            var employeeRole = await userRoleRepository.GetRoleByCodeAsync(
+                "Employee",
+                cancellationToken);
+            if (employeeRole is null || !employeeRole.IsActive)
+            {
+                throw new InvalidOperationException(
+                    "Authorization baseline role 'Employee' is missing or inactive. Ensure AuthorizationSeeder has run.");
+            }
+
+            employeeRepository.Add(employee);
+            userRoleRepository.Add(new UserRole
+            {
+                EmployeeId = employee.Id,
+                RoleId = employeeRole.Id,
+                GrantedAtUtc = timeProvider.GetUtcNow().UtcDateTime
+            });
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await userRoleRepository.CommitTransactionAsync(cancellationToken);
+        }
+        catch
+        {
+            await userRoleRepository.RollbackTransactionAsync(CancellationToken.None);
+            throw;
+        }
 
         return ToResponse(employee);
     }
