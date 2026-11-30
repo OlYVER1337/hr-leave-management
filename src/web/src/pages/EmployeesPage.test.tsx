@@ -20,7 +20,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../contexts', () => ({ useAuth: mocks.useAuth }));
-vi.mock('../services/config', () => ({ DEMO_MODE: false }));
+vi.mock('../services/config', () => ({
+  DEMO_MODE: false,
+  HR_API_BASE_URL: '/hr-api',
+  LEAVE_API_BASE_URL: '/leave-api',
+  TOKEN_STORAGE_KEY: 'hr_leave_access_token',
+  USER_STORAGE_KEY: 'hr_leave_user',
+}));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => mocks.notify }));
 vi.mock('../services/hrService', () => ({
   deactivateEmployee: mocks.deactivateEmployee,
