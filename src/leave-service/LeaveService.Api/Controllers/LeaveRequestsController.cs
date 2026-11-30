@@ -58,7 +58,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
 
     [HttpGet("calendar")]
     [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
-    public async Task<ActionResult<IReadOnlyList<LeaveRequestResponse>>> GetCalendar(
+    public async Task<ActionResult<IReadOnlyList<LeaveCalendarItemResponse>>> GetCalendar(
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
         CancellationToken cancellationToken)
@@ -69,11 +69,10 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             return Unauthorized();
         }
 
-        var requests = await leaveRequestService.GetVisibleAsync(
+        var requests = await leaveRequestService.GetCalendarAsync(
             employeeId.Value,
             Request.Headers.Authorization.ToString(),
             LeaveAccess.FromClaims(User),
-            calendarOnly: true,
             from,
             to,
             cancellationToken);
