@@ -1,4 +1,5 @@
 using HrService.Api.Authorization;
+using HrService.Api.HealthChecks;
 using HrService.Api.Middleware;
 using HrService.Application.Services;
 using HrService.Infrastructure.Authentication;
@@ -82,20 +83,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.MapHealthChecks("/health/live", new HealthCheckOptions
-{
-    // Liveness informa se o processo está ativo; não consulta dependências.
-    Predicate = _ => false
-});
-app.MapHealthChecks("/health/ready", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready")
-});
-// Mantém /health como alias de readiness para clientes e scripts existentes.
-app.MapHealthChecks("/health", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready")
-});
+app.MapServiceHealthEndpoints();
 app.MapControllers();
 
 app.Run();
