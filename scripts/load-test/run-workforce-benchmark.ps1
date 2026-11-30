@@ -118,6 +118,25 @@ if (-not $servicesReady) {
     throw "HR/Leave chưa ready sau 5 phút. Kiểm tra trạng thái Compose project hrbench."
 }
 
+# Không benchmark trên fixture khác mốc v4: 1.000 nhân viên / 5.000 đơn / 25 Manager.
+# Nếu Approval benchmark vừa seed 5.000 × 20, seed lại Workforce chuẩn trước.
+$fixtureQuery = "SET NOCOUNT ON; DECLARE @Employees int = (SELECT COUNT(*) FROM HR_DB.dbo.Employees WHERE Email LIKE N'loadtest.user.%@example.invalid' AND IsActive = 1); DECLARE @Requests int = (SELECT COUNT(*) FROM Leave_DB.dbo.LeaveRequests WHERE Reason LIKE N'LOADTEST:%' AND EmployeeId IN (SELECT Id FROM HR_DB.dbo.Employees WHERE Email LIKE N'loadtest.user.%@example.invalid')); DECLARE @Managers int = (SELECT COUNT(*) FROM HR_DB.dbo.Employees WHERE Code LIKE N'LTM%' AND Role = N'Manager' AND IsActive = 1); SELECT CONCAT('WORKFORCE_FIXTURE|', @Employees, '|', @Requests, '|', @Managers);"
+$sqlCommand = '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d master -h -1 -W -Q "' + $fixtureQuery + '"'
+$fixtureOutput = Invoke-Compose -Arguments @("exec", "-T", "sqlserver", "/bin/bash", "-c", $sqlCommand)
+$fixtureText = ($fixtureOutput | Out-String)
+if ($fixtureText -notmatch 'WORKFORCE_FIXTURE\|(\d+)\|(\d+)\|(\d+)') {
+    throw "Không đọc được số lượng fixture từ HR_DB/Leave_DB: $fixtureText"
+}
+$fixtureEmployees = [int]$Matches[1]
+$fixtureRequests = [int]$Matches[2]
+$fixtureManagers = [int]$Matches[3]
+if ($fixtureEmployees -ne 1000 -or $fixtureRequests -ne 5000 -or $fixtureManagers -ne 25) {
+    throw ("Sai fixture Workforce: employees={0}, requests={1}, managers={2}. Yêu cầu 1000/5000/25 để so sánh với baseline v4. " +
+        "Hãy seed lại 1000 × 5 bằng scripts/load-test/seed-scale-data.sql (PendingPercent=25) trước khi benchmark." -f
+        $fixtureEmployees, $fixtureRequests, $fixtureManagers)
+}
+Write-Host "Fixture verified: $fixtureEmployees employees, $fixtureRequests requests, $fixtureManagers managers."
+
 # Workforce chỉ đọc dữ liệu; script không seed hoặc thay đổi trạng thái đơn nghỉ.
 $k6Arguments = @(
     "-p", "hrbench",
