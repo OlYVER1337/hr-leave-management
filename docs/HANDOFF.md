@@ -290,6 +290,7 @@ Frontend dùng server-side pagination cho các màn hình Danh sách nhân viên
 PR #20 sửa riêng Manager Team; PR #21 áp dụng mặc định thống nhất cho các danh sách còn lại. Regression Web **107/107 tests** (20/20 files), TypeScript và Vite production build đều thành công trên master SHA `edd71414809d155261498836763ab44000e712e5`.
 
 **Nghiệm thu runtime:** người dùng đã xác nhận cả bốn màn hình Employees, Manager Team, Leave Requests và Approvals gửi phân trang đúng theo lựa chọn trên giao diện. Mục nghiệm thu này được xem là hoàn tất; không yêu cầu kiểm tra Network lặp lại. Ảnh/log Network không được lưu thành artifact trong repository, vì vậy bằng chứng runtime hiện là xác nhận nghiệm thu của người dùng, không phải file HAR/screenshot có thể tái kiểm tra.
+
 ### 6.6. Role Assignment UI sau PR #27
 
 [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27) đã được squash merge vào `master` ngày 30/11/2026 tại commit `7b2d876fa091bdf60c387a94b9b429b322aaf597`. Feature head trước khi merge là `6e1e6c0b80e16794d9eac03809fc7a34336e6feb`.
