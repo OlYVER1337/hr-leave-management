@@ -30,6 +30,10 @@ public interface IUserRoleRepository
         int roleId,
         CancellationToken cancellationToken = default);
 
+    Task<bool> HasDirectReportsAsync(
+        Guid managerId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> HasOtherActiveRoleManagersAsync(
         Guid excludedEmployeeId,
         int excludedRoleId,
