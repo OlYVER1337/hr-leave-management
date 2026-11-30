@@ -14,6 +14,22 @@ export interface EmployeeInput {
   managerId: string | null;
 }
 
+export interface RoleOption {
+  code: string;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+}
+
+export interface UserRoleAssignment {
+  roleCode: string;
+  roleName: string;
+  grantedAtUtc: string;
+  expiresAtUtc: string | null;
+  grantedByEmployeeId: string | null;
+}
+
+
 export interface EmployeePageQuery {
   page: number;
   pageSize: number;
@@ -35,6 +51,48 @@ export interface EmployeeSummary {
   total: number;
   active: number;
   managers: number;
+}
+
+// Các API UserRole chỉ hoạt động trong API mode; Demo mode không giả lập quyền RBAC.
+export async function getAvailableRoles(): Promise<RoleOption[]> {
+  if (DEMO_MODE) return [];
+  try {
+    const { data } = await hrApi.get<RoleOption[]>('/api/v1/roles');
+    return data;
+  } catch (error) { throw new Error(getApiErrorMessage(error)); }
+}
+
+export async function getEmployeeRoles(employeeId: string): Promise<UserRoleAssignment[]> {
+  if (DEMO_MODE) return [];
+  try {
+    const { data } = await hrApi.get<UserRoleAssignment[]>(
+      `/api/v1/employees/${encodeURIComponent(employeeId)}/roles`,
+    );
+    return data;
+  } catch (error) { throw new Error(getApiErrorMessage(error)); }
+}
+
+export async function grantEmployeeRole(
+  employeeId: string,
+  roleCode: 'Manager',
+): Promise<UserRoleAssignment> {
+  if (DEMO_MODE) throw new Error('Quản lý quyền chỉ khả dụng trong API mode.');
+  try {
+    const { data } = await hrApi.post<UserRoleAssignment>(
+      `/api/v1/employees/${encodeURIComponent(employeeId)}/roles`,
+      { roleCode, expiresAtUtc: null },
+    );
+    return data;
+  } catch (error) { throw new Error(getApiErrorMessage(error)); }
+}
+
+export async function revokeEmployeeRole(employeeId: string, roleCode: 'Manager'): Promise<void> {
+  if (DEMO_MODE) throw new Error('Quản lý quyền chỉ khả dụng trong API mode.');
+  try {
+    await hrApi.delete(
+      `/api/v1/employees/${encodeURIComponent(employeeId)}/roles/${encodeURIComponent(roleCode)}`,
+    );
+  } catch (error) { throw new Error(getApiErrorMessage(error)); }
 }
 
 function getDemoEmployeeSummary(): EmployeeSummary {
