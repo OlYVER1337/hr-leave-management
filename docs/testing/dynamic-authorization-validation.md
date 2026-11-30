@@ -304,12 +304,7 @@ if ($LASTEXITCODE -ne 0) { throw "Recreate HR/Leave failed." }
 Invoke-RestMethod http://localhost:18081/health
 Invoke-RestMethod http://localhost:18082/health
 
-$hrImage = (docker compose @compose images -q hr-service | Select-Object -First 1).Trim()
-$leaveImage = (docker compose @compose images -q leave-service | Select-Object -First 1).Trim()
-$imageTag = "hr=$hrImage;leave=$leaveImage"
-
 Write-Host "Git SHA: $gitSha"
-Write-Host "Image tag: $imageTag"
 ```
 
 ### 9.2. Chạy workload có phân trang 10/50/100
@@ -319,23 +314,15 @@ Mỗi lần chạy giữ nguyên 100 VU, 5 phút và cùng database snapshot. Wo
 ```powershell
 foreach ($size in @(10, 50, 100)) {
     foreach ($run in @(1, 2, 3)) {
-        $report = "/reports/workforce-100vu-page$size-run$run.json"
-
-        docker compose @compose --profile loadtest run --rm `
-            -e VUS=100 `
-            -e DURATION=5m `
-            -e PAGE_SIZE=$size `
-            -e GIT_SHA=$gitSha `
-            -e IMAGE_TAG=$imageTag `
-            -e REPORT_JSON=$report `
-            k6 run /scripts/workforce.js
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "Workforce failed: PAGE_SIZE=$size, run=$run"
-        }
+        .\scripts\load-test\run-workforce-benchmark.ps1 -Vus 100 -PageSize $size -Year 2026
     }
 }
 ```
+
+Mỗi lần chạy tự tạo tên raw/summary có timestamp riêng và xác minh Git SHA
+khớp HEAD. Chạy tuần tự, dùng cùng database snapshot và không seed lại giữa
+các page size. Không yêu cầu `IMAGE_TAG` hoặc image ID để hoàn thành mục
+gắn Git SHA.
 
 K6 setup kiểm tra trước mỗi lượt rằng bỏ page/pageSize ở Employees, Leave Requests, Pending Approval và Manager Team phải trả HTTP 400. Sau đó mới warm-up endpoint với page size hợp lệ. Nếu contract check thất bại, script dừng ở setup; không được coi lượt đó là benchmark thành công.
 
