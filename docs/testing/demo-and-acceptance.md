@@ -366,7 +366,6 @@ Scenario hoàn tất khoảng 1,4 giây; tổng thời gian chạy k6 khoảng 3
 - Leave Balance GET và POST self-sync đều cập nhật `PolicyDays` authoritative từ HR; `Entitled = max(PolicyDays, Used + Pending)`. Request lưu `PolicyVersionId` và `PolicyDaysAtCreation` trong yearly allocation. Chưa có API/worker bulk reconciliation cho mọi nhân viên.
 - Backend HR policy year, Leave request validation và balance default year dùng UTC+07; frontend `leaveService.ts` dùng `Asia/Ho_Chi_Minh`. Cần rà soát các màn hình frontend còn lại ở ranh giới ngày/năm.
 - API `GET /api/v1/leave-requests/{id}` trả thông tin chi tiết đơn và `history` trong cùng response; permission/scope trên request được áp dụng trước khi trả lịch sử. Frontend gọi API này khi mở modal chi tiết; nút **Xem lịch sử** chỉ đóng/mở timeline.
-- Health endpoints đã được tách: `/health/live` chỉ xác nhận tiến trình còn sống; `/health/ready` kiểm tra SQL của service, đồng thời Leave kiểm tra HR `/health/ready`; `/health` giữ alias readiness. Redis là optional, không tham gia readiness hoặc điều kiện khởi động service. Runtime verification khi SQL/Redis/HR outage vẫn cần thực hiện trên Compose stack.
 - HR HttpClient timeout 5 giây, chưa có circuit breaker/retry.
 - Hạn mức mặc định ANNUAL đã thống nhất 12 ngày giữa backend DemoDataSeeder, dữ liệu Demo của frontend và built-in fallback. Trong API mode, HR LeavePolicies vẫn là nguồn quota authoritative.
 - Health endpoint đã được tách trên feature branch: `/health/live` chỉ xác nhận tiến trình còn sống; `/health/ready` kiểm tra SQL của service, đồng thời Leave kiểm tra HR `/health/ready`; `/health` giữ alias readiness. Redis không thuộc readiness và không còn là điều kiện `depends_on`.
@@ -444,3 +443,4 @@ PR #20 sửa trang Nhân viên phụ trách; PR #21 đồng bộ cách gửi `pa
 5. Không dùng `DURATION=5m` của `approval.js` làm bằng chứng soak test; cần scenario duration-based riêng.
 
 Mục 1–6 vẫn chứa các kịch bản demo, yêu cầu và chẩn đoán lịch sử; các kết quả mới nhất về trạng thái repository/test/benchmark được tổng hợp tại Mục 7.
+
