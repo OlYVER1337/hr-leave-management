@@ -104,6 +104,30 @@ Tỷ lệ Leave → HR calls trên Leave request gần như giữ nguyên ở kh
 ### 4.3. Nhận xét Workforce
 
 - Hai lần chạy đều có 0 HTTP errors.
+
+### 4.4. Điều tra chênh lệch lượt Workforce ngày 30/11/2026
+
+Lượt 100 VU ngày 30/11/2026, trước khi bổ sung kiểm tra fixture, ghi nhận
+7.485 requests, 24,95 RPS, p50 1.522,52 ms, p95 13.670,96 ms và 0 HTTP
+errors. Git SHA `5b20de09b723a03b7420a44eb7dc20b0b4faae85` đã khớp raw/summary,
+nhưng runner lúc đó chưa ghi nhận hoặc xác minh số lượng fixture.
+
+Đối chiếu cấu hình seed cho thấy Approval benchmark sử dụng 5.000 nhân viên ×
+20 đơn (100.000 đơn), trong khi Workforce v4 dùng 1.000 nhân viên × 5 đơn
+(5.000 đơn). Runner Workforce cũ không seed và không kiểm tra số lượng dữ liệu;
+seed nhỏ hơn trước đây cũng không xóa các nhân viên load-test dư. Vì vậy lượt
+30/11 không đủ điều kiện so sánh với baseline v4 và không chứng minh regression
+do riêng một commit.
+
+Một nguyên nhân chi phí đọc đã xác định trong code là Calendar dùng chung
+repository path với danh sách, nạp `YearAllocations` và tiếp tục đọc balances
+cho mọi đơn trong tháng. Với fixture 100.000 đơn, HR có scope All nên Calendar
+có thể trả một lượng sự kiện lớn. Calendar đã được tách sang projection gọn và
+có index riêng; runner mới xác minh fixture 1.000/5.000/25 trước khi chạy.
+
+Không dùng lượt 30/11 làm baseline. Chạy lại 50 và 100 VU trên cùng fixture
+chuẩn, cùng page size/duration/cache, rồi bổ sung kết quả sau khi có raw JSON
+đã xác minh. Chưa có kết quả benchmark hậu sửa tại thời điểm cập nhật này.
 - Throughput chỉ tăng 5,5% khi VU tăng 100%; p95 tăng từ 2,24 giây lên 4,51 giây.
 - HR direct avg/p95 và Leave → HR avg/p95 đều tăng ở 100 VU.
 - Tỷ lệ gọi HR của Leave Service ổn định, nên chưa có bằng chứng rằng số lượng lookup trên mỗi Leave request là nguyên nhân làm số lần gọi tăng bất thường.
