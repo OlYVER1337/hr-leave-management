@@ -179,7 +179,7 @@ Toàn bộ endpoint yêu cầu `roles.manage:All` trong JWT và service đọc l
 
 Không cấp `roles.manage`, bất kỳ scope `All`, HR hoặc Auditor qua màn hình này. Backend fail closed nếu Role Manager trong catalog có grant khác allowlist. Không cộng dồn Manager nếu target đang có role đặc quyền khác. Manager không tự hết hạn; cần thu hồi chủ động sau khi bàn giao đội nhóm.
 
-Khi thu hồi, backend từ chối nếu nhân viên còn direct reports đang hoạt động. Nếu hợp lệ, `UserRole.RevokedAtUtc`, `RevokedByEmployeeId` và `Employee.Role = Employee` được lưu trong cùng transaction; thao tác ghi `AuthzAuditLog`. Không thể sửa hạ phân loại hồ sơ Manager trong Employee CRUD khi RBAC Manager còn hiệu lực. Employee CRUD cũng không được dùng để tạo/nâng tài khoản HR; HR profile hiện có giữ phân loại read-only. Khi tạo bất kỳ nhân viên mới nào, EmployeeService tạo assignment baseline Employee trong cùng transaction với hồ sơ; nếu phân loại hồ sơ là Manager thì HR vẫn phải cấp RBAC Manager riêng qua workflow này.
+Khi thu hồi, backend từ chối nếu nhân viên còn direct reports đang hoạt động. Nếu hợp lệ, `UserRole.RevokedAtUtc`, `RevokedByEmployeeId` và `Employee.Role = Employee` được lưu trong cùng transaction; thao tác ghi `AuthzAuditLog`. Không thể sửa hạ phân loại hồ sơ Manager trong Employee CRUD khi RBAC Manager còn hiệu lực. Employee CRUD cũng không được dùng để tạo/nâng tài khoản HR; HR profile hiện có giữ phân loại read-only. Khi tạo bất kỳ nhân viên mới nào, EmployeeService tạo assignment baseline Employee trong cùng transaction với hồ sơ; nếu phân loại hồ sơ là Manager thì HR vẫn phải cấp RBAC Manager riêng qua workflow này. Vì employee đã có UserRole history, seeder không tự cấp Manager sau lần restart tiếp theo.
 
 Các thao tác gán, gia hạn bản ghi hết hạn và thu hồi ghi `AuthzAuditLog` cùng lần SaveChanges với thay đổi UserRoles. API hiện không cung cấp CRUD Role/Permission catalog; tạo Role mới và chỉnh RolePermissions/RolePermissionScopes vẫn là phạm vi quản trị danh mục riêng.
 
@@ -240,7 +240,7 @@ Outbox, asynchronous read model, backfill/reconciliation giữa hai service khô
 
 ### Đã có
 - HR_DB có bảy bảng Dynamic Authorization: `Roles`, `Permissions`, `UserRoles`, `RolePermissions`, `PermissionScopeRules`, `RolePermissionScopes`, `AuthzAuditLog`.
-- AuthorizationSeeder seed baseline Employee, Manager, HR, Auditor và permission/scope; backfill `UserRoles` từ `Employee.Role` theo hướng idempotent, không tự khôi phục assignment đã revoke/hết hạn.
+- AuthorizationSeeder seed baseline Employee, Manager, HR, Auditor và permission/scope; chỉ backfill từ `Employee.Role` khi nhân viên chưa có bất kỳ UserRole history nào. Khi đã có assignment (kể cả revoked/expired), seeder không suy diễn/cấp thêm role từ trường legacy.
 - Login/refresh tính lại quyền và phát `authz_v=1` cùng claim `perm`.
 - HR/Leave API và React menu, route guard, action đã dùng Permission + Scope; backend là lớp enforcement cuối cùng.
 - Backend có API xem/gán/thu hồi UserRole assignment; grant/revoke dùng transaction, kiểm tra quyền hiện tại của actor, chống self-grant và privilege escalation, bảo vệ quản trị viên cuối cùng, đồng thời ghi audit.
