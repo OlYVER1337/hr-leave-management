@@ -502,6 +502,84 @@ public sealed class EmployeeServiceTests
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Không cho tạo một HR mới từ form hồ sơ nhân viên thông thường.
+    [Fact]
+    public async Task CreateAsync_RejectsCreatingHrRole()
+    {
+        var service = CreateService(new Mock<IEmployeeRepository>());
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.CreateAsync(new CreateEmployeeRequest(
+                "New HR",
+                "newhr@example.com",
+                "valid-password-123",
+                "HR",
+                new DateOnly(2026, 1, 15),
+                7,
+                null)));
+    }
+
+    // Không cho nâng một hồ sơ thường thành HR thông qua API cập nhật nhân viên.
+    [Fact]
+    public async Task UpdateAsync_RejectsPromotingEmployeeToHr()
+    {
+        var employeeId = Guid.NewGuid();
+        var employee = CreateEmployee(employeeId);
+        var repository = new Mock<IEmployeeRepository>();
+        repository.Setup(item => item.GetForUpdateByIdAsync(employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.UpdateAsync(
+                employeeId,
+                new UpdateEmployeeRequest(
+                    employee.Code,
+                    employee.FullName,
+                    employee.Email,
+                    "HR",
+                    employee.HireDate,
+                    employee.DepartmentId,
+                    null)));
+    }
+
+    // Không đổi phân loại hồ sơ Manager khi quyền RBAC Manager vẫn còn hiệu lực.
+    [Fact]
+    public async Task UpdateAsync_RequiresManagerRoleRevocationBeforeProfileDowngrade()
+    {
+        var employeeId = Guid.NewGuid();
+        var employee = CreateEmployee(employeeId);
+        employee.Role = Role.Manager;
+        var repository = new Mock<IEmployeeRepository>();
+        repository.Setup(item => item.GetForUpdateByIdAsync(employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        repository.Setup(item => item.ExistsByCodeAsync(
+                employee.Code, employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.ExistsByEmailAsync(
+                employee.Email, employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.GetActiveManagerByIdAsync(
+                employeeId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.UpdateAsync(
+                employeeId,
+                new UpdateEmployeeRequest(
+                    employee.Code,
+                    employee.FullName,
+                    employee.Email,
+                    "Employee",
+                    employee.HireDate,
+                    employee.DepartmentId,
+                    null)));
+
+        repository.Verify(item => item.HasDirectReportsAsync(
+            employeeId, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // Không cho bỏ role Manager khi nhân viên vẫn đang quản lý direct reports.
     [Fact]
     public async Task UpdateAsync_RejectsRemovingManagerRoleWhenEmployeeHasDirectReports()
