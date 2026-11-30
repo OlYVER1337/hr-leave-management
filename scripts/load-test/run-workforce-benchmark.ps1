@@ -28,10 +28,15 @@ function Invoke-Compose {
         "-f", "docker-compose.loadtest.yml"
     ) + $Arguments
 
-    & docker compose @composeArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "docker compose failed (exit code $LASTEXITCODE): $($Arguments -join ' ')"
+    # Capture both stdout and stderr so a failed Compose command preserves the real cause.
+    $composeOutput = @(& docker compose @composeArguments 2>&1)
+    $composeExitCode = $LASTEXITCODE
+    if ($composeExitCode -ne 0) {
+        $details = ($composeOutput | ForEach-Object { "$_" }) -join [Environment]::NewLine
+        throw "docker compose failed (exit code $composeExitCode): $($Arguments -join ' ')$([Environment]::NewLine)$details"
     }
+
+    return $composeOutput
 }
 
 # Chỉ benchmark source đã commit; không gắn SHA của HEAD cho code chưa commit.
@@ -120,9 +125,12 @@ if (-not $servicesReady) {
 
 # Không benchmark trên fixture khác mốc v4: 1.000 nhân viên / 5.000 đơn / 25 Manager.
 # Nếu Approval benchmark vừa seed 5.000 × 20, seed lại Workforce chuẩn trước.
-$fixtureQuery = "SET NOCOUNT ON; DECLARE @Employees int = (SELECT COUNT(*) FROM HR_DB.dbo.Employees WHERE Email LIKE N'loadtest.user.%@example.invalid' AND IsActive = 1); DECLARE @Requests int = (SELECT COUNT(*) FROM Leave_DB.dbo.LeaveRequests WHERE Reason LIKE N'LOADTEST:%' AND EmployeeId IN (SELECT Id FROM HR_DB.dbo.Employees WHERE Email LIKE N'loadtest.user.%@example.invalid')); DECLARE @Managers int = (SELECT COUNT(*) FROM HR_DB.dbo.Employees WHERE Code LIKE N'LTM%' AND Role = N'Manager' AND IsActive = 1); SELECT CONCAT('WORKFORCE_FIXTURE|', @Employees, '|', @Requests, '|', @Managers);"
-$sqlCommand = '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d master -h -1 -W -Q "' + $fixtureQuery + '"'
-$fixtureOutput = Invoke-Compose -Arguments @("exec", "-T", "sqlserver", "/bin/bash", "-c", $sqlCommand)
+# Pass SQL via a file; avoid nested PowerShell -> Docker -> Bash -> SQL quoting.
+$fixtureSqlPath = ".\scripts\load-test\verify-workforce-fixture.sql"
+$fixtureShellPath = ".\scripts\load-test\verify-workforce-fixture.sh"
+Invoke-Compose -Arguments @("cp", $fixtureSqlPath, "sqlserver:/tmp/verify-workforce-fixture.sql")
+Invoke-Compose -Arguments @("cp", $fixtureShellPath, "sqlserver:/tmp/verify-workforce-fixture.sh")
+$fixtureOutput = Invoke-Compose -Arguments @("exec", "-T", "sqlserver", "/bin/bash", "/tmp/verify-workforce-fixture.sh")
 $fixtureText = ($fixtureOutput | Out-String)
 if ($fixtureText -notmatch 'WORKFORCE_FIXTURE\|(\d+)\|(\d+)\|(\d+)') {
     throw "Không đọc được số lượng fixture từ HR_DB/Leave_DB: $fixtureText"
