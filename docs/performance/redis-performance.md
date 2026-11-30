@@ -188,12 +188,10 @@ lặp lại một request đã duyệt. Hãy chạy lại seed SQL trước mỗ
 khôi phục các đơn Pending; 1.000 nhân viên × 5 request tạo khoảng 1.250 đơn
 Pending theo fixture hiện tại.
 
-Chạy workforce reads 50 và 100 VU:
-
-```powershell
-docker compose @compose run --rm -e VUS=50 -e DURATION=5m k6 run /scripts/workforce.js
-docker compose @compose run --rm -e VUS=100 -e DURATION=5m k6 run /scripts/workforce.js
-```
+Các lượt Workforce 50/100 VU mới phải dùng
+`scripts/load-test/run-workforce-benchmark.ps1` để bảo đảm Git SHA được ghi
+và xác minh trong cả raw/summary report. Không dùng lại lệnh k6 thủ công cũ
+ở phần lịch sử này.
 
 Chạy decision/approval 50 VU; trước lượt 100 VU, seed lại dữ liệu để khôi phục
 trạng thái Pending:
