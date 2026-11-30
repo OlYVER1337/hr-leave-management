@@ -37,12 +37,37 @@ public sealed class UserRoleServiceTests
                 manager.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ManagerGrants);
 
-        var service = CreateService(repository, new Mock<IUnitOfWork>(), RoleManagerActorGrants());
+        var service = CreateService(
+            repository,
+            new Mock<IUnitOfWork>(),
+            [..RoleManagerActorGrants(), ..ManagerGrants]);
 
         var roles = await service.GetAvailableRolesAsync(actorId);
 
         var role = Assert.Single(roles);
         Assert.Equal("Manager", role.Code);
+    }
+
+    // Có roles.manage nhưng thiếu một scope nghiệp vụ thì không hiển thị lựa chọn Manager.
+    [Fact]
+    public async Task GetAvailableRolesAsync_HidesManagerWhenActorCannotGrantEveryScope()
+    {
+        var actorId = Guid.NewGuid();
+        var manager = CreateRole("Manager");
+        var repository = new Mock<IUserRoleRepository>();
+        repository.Setup(item => item.ListActiveRolesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([manager]);
+        repository.Setup(item => item.GetRolePermissionScopesAsync(
+                manager.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ManagerGrants);
+        var actorGrants = RoleManagerActorGrants()
+            .Concat(ManagerGrants.Where(grant => grant.Scope != "Team"))
+            .ToArray();
+        var service = CreateService(repository, new Mock<IUnitOfWork>(), actorGrants);
+
+        var roles = await service.GetAvailableRolesAsync(actorId);
+
+        Assert.Empty(roles);
     }
 
     // Chỉ nhân viên đã phân loại Manager, đang active và không có role đặc quyền khác mới được cấp Manager.
