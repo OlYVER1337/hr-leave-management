@@ -10,26 +10,32 @@ namespace HrService.Infrastructure.Persistence.Repositories;
 public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleRepository
 {
     // Bao toàn bộ thao tác trong execution strategy để tương thích EnableRetryOnFailure.
-    // Clear change tracker trước mỗi lần thử để không dùng lại entity state của lần transaction thất bại.
-    public Task ExecuteSerializableTransactionAsync(
+    // Kiểm tra trạng thái sau lỗi commit giúp tránh chạy lặp nếu DB đã commit thành công.
+    public async Task ExecuteSerializableTransactionAsync(
         Func<CancellationToken, Task> operation,
         Func<CancellationToken, Task<bool>> verifySucceeded,
         CancellationToken cancellationToken = default)
     {
         var executionStrategy = dbContext.Database.CreateExecutionStrategy();
 
-        return executionStrategy.ExecuteInTransactionAsync(
-            async token =>
+        await executionStrategy.ExecuteInTransactionAsync(
+            dbContext,
+            async (context, token) =>
             {
-                dbContext.ChangeTracker.Clear();
+                // Mỗi lần retry phải truy vấn lại entity mới từ database.
+                context.ChangeTracker.Clear();
                 await operation(token);
+                return true;
             },
-            async token =>
+            async (context, token) =>
             {
-                dbContext.ChangeTracker.Clear();
+                context.ChangeTracker.Clear();
                 return await verifySucceeded(token);
             },
-            IsolationLevel.Serializable,
+            async (context, token) =>
+                await context.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    token),
             cancellationToken);
     }
 
