@@ -164,15 +164,6 @@ public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleReposit
             .AnyAsync(employee => employee.ManagerId == managerId && employee.IsActive, cancellationToken);
     }
 
-    public Task<bool> HasDirectReportsAsync(
-        Guid managerId,
-        CancellationToken cancellationToken = default)
-    {
-        return dbContext.Employees
-            .AsNoTracking()
-            .AnyAsync(employee => employee.ManagerId == managerId && employee.IsActive, cancellationToken);
-    }
-
     public Task<bool> HasOtherActiveRoleManagersAsync(
         Guid excludedEmployeeId,
         int excludedRoleId,
