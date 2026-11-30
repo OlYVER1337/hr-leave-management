@@ -417,7 +417,7 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 | 5 | API documentation: Swagger/OpenAPI, request/response và lỗi | [API reference](API_REFERENCE.md), Swagger UI và OpenAPI JSON ở Development | Đã có; Swagger runtime chỉ được bật trong Development. |
 | 6 | Frontend Design System và components tái sử dụng | [Design System](design/DESIGN_SYSTEM.md), [Wireframes](design/WIREFRAMES.md), `src/web/src/` | Đã có tài liệu, permission-driven UI và Role Assignment UI cho Manager đã merge qua PR #27; luồng cấp/thu hồi Manager theo allowlist tối thiểu đã được nghiệm thu. CRUD Role/Permission catalog chưa có. |
 | 7 | Redis design/evidence: key, TTL, invalidation, miss và fallback | [Redis performance report](performance/redis-performance.md), cache implementation và tests | Đã có báo cáo Catalog Redis ON/OFF, cache key/TTL/invalidation/fallback; không dùng cache làm căn cứ duy nhất để quyết định số dư/duyệt đơn. |
-| 8 | Test & performance report: unit/integration, k6, Redis ON/OFF | [Demo/acceptance](testing/demo-and-acceptance.md), [Validation guide](testing/dynamic-authorization-validation.md), [Approval benchmark guide](testing/approval-benchmark-guide.md), [evidence](testing/evidence/) | Đã có kết quả lịch sử và benchmark Approval ngày 26/11; regression tests cần chạy lại và gắn SHA nếu cần sign-off theo revision hiện tại. |
+| 8 | Test & performance report: unit/integration, k6, Redis ON/OFF | [Demo/acceptance](testing/demo-and-acceptance.md), [Validation guide](testing/dynamic-authorization-validation.md), [Approval benchmark guide](testing/approval-benchmark-guide.md), [evidence](testing/evidence/) | Đã có raw/summary Workforce 50/100 VU sau PR #29 và Approval arrival-rate 26/11. Leave Service đạt 140/140 sau Calendar trên source SHA `c4ed2d5`; full HR/Leave/Web suite cùng SHA sau PR #27/#29 chưa chạy. Clean-environment smoke test và end-to-end sign-off đang chờ người dùng thực hiện. |
 | 9 | Deployment package: Dockerfile, Compose, `.env.example`, README và chạy máy mới | `docker-compose.yml`, `docker-compose.loadtest.yml`, Dockerfiles, `.env.example`, [README](../README.md) | Đã có cấu hình; chưa có bằng chứng clean-machine deployment/production. |
 | 10 | Demo cuối kỳ và trình bày quyết định, sự cố, cách xử lý, cải tiến | Kịch bản demo trong [Acceptance/demo](testing/demo-and-acceptance.md), kiến trúc, backlog và benchmark reports | Nội dung kỹ thuật đã có để chuẩn bị demo; buổi trình bày/sign-off phải thực hiện trực tiếp, không thể coi file tài liệu là bằng chứng đã trình bày. |
 
@@ -496,7 +496,7 @@ Không đánh dấu checklist hoàn tất chỉ dựa trên tài liệu hoặc k
 
 ~~~powershell
 git clone https://github.com/OlYVER1337/hr-leave-management.git
-Set-Location .\\hr-leave-management
+Set-Location .\hr-leave-management
 git switch master
 git pull --ff-only origin master
 git rev-parse HEAD
