@@ -316,6 +316,59 @@ INSERT INTO #ScheduleDates (RequestSlot, CalendarDate)
 SELECT RequestSlot, CalendarDate
 FROM RankedScheduleDates;
 
+CREATE TABLE #EmployeeScheduleDates
+(
+    EmployeeNumber int NOT NULL,
+    RequestSlot int NOT NULL,
+    CalendarDate date NOT NULL,
+    PRIMARY KEY (EmployeeNumber, RequestSlot)
+);
+
+IF @PendingPercent = 25
+BEGIN
+    -- Workforce: phân bổ đều trên cả năm thay vì đặt mọi nhân viên vào cùng các tuần đầu.
+    -- Các đơn của cùng nhân viên cách nhau khoảng một phần năm số ngày làm việc,
+    -- giữ không chồng lấn và tạo số sự kiện Calendar gần với fixture v4.
+    DECLARE @SpreadWindow int =
+        (SELECT COUNT(*) / @RequestsPerEmployee FROM #BusinessDays);
+
+    IF @SpreadWindow < 1
+        THROW 51014, 'Not enough business days to spread the Workforce fixture.', 1;
+
+    INSERT INTO #EmployeeScheduleDates (EmployeeNumber, RequestSlot, CalendarDate)
+    SELECT
+        employeeNumber.EmployeeNumber,
+        requestSlot.RequestSlot,
+        businessDay.CalendarDate
+    FROM #LoadTestEmployees AS loadTest
+    CROSS APPLY
+    (
+        SELECT TRY_CONVERT(int, SUBSTRING(loadTest.Code, 3, 7)) AS EmployeeNumber
+    ) AS employeeNumber
+    CROSS JOIN #ScheduleDates AS requestSlot
+    INNER JOIN #BusinessDays AS businessDay
+        ON businessDay.BusinessDayNumber =
+            ((employeeNumber.EmployeeNumber - 1) % @SpreadWindow) + 1 +
+            ((requestSlot.RequestSlot - 1) * @SpreadWindow)
+    WHERE requestSlot.RequestSlot <= @RequestsPerEmployee;
+END
+ELSE
+BEGIN
+    -- Approval sustained: các đơn của mỗi nhân viên cách nhau 5 ngày làm việc.
+    INSERT INTO #EmployeeScheduleDates (EmployeeNumber, RequestSlot, CalendarDate)
+    SELECT
+        employeeNumber.EmployeeNumber,
+        requestSlot.RequestSlot,
+        requestSlot.CalendarDate
+    FROM #LoadTestEmployees AS loadTest
+    CROSS APPLY
+    (
+        SELECT TRY_CONVERT(int, SUBSTRING(loadTest.Code, 3, 7)) AS EmployeeNumber
+    ) AS employeeNumber
+    CROSS JOIN #ScheduleDates AS requestSlot
+    WHERE requestSlot.RequestSlot <= @RequestsPerEmployee;
+END;
+
 ;WITH EmployeeNumbers AS
 (
     SELECT
@@ -372,8 +425,9 @@ FROM RequestNumbers AS numbers
 INNER JOIN EmployeeNumbers AS employee
     ON employee.EmployeeNumber =
         ((numbers.Number - 1) / @RequestsPerEmployee) % @EmployeeCount + 1
-INNER JOIN #ScheduleDates AS schedule
-    ON schedule.RequestSlot = ((numbers.Number - 1) % @RequestsPerEmployee) + 1;
+INNER JOIN #EmployeeScheduleDates AS schedule
+    ON schedule.EmployeeNumber = employee.EmployeeNumber
+   AND schedule.RequestSlot = ((numbers.Number - 1) % @RequestsPerEmployee) + 1;
 
 IF (SELECT COUNT(*) FROM #LoadTestRequests) <> @RequestCount
     THROW 51012, 'Could not allocate enough unique non-holiday business dates for the load-test requests.', 1;
