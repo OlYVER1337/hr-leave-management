@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using LeaveService.Api.Authorization;
+using LeaveService.Api.HealthChecks;
 using LeaveService.Api.Middleware;
 using LeaveService.Application.Services;
 using LeaveService.Infrastructure;
@@ -78,20 +79,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.MapHealthChecks("/health/live", new HealthCheckOptions
-{
-    // Liveness không kiểm tra SQL hoặc HR, tránh restart vòng lặp khi dependency gián đoạn.
-    Predicate = _ => false
-});
-app.MapHealthChecks("/health/ready", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready")
-});
-// Giữ route cũ với semantics readiness.
-app.MapHealthChecks("/health", new HealthCheckOptions
-{
-    Predicate = check => check.Tags.Contains("ready")
-});
+app.MapServiceHealthEndpoints();
 app.MapControllers();
 
 app.Run();
