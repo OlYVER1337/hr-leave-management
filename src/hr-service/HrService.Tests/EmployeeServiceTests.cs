@@ -469,9 +469,6 @@ public sealed class EmployeeServiceTests
             item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()),
             Times.Once);
         userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
-        userRoleRepository.Verify(
-            item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()),
-            Times.Once);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -786,15 +783,6 @@ public sealed class EmployeeServiceTests
             .Returns(Task.CompletedTask);
 
         userRoleRepository ??= new Mock<IUserRoleRepository>();
-        userRoleRepository
-            .Setup(item => item.BeginSerializableTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        userRoleRepository
-            .Setup(item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        userRoleRepository
-            .Setup(item => item.RollbackTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
         userRoleRepository
             .Setup(item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SecurityRole
