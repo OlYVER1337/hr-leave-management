@@ -117,8 +117,8 @@ giữ lại để có thể chạy tiếp mức tải còn lại.
 
 Mỗi lượt tạo hai file timestamped trong
 `docs/testing/evidence/dynamic-authorization/`:
-- `*-raw.json`: dữ liệu k6 có `benchmark_metadata.git_sha`.
-- `*-summary.json`: metrics tổng hợp có `git_sha`, VU, page size và duration.
+- `*-raw.json`: dữ liệu k6 có `benchmark_metadata.git_sha` và `benchmark_metadata.fixture`.
+- `*-summary.json`: metrics tổng hợp có `git_sha`, VU, page size, duration và `fixture` (tên fixture, số nhân viên, số đơn, số Manager).
 
 Runner từ chối SHA thiếu/sai định dạng, report thiếu, JSON không hợp lệ hoặc
 SHA/metadata không khớp source hiện tại. Nếu ngưỡng k6 thất bại, report vẫn
