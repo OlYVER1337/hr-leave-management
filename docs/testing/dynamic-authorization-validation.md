@@ -286,7 +286,8 @@ Raw report theo đường dẫn cấu hình:
 Không dùng lại container cũ khi benchmark thay đổi query hoặc pagination contract.
 
 ```powershell
-git pull origin feature/dynamic-authorization-v1
+git switch master
+git pull --ff-only origin master
 $gitSha = (git rev-parse HEAD).Trim()
 
 $compose = @(
