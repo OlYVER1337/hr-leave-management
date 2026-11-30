@@ -9,6 +9,10 @@ public interface IUserRoleRepository
         Guid employeeId,
         CancellationToken cancellationToken = default);
 
+    Task<Employee?> GetEmployeeForUpdateByIdAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SecurityRole>> ListActiveRolesAsync(
         CancellationToken cancellationToken = default);
 
