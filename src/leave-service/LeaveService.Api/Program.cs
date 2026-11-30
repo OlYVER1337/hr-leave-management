@@ -8,7 +8,6 @@ using LeaveService.Infrastructure;
 using LeaveService.Infrastructure.Persistence;
 using LeaveService.Infrastructure.HealthChecks;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
