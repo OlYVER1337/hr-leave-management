@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowDownUp, ArrowUp, Building2, ChevronDown, Download, Edit3, Plus, Search, UserCheck, UserMinus, Users } from 'lucide-react';
+import { ArrowDown, ArrowDownUp, ArrowUp, Building2, ChevronDown, Download, Edit3, Plus, Search, ShieldCheck, UserCheck, UserMinus, Users } from 'lucide-react';
 import { Avatar, EmptyState, formatDate, PageHeader } from '../components/ui';
 import { Modal } from '../components/Modal';
 import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../contexts';
 import { hasPermission } from '../utils/authorization';
-import { deactivateEmployee, getDepartments, getEmployeePage, getEmployeeOverviewPage, saveEmployee, type EmployeeInput, type EmployeePageQuery } from '../services/hrService';
+import { deactivateEmployee, getDepartments, getEmployeePage, getEmployeeOverviewPage, getAvailableRoles, getEmployeeRoles, grantEmployeeRole, revokeEmployeeRole, saveEmployee, type EmployeeInput, type EmployeePageQuery, type RoleOption, type UserRoleAssignment } from '../services/hrService';
 import { getApiErrorMessage } from '../services/apiClient';
+import { DEMO_MODE } from '../services/config';
 import type { Department, Employee, UserRole } from '../types';
 import { Pagination } from '../components/Pagination';
 import { usePagedBlock } from '../hooks/usePagedBlock';
@@ -24,6 +25,7 @@ export function EmployeesPage() {
   const canCreateEmployees = hasPermission(user?.permissions, 'employees.create', ['All']);
   const canUpdateEmployees = hasPermission(user?.permissions, 'employees.update', ['All']);
   const canDeactivateEmployees = hasPermission(user?.permissions, 'employees.deactivate', ['All']);
+  const canManageRoles = !DEMO_MODE && hasPermission(user?.permissions, 'roles.manage', ['All']);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [managerOptions, setManagerOptions] = useState<Employee[]>([]);
   const [managerSearch, setManagerSearch] = useState('');
@@ -60,6 +62,13 @@ export function EmployeesPage() {
   const [editing, setEditing] = useState<Employee | null>(null);
   const [form, setForm] = useState<EmployeeInput>(blankForm());
   const [saving, setSaving] = useState(false);
+  const [roleTarget, setRoleTarget] = useState<Employee | null>(null);
+  const [roleAssignments, setRoleAssignments] = useState<UserRoleAssignment[]>([]);
+  const [availableRoles, setAvailableRoles] = useState<RoleOption[]>([]);
+  const [roleLoading, setRoleLoading] = useState(false);
+  const [roleSaving, setRoleSaving] = useState(false);
+  const [roleError, setRoleError] = useState('');
+
 
   const reloadAuxiliary = useCallback(async () => {
     setAuxiliaryLoading(true);
@@ -228,6 +237,84 @@ export function EmployeesPage() {
     } catch (reason) { notify(getApiErrorMessage(reason), 'error'); }
   }
 
+  async function loadRoleDetails(employeeId: string) {
+    setRoleLoading(true);
+    setRoleError('');
+    try {
+      const [assignments, roles] = await Promise.all([
+        getEmployeeRoles(employeeId),
+        getAvailableRoles(),
+      ]);
+      setRoleAssignments(assignments);
+      setAvailableRoles(roles);
+    } catch (reason) {
+      setRoleError(getApiErrorMessage(reason));
+    } finally {
+      setRoleLoading(false);
+    }
+  }
+
+  function openRoleManager(employee: Employee) {
+    setRoleTarget(employee);
+    setRoleAssignments([]);
+    setAvailableRoles([]);
+    setRoleError('');
+    void loadRoleDetails(employee.id);
+  }
+
+  async function onGrantManagerRole() {
+    if (!roleTarget || roleTarget.role !== 'Manager' || !roleTarget.isActive) return;
+    if (!availableRoles.some((item) => item.code === 'Manager')) return;
+    if (roleAssignments.some((item) => item.roleCode === 'Manager')) return;
+    if (!window.confirm(
+      `Cấp quyền Quản lý trực tiếp cho ${roleTarget.fullName}? Quyền chỉ gồm đọc hồ sơ/đơn của Team và quyết định đơn trong Team; không có quyền HR hoặc xem toàn công ty.`,
+    )) return;
+
+    setRoleSaving(true);
+    setRoleError('');
+    try {
+      await grantEmployeeRole(roleTarget.id, 'Manager');
+      notify('Đã cấp quyền Quản lý trực tiếp.');
+      await loadRoleDetails(roleTarget.id);
+      setRefreshToken((value) => value + 1);
+    } catch (reason) {
+      const message = getApiErrorMessage(reason);
+      setRoleError(message);
+      notify(message, 'error');
+    } finally {
+      setRoleSaving(false);
+    }
+  }
+
+  async function onRevokeManagerRole() {
+    if (!roleTarget) return;
+    if (!window.confirm(
+      `Thu hồi quyền Quản lý của ${roleTarget.fullName}? Chỉ tiếp tục sau khi đã bàn giao toàn bộ nhân viên báo cáo trực tiếp.`,
+    )) return;
+
+    setRoleSaving(true);
+    setRoleError('');
+    try {
+      await revokeEmployeeRole(roleTarget.id, 'Manager');
+      notify('Đã thu hồi quyền Quản lý. Hồ sơ được chuyển về vai trò Nhân viên.');
+      setRoleTarget(null);
+      setRefreshToken((value) => value + 1);
+    } catch (reason) {
+      const message = getApiErrorMessage(reason);
+      setRoleError(message);
+      notify(message, 'error');
+    } finally {
+      setRoleSaving(false);
+    }
+  }
+
+  const managerRoleActive = roleAssignments.some(
+    (assignment) => assignment.roleCode.toLowerCase() === 'manager',
+  );
+  const safeManagerRoleAvailable = availableRoles.some(
+    (option) => option.code.toLowerCase() === 'manager',
+  );
+
   const managers = managerOptions.filter((employee) => employee.id !== editing?.id);
   return <div className="page-stack">
     <PageHeader eyebrow="QUẢN TRỊ" title="Nhân viên" description="Quản lý hồ sơ nhân viên, phân công đội nhóm và quyền truy cập." actions={<><button className="button button-secondary" disabled title="Chưa khả dụng: API xuất danh sách chưa được triển khai"><Download size={16} /> Xuất danh sách (chưa khả dụng)</button>{canCreateEmployees && <button className="button button-primary" onClick={openCreate}><Plus size={17} /> Thêm nhân viên</button>}</>} />
@@ -298,9 +385,9 @@ export function EmployeesPage() {
               <th aria-sort={sortField === 'isActive' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <button type="button" className="table-sort-button" aria-label="Sắp xếp theo trạng thái" onClick={() => handleSort('isActive')}>Trạng thái {renderSortIcon('isActive')}</button>
               </th>
-              {(canUpdateEmployees || canDeactivateEmployees) && <th />}
+              {(canUpdateEmployees || canDeactivateEmployees || canManageRoles) && <th />}
             </tr>
-          </thead><tbody>{pageEmployees.map((employee) => <tr key={employee.id}><td><div className="person-cell"><Avatar name={employee.fullName} size="sm" /><div><strong>{employee.fullName}</strong><small>{employee.email}</small></div></div></td><td><span className="code-pill">{employee.code}</span></td><td>{employee.departmentName || '—'}</td><td><span className={`role-pill role-${employee.role.toLowerCase()}`}>{employee.role === 'HR' ? 'Nhân sự' : employee.role === 'Manager' ? 'Quản lý' : 'Nhân viên'}</span></td><td>{employee.managerName || <span className="muted-copy">Chưa phân công</span>}</td><td>{formatDate(employee.hireDate)}</td><td><span className={`employee-status ${employee.isActive ? 'employee-active' : 'employee-inactive'}`}><i />{employee.isActive ? 'Đang hoạt động' : 'Đã vô hiệu hóa'}</span></td>{(canUpdateEmployees || canDeactivateEmployees) && <td><div className="row-actions">{canUpdateEmployees && <button className="icon-button" title="Sửa nhân viên" aria-label={`Sửa ${employee.fullName}`} onClick={() => openEdit(employee)}><Edit3 size={16} /></button>}{canDeactivateEmployees && employee.isActive && <button className="icon-button danger-icon" title="Vô hiệu hóa nhân viên" aria-label={`Vô hiệu hóa ${employee.fullName}`} onClick={() => void onDeactivate(employee)}><UserMinus size={16} /></button>}</div></td>}</tr>)}</tbody></table></div>}
+          </thead><tbody>{pageEmployees.map((employee) => <tr key={employee.id}><td><div className="person-cell"><Avatar name={employee.fullName} size="sm" /><div><strong>{employee.fullName}</strong><small>{employee.email}</small></div></div></td><td><span className="code-pill">{employee.code}</span></td><td>{employee.departmentName || '—'}</td><td><span className={`role-pill role-${employee.role.toLowerCase()}`}>{employee.role === 'HR' ? 'Nhân sự' : employee.role === 'Manager' ? 'Quản lý' : 'Nhân viên'}</span></td><td>{employee.managerName || <span className="muted-copy">Chưa phân công</span>}</td><td>{formatDate(employee.hireDate)}</td><td><span className={`employee-status ${employee.isActive ? 'employee-active' : 'employee-inactive'}`}><i />{employee.isActive ? 'Đang hoạt động' : 'Đã vô hiệu hóa'}</span></td>{(canUpdateEmployees || canDeactivateEmployees || canManageRoles) && <td><div className="row-actions">{canUpdateEmployees && <button className="icon-button" title="Sửa nhân viên" aria-label={`Sửa ${employee.fullName}`} onClick={() => openEdit(employee)}><Edit3 size={16} /></button>}{canManageRoles && employee.isActive && employee.role === 'Manager' && <button className="icon-button" title="Quản lý vai trò" aria-label={`Quản lý vai trò của ${employee.fullName}`} onClick={() => openRoleManager(employee)}><ShieldCheck size={16} /></button>}{canDeactivateEmployees && employee.isActive && <button className="icon-button danger-icon" title="Vô hiệu hóa nhân viên" aria-label={`Vô hiệu hóa ${employee.fullName}`} onClick={() => void onDeactivate(employee)}><UserMinus size={16} /></button>}</div></td>}</tr>)}</tbody></table></div>}
       <div className="table-footer">
         <span aria-live="polite">Đang hiển thị <strong>{firstVisibleEmployee}–{lastVisibleEmployee}</strong> / <strong>{totalCount}</strong> nhân viên</span>
         <div className="employee-pagination">
@@ -315,8 +402,64 @@ export function EmployeesPage() {
     </section>
 
     {modalOpen && <Modal title={editing ? 'Sửa thông tin nhân viên' : 'Thêm nhân viên'} description={editing ? 'Cập nhật hồ sơ và tuyến báo cáo của nhân viên.' : 'Tạo tài khoản nhân viên mới trong tổ chức.'} onClose={() => setModalOpen(false)} size="lg"><form onSubmit={onSubmit} className="modal-form">
-      <div className="form-grid-two"><div className="field-group form-grid-full"><label htmlFor="emp-code">Mã nhân viên</label><input id="emp-code" readOnly value={editing?.code ?? 'Tự động sinh sau khi tạo'} /><small className="field-help">Mã được hệ thống tạo tự động và không thể thay đổi.</small></div><div className="field-group"><label htmlFor="emp-name">Họ và tên *</label><input id="emp-name" required maxLength={150} value={form.fullName} onChange={(event) => update('fullName', event.target.value)} placeholder="Họ và tên" /></div><div className="field-group"><label htmlFor="emp-email">Email công việc *</label><input id="emp-email" type="email" required maxLength={200} value={form.email} onChange={(event) => update('email', event.target.value)} placeholder="ten@congty.com" /></div><div className="field-group"><label htmlFor="emp-role">Vai trò *</label><label className="select-wrap select-wrap-full"><select id="emp-role" required value={form.role} onChange={(event) => update('role', event.target.value as UserRole)}><option value="Employee">Nhân viên</option><option value="Manager">Quản lý</option><option value="HR">Nhân sự</option></select><ChevronDown size={14} /></label></div><div className="field-group"><label htmlFor="emp-department">Phòng ban *</label><label className="select-wrap select-wrap-full"><select id="emp-department" required value={form.departmentId || ''} onChange={(event) => update('departmentId', Number(event.target.value))}><option value="" disabled>Chọn phòng ban</option>{departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}</select><ChevronDown size={14} /></label></div><div className="field-group"><label htmlFor="emp-hire-date">Ngày vào làm *</label><input id="emp-hire-date" type="date" required value={form.hireDate} onChange={(event) => update('hireDate', event.target.value)} /></div><div className="field-group form-grid-full"><label htmlFor="emp-manager-search">Tìm quản lý trực tiếp</label><input id="emp-manager-search" type="search" value={managerSearch} onChange={(event) => setManagerSearch(event.target.value)} placeholder="Nhập tên, email hoặc mã quản lý…" /><label htmlFor="emp-manager">Quản lý trực tiếp</label><label className="select-wrap select-wrap-full"><select id="emp-manager" value={form.managerId ?? ''} onChange={(event) => { const selectedId = event.target.value; const selected = managers.find((manager) => manager.id === selectedId); setSelectedManagerName(selected?.fullName ?? ''); update('managerId', selectedId || null); }}><option value="">Không có quản lý trực tiếp</option>{form.managerId && !managers.some((manager) => manager.id === form.managerId) && <option value={form.managerId}>{selectedManagerName || 'Quản lý hiện tại'}</option>}{managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.fullName} · {manager.departmentName}</option>)}</select><ChevronDown size={14} /></label><small className="field-help">{managerLookupLoading ? 'Đang tìm quản lý…' : managerLookupError || `Tìm thấy ${managerLookupCount} quản lý đang hoạt động; hiển thị tối đa 100. Nhập từ khóa để thu hẹp kết quả.`}</small></div>{!editing && <div className="field-group form-grid-full"><label htmlFor="emp-password">Mật khẩu tạm thời *</label><input id="emp-password" type="password" minLength={12} maxLength={30} required value={form.password ?? ''} onChange={(event) => update('password', event.target.value)} placeholder="Tối thiểu 12 ký tự" /><small className="field-help">Mật khẩu phải có từ 12 đến 30 ký tự.</small></div>}</div>
+      <div className="form-grid-two"><div className="field-group form-grid-full"><label htmlFor="emp-code">Mã nhân viên</label><input id="emp-code" readOnly value={editing?.code ?? 'Tự động sinh sau khi tạo'} /><small className="field-help">Mã được hệ thống tạo tự động và không thể thay đổi.</small></div><div className="field-group"><label htmlFor="emp-name">Họ và tên *</label><input id="emp-name" required maxLength={150} value={form.fullName} onChange={(event) => update('fullName', event.target.value)} placeholder="Họ và tên" /></div><div className="field-group"><label htmlFor="emp-email">Email công việc *</label><input id="emp-email" type="email" required maxLength={200} value={form.email} onChange={(event) => update('email', event.target.value)} placeholder="ten@congty.com" /></div><div className="field-group"><label htmlFor="emp-role">Phân loại hồ sơ *</label>{editing?.role === 'HR' ? <><input id="emp-role" readOnly value="Nhân sự (được bảo vệ)" /><small className="field-help">Vai trò HR không thể cấp hoặc thay đổi qua thao tác hồ sơ thông thường.</small></> : <label className="select-wrap select-wrap-full"><select id="emp-role" required value={form.role} onChange={(event) => update('role', event.target.value as UserRole)}><option value="Employee">Nhân viên</option><option value="Manager">Quản lý</option></select><ChevronDown size={14} /></label>}</div><div className="field-group"><label htmlFor="emp-department">Phòng ban *</label><label className="select-wrap select-wrap-full"><select id="emp-department" required value={form.departmentId || ''} onChange={(event) => update('departmentId', Number(event.target.value))}><option value="" disabled>Chọn phòng ban</option>{departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}</select><ChevronDown size={14} /></label></div><div className="field-group"><label htmlFor="emp-hire-date">Ngày vào làm *</label><input id="emp-hire-date" type="date" required value={form.hireDate} onChange={(event) => update('hireDate', event.target.value)} /></div><div className="field-group form-grid-full"><label htmlFor="emp-manager-search">Tìm quản lý trực tiếp</label><input id="emp-manager-search" type="search" value={managerSearch} onChange={(event) => setManagerSearch(event.target.value)} placeholder="Nhập tên, email hoặc mã quản lý…" /><label htmlFor="emp-manager">Quản lý trực tiếp</label><label className="select-wrap select-wrap-full"><select id="emp-manager" value={form.managerId ?? ''} onChange={(event) => { const selectedId = event.target.value; const selected = managers.find((manager) => manager.id === selectedId); setSelectedManagerName(selected?.fullName ?? ''); update('managerId', selectedId || null); }}><option value="">Không có quản lý trực tiếp</option>{form.managerId && !managers.some((manager) => manager.id === form.managerId) && <option value={form.managerId}>{selectedManagerName || 'Quản lý hiện tại'}</option>}{managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.fullName} · {manager.departmentName}</option>)}</select><ChevronDown size={14} /></label><small className="field-help">{managerLookupLoading ? 'Đang tìm quản lý…' : managerLookupError || `Tìm thấy ${managerLookupCount} quản lý đang hoạt động; hiển thị tối đa 100. Nhập từ khóa để thu hẹp kết quả.`}</small></div>{!editing && <div className="field-group form-grid-full"><label htmlFor="emp-password">Mật khẩu tạm thời *</label><input id="emp-password" type="password" minLength={12} maxLength={30} required value={form.password ?? ''} onChange={(event) => update('password', event.target.value)} placeholder="Tối thiểu 12 ký tự" /><small className="field-help">Mật khẩu phải có từ 12 đến 30 ký tự.</small></div>}</div>
       <div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setModalOpen(false)}>Hủy</button><button type="submit" disabled={saving} className="button button-primary">{saving ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Tạo nhân viên'}</button></div>
     </form></Modal>}
+
+    {roleTarget && <Modal
+      title={`Quản lý vai trò · ${roleTarget.fullName}`}
+      description="Cấp quyền theo nhiệm vụ thực tế; không cấp quyền HR hoặc quyền truy cập toàn công ty từ màn hình này."
+      onClose={() => { if (!roleSaving) setRoleTarget(null); }}
+      size="lg"
+    >
+      <div className="role-management-content">
+        <div className="inline-alert alert-warning">
+          Vai trò có thể cấp ở đây chỉ là <strong>Quản lý trực tiếp</strong>: xem nhân viên và đơn nghỉ trong Team, tạo đơn cho bản thân và duyệt/từ chối đơn của Team. Không có quyền HR, Auditor hoặc scope All.
+        </div>
+        {roleError && <div className="inline-alert alert-warning" role="alert">{roleError}</div>}
+
+        <section className="role-management-section">
+          <h3>Vai trò đang hiệu lực</h3>
+          {roleLoading ? <div className="table-loading"><span /> Đang tải quyền…</div> :
+            roleAssignments.length === 0 ? <p className="field-help">Chưa có assignment RBAC đang hiệu lực.</p> :
+              <div className="role-assignment-list">
+                {roleAssignments.map((assignment) => <article className="role-assignment-item" key={assignment.roleCode}>
+                  <div className="role-assignment-main">
+                    <span className={`role-pill role-${assignment.roleCode.toLowerCase()}`}>{assignment.roleName}</span>
+                    <small>Cấp lúc {new Date(assignment.grantedAtUtc).toLocaleString('vi-VN')}</small>
+                    <small>{assignment.expiresAtUtc ? `Hết hạn ${new Date(assignment.expiresAtUtc).toLocaleString('vi-VN')}` : 'Không thời hạn'}</small>
+                  </div>
+                  {assignment.roleCode.toLowerCase() === 'manager' && <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={roleSaving}
+                    onClick={() => void onRevokeManagerRole()}
+                  >Thu hồi Manager</button>}
+                </article>)}
+              </div>}
+        </section>
+
+        <section className="role-management-section">
+          <h3>Vai trò có thể cấp</h3>
+          {roleTarget.role !== 'Manager' ? <p className="field-help">Chỉ hồ sơ đã được phân loại Quản lý mới đủ điều kiện nhận quyền Manager.</p> :
+            managerRoleActive ? <p className="field-help">Nhân viên đã có quyền Quản lý trực tiếp.</p> :
+              safeManagerRoleAvailable ? <div className="role-grant-item">
+                <div>
+                  <strong>Quản lý trực tiếp</strong>
+                  <small>Chỉ đọc dữ liệu Self/Team và quyết định đơn nghỉ trong Team.</small>
+                </div>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={roleLoading || roleSaving}
+                  onClick={() => void onGrantManagerRole()}
+                >{roleSaving ? 'Đang xử lý…' : 'Cấp vai trò Manager'}</button>
+              </div> : <p className="field-help">Không có vai trò nào đủ điều kiện cấp. Kiểm tra cấu hình catalog Manager trước khi tiếp tục.</p>}
+        </section>
+        <div className="modal-actions">
+          <button type="button" className="button button-secondary" disabled={roleSaving} onClick={() => setRoleTarget(null)}>Đóng</button>
+        </div>
+      </div>
+    </Modal>}
   </div>;
 }
