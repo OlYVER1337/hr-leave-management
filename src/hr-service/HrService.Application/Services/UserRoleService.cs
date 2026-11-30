@@ -348,13 +348,12 @@ public sealed class UserRoleService(
             return false;
         }
 
-        // Danh sách trắng tránh vô tình cấp quyền All/HR nếu catalog bị thay đổi.
-        var keys = grants.Select(grant => $"{grant.PermissionCode}:{grant.Scope}");
-        return keys.All(ManagerRoleScopes.Contains) &&
-            ManagerRoleScopes.Contains("leaves.decide:Team") &&
-            grants.Any(grant =>
-                string.Equals(grant.PermissionCode, "leaves.decide", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(grant.Scope, "Team", StringComparison.OrdinalIgnoreCase));
+        // Yêu cầu chính xác bộ quyền đã thiết kế: thiếu hoặc thêm bất kỳ grant nào
+        // đều fail closed cho tới khi allowlist được rà soát và cập nhật rõ ràng.
+        var keys = grants
+            .Select(grant => $"{grant.PermissionCode}:{grant.Scope}")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ManagerRoleScopes.SetEquals(keys);
     }
 
     private static void EnsureGrantDoesNotEscalate(
