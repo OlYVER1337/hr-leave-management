@@ -132,11 +132,11 @@ describe('leave request summary and decisions', () => {
       data: [{
         leaveTypeId: 1,
         year,
-        entitled: 15,
-        policyDays: 15,
+        entitled: 12,
+        policyDays: 12,
         used: 2,
         pending: 1,
-        available: 12,
+        available: 9,
       }],
     });
     mocks.hrGet.mockResolvedValue({
@@ -156,11 +156,11 @@ describe('leave request summary and decisions', () => {
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       code: 'ANNUAL',
-      entitled: 15,
-      policyDays: 15,
+      entitled: 12,
+      policyDays: 12,
       used: 2,
       pending: 1,
-      available: 12,
+      available: 9,
     });
     // Chỉ có một POST đồng bộ balance và một GET danh sách loại nghỉ từ HR.
     expect(mocks.leavePost).toHaveBeenCalledTimes(1);
@@ -489,8 +489,8 @@ describe('built-in leave policies', () => {
     });
   });
 
-  // Khôi phục leave type chuẩn phải tạo loại nghỉ trước rồi mới tạo policy mặc định cho năm tương lai.
-  it('restores a missing built-in type and creates its default annual policy', async () => {
+  // Khôi phục ANNUAL phải dùng quota mặc định 12 ngày khi chưa có policy cho năm được chọn.
+  it('restores a missing ANNUAL type and creates its 12-day default policy', async () => {
     const year = getBusinessYear() + 1;
     mocks.hrGet.mockImplementation(async (path: string) => {
       if (path === '/api/v1/leave-catalog') {
@@ -501,13 +501,13 @@ describe('built-in leave policies', () => {
     mocks.hrPost.mockResolvedValue({ data: { id: 4 } });
 
     await restoreBuiltInLeaveType({
-      id: 'type-SICK',
-      typeCode: 'SICK',
-      typeName: 'Nghỉ ốm',
-      daysPerYear: 10,
+      id: 'type-ANNUAL',
+      typeCode: 'ANNUAL',
+      typeName: 'Nghỉ phép năm',
+      daysPerYear: 12,
       paid: true,
       deductsBalance: true,
-      description: 'Nghỉ ốm',
+      description: 'Nghỉ phép năm',
       isActive: false,
       year,
     });
@@ -517,8 +517,8 @@ describe('built-in leave policies', () => {
       params: { year, includeInactive: true },
     });
     expect(mocks.hrPost).toHaveBeenNthCalledWith(1, '/api/v1/leave-types', {
-      code: 'SICK',
-      name: 'Nghỉ ốm',
+      code: 'ANNUAL',
+      name: 'Nghỉ phép năm',
       isPaid: true,
       deductsBalance: true,
       isActive: true,
@@ -526,7 +526,7 @@ describe('built-in leave policies', () => {
     expect(mocks.hrPost).toHaveBeenNthCalledWith(2, '/api/v1/leave-policies', {
       leaveTypeId: 4,
       year,
-      daysPerYear: 10,
+      daysPerYear: 12,
     });
   });
 
