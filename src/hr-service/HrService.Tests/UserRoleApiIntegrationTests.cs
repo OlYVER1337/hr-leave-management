@@ -228,6 +228,16 @@ public sealed class UserRoleApiIntegrationTests
         Mock<IAuthorizationRepository> authorizationRepository)
     {
         var unitOfWork = new Mock<IUnitOfWork>();
+        userRoleRepository
+            .Setup(item => item.ExecuteSerializableTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(),
+                It.IsAny<Func<CancellationToken, Task<bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((
+                Func<CancellationToken, Task> operation,
+                Func<CancellationToken, Task<bool>> _,
+                CancellationToken token) => operation(token));
+
         var host = new HostBuilder()
             .ConfigureWebHost(webHost =>
             {
