@@ -214,11 +214,13 @@ if (-not $servicesReady) {
 # Không benchmark trên fixture khác mốc v4: 1.000 nhân viên / 5.000 đơn / 25 Manager.
 # Nếu Approval benchmark vừa seed 5.000 × 20, seed lại Workforce chuẩn trước.
 # Pass SQL via a file; avoid nested PowerShell -> Docker -> Bash -> SQL quoting.
-$fixtureSqlPath = ".\scripts\load-test\verify-workforce-fixture.sql"
-$fixtureShellPath = ".\scripts\load-test\verify-workforce-fixture.sh"
+$fixtureSqlPath = ".\\scripts\\load-test\\verify-workforce-fixture.sql"
 Invoke-Compose -Arguments @("cp", $fixtureSqlPath, "sqlserver:/tmp/verify-workforce-fixture.sql")
-Invoke-Compose -Arguments @("cp", $fixtureShellPath, "sqlserver:/tmp/verify-workforce-fixture.sh")
-$fixtureOutput = Invoke-Compose -Arguments @("exec", "-T", "sqlserver", "/bin/bash", "/tmp/verify-workforce-fixture.sh")
+
+# Run sqlcmd through /bin/sh with SQL kept in a file. Avoid a checked-out .sh
+# file whose CRLF line endings can break shell parsing in the Linux SQL container.
+$sqlCommand = 'exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d master -h -1 -W -i /tmp/verify-workforce-fixture.sql'
+$fixtureOutput = Invoke-Compose -Arguments @("exec", "-T", "sqlserver", "/bin/sh", "-c", $sqlCommand)
 $fixtureText = ($fixtureOutput | Out-String)
 if ($fixtureText -notmatch 'WORKFORCE_FIXTURE\|(\d+)\|(\d+)\|(\d+)') {
     throw "Không đọc được số lượng fixture từ HR_DB/Leave_DB: $fixtureText"
