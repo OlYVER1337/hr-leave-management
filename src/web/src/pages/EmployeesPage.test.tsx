@@ -291,7 +291,10 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
         email: 'hr@example.com',
         role: 'HR',
         accessToken: 'test-token',
-        permissions: [{ p: 'roles.manage', s: ['All'] }],
+        permissions: [
+          { p: 'employees.read', s: ['All'] },
+          { p: 'roles.manage', s: ['All'] },
+        ],
       },
       busy: false,
       restoreError: null,
