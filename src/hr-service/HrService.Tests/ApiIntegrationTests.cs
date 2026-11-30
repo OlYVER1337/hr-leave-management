@@ -374,6 +374,7 @@ public sealed class ApiIntegrationTests
         var departmentRepository = new Mock<IDepartmentRepository>();
         var leaveCatalogRepository = new Mock<ILeaveCatalogRepository>();
         var authorizationRepository = new Mock<IAuthorizationRepository>();
+        var userRoleRepository = new Mock<IUserRoleRepository>();
         authorizationRepository
             .Setup(repository => repository.GetEffectivePermissionScopesAsync(
                 It.IsAny<Guid>(),
@@ -414,6 +415,7 @@ public sealed class ApiIntegrationTests
                     services.AddSingleton<IDepartmentRepository>(departmentRepository.Object);
                     services.AddSingleton<ILeaveCatalogRepository>(leaveCatalogRepository.Object);
                     services.AddSingleton<IAuthorizationRepository>(authorizationRepository.Object);
+                    services.AddSingleton<IUserRoleRepository>(userRoleRepository.Object);
                     services.AddSingleton<ILeaveCatalogCache>(cache.Object);
                     services.AddSingleton<IUnitOfWork>(unitOfWork.Object);
                     services.AddSingleton<IPasswordHasher>(passwordHasher.Object);
