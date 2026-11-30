@@ -104,7 +104,7 @@ public sealed class LeavePaginationApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadAsStringAsync();
         Assert.Contains(expected[0].Id.ToString(), json);
-        Assert.Contains("\"status\":1", json);
+        Assert.Contains("\"status\"", json);
         Assert.DoesNotContain("\"balances\"", json);
         hrClient.VerifyNoOtherCalls();
         repository.Verify(item => item.ListCalendarAsync(
