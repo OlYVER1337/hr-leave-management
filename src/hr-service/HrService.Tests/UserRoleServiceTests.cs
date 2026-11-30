@@ -125,7 +125,10 @@ public sealed class UserRoleServiceTests
         Assert.Equal("UserRole", addedAudit?.TargetType);
         Assert.NotNull(addedAudit?.AfterJson);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-        repository.Verify(item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.ExecuteSerializableTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(),
+            It.IsAny<Func<CancellationToken, Task<bool>>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // Không cấp quyền Manager cho nhân viên vẫn đang có phân loại hồ sơ là Employee.
@@ -447,14 +450,14 @@ public sealed class UserRoleServiceTests
         IReadOnlyList<PermissionScopeGrant> actorGrants)
     {
         repository
-            .Setup(item => item.BeginSerializableTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        repository
-            .Setup(item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        repository
-            .Setup(item => item.RollbackTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .Setup(item => item.ExecuteSerializableTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(),
+                It.IsAny<Func<CancellationToken, Task<bool>>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((
+                Func<CancellationToken, Task> operation,
+                Func<CancellationToken, Task<bool>> _,
+                CancellationToken token) => operation(token));
 
         var authorizationRepository = new Mock<IAuthorizationRepository>();
         authorizationRepository
