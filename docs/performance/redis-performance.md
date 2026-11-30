@@ -131,9 +131,13 @@ Chạy Workforce trên Compose project `hrbench` bằng runner có kiểm tra SH
 .\scripts\load-test\run-workforce-benchmark.ps1 -Vus 100 -PageSize 50 -Year 2026
 ```
 
-Chuẩn bị seed 1.000 nhân viên/5.000 đơn và credentials HR/Manager trong `.env`
-trước khi chạy. Runner build/recreate HR và Leave từ commit hiện tại, giữ
-nguyên database volume và không seed/xóa dữ liệu. Mỗi lượt lưu raw + summary
+Chuẩn bị fixture đúng 1.000 nhân viên/5.000 đơn/25 Manager và credentials
+HR/Manager trong `.env` trước khi chạy. Sau khi chuyển từ Approval fixture
+5.000 × 20 về Workforce fixture, chạy seed chuẩn theo hướng dẫn trong
+[validation guide](../testing/dynamic-authorization-validation.md#4-workforce-reads--50-và-100-vu).
+Seed chỉ dọn namespace `loadtest.user.*`; không chạy trên database thật.
+Runner xác minh quy mô fixture, build/recreate HR và Leave, giữ nguyên volume
+và không tự seed/xóa dữ liệu trong lúc benchmark. Mỗi lượt lưu raw + summary
 JSON kèm Git SHA đầy đủ; chi tiết ở
 [validation guide](../testing/dynamic-authorization-validation.md#102-gắn-git-sha-cho-lần-chạy-tiếp-theo).
 
