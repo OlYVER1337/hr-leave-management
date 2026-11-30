@@ -368,7 +368,7 @@ Scenario hoàn tất khoảng 1,4 giây; tổng thời gian chạy k6 khoảng 3
 - API `GET /api/v1/leave-requests/{id}` trả thông tin chi tiết đơn và `history` trong cùng response; permission/scope trên request được áp dụng trước khi trả lịch sử. Frontend gọi API này khi mở modal chi tiết; nút **Xem lịch sử** chỉ đóng/mở timeline.
 - Health endpoint chưa tách readiness/liveness và chưa kiểm tra database readiness.
 - HR HttpClient timeout 5 giây, chưa có circuit breaker/retry.
-- Annual demo policy có sai khác giữa backend DemoDataSeeder (12 ngày) và frontend built-in fallback (15 ngày).
+- Hạn mức mặc định ANNUAL đã thống nhất 12 ngày giữa backend DemoDataSeeder, dữ liệu Demo của frontend và built-in fallback. Trong API mode, HR LeavePolicies vẫn là nguồn quota authoritative.
 
 Thứ tự và tiêu chí hoàn thành được theo dõi ở [planning/BACKLOG.md](../planning/BACKLOG.md).
 
