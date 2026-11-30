@@ -60,25 +60,27 @@ Danh sách nhân viên và direct reports dùng chung `GET /api/v1/employees?pag
 
 ### 2.3. Quản lý Role assignment
 
-Các route sau yêu cầu roles.manage:All:
+Các route sau yêu cầu `roles.manage:All`:
 
 | Method / route | Mô tả |
 |---|---|
-| GET /api/v1/roles | Danh sách Role active |
+| GET /api/v1/roles | Workflow HR chỉ trả Manager nếu role có đúng allowlist và người cấp sở hữu đủ các permission/scope đó |
 | GET /api/v1/employees/{employeeId}/roles | Role assignments còn hiệu lực của nhân viên |
-| POST /api/v1/employees/{employeeId}/roles | Gán Role; body có roleCode và expiresAtUtc tùy chọn |
-| DELETE /api/v1/employees/{employeeId}/roles/{roleCode} | Thu hồi Role assignment |
+| POST /api/v1/employees/{employeeId}/roles | Chỉ cấp Manager cho hồ sơ active có phân loại Manager; không nhận thời hạn |
+| DELETE /api/v1/employees/{employeeId}/roles/{roleCode} | Chỉ thu hồi Manager khi nhân viên không còn direct reports đang hoạt động |
 
-Ví dụ body:
+Body cấp Manager:
 
     {
       "roleCode": "Manager",
       "expiresAtUtc": null
     }
 
-Backend đọc lại quyền người cấp từ HR_DB trong transaction. Không được tự gán cho chính mình; nhân viên đích phải active khi gán; người cấp không thể cấp permission/scope vượt quyền của mình; Role có roles.manage:All không được đặt thời hạn; hệ thống bảo vệ quản trị viên cuối cùng. Thay đổi được ghi AuthzAuditLog cùng transaction.
+Allowlist bắt buộc đúng và đủ: `employees.read:Self/Team`, `leaves.read:Self/Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Nếu catalog Manager có thêm hoặc thiếu bất kỳ grant nào, backend fail closed. Không cấp HR, Auditor, role khác hoặc Scope All qua workflow này; không tự cấp cho chính mình, không cộng dồn lên người đang có role đặc quyền khác và không cho Manager tự hết hạn. Actor phải có đủ quyền được trao. Khi thu hồi hợp lệ, `Employee.Role` được đồng bộ về Employee cùng transaction với UserRole revoke; thay đổi được ghi AuthzAuditLog.
 
-Giới hạn: API hiện chỉ quản lý assignment cho danh mục Role được seed. Chưa có endpoint tạo Role mới hoặc sửa RolePermissions/RolePermissionScopes; chưa có React UI quản trị Role assignment.
+Nhân viên mới nhận baseline Employee assignment trong transaction tạo hồ sơ. Chọn phân loại Manager trong Employee form không tự cấp quyền duyệt; HR phải cấp Manager riêng qua Role Assignment UI. Seeder chỉ backfill legacy khi nhân viên chưa có bất kỳ UserRole history nào, tránh tự cấp Manager sau restart.
+
+Giới hạn: API hiện không có endpoint tạo Role mới hoặc sửa RolePermissions/RolePermissionScopes. React Role Assignment UI đang triển khai trên nhánh `feature/hr-role-assignment-ui`, chưa merge vào master.
 
 ### 2.4. Department và leave catalog
 
