@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Department, Employee } from '../types';
-import { deactivateEmployee, getDepartments, getEmployeeOverviewPage, getEmployeePage, saveEmployee } from '../services/hrService';
+import { deactivateEmployee, getAvailableRoles, getDepartments, getEmployeeOverviewPage, getEmployeePage, getEmployeeRoles, grantEmployeeRole, revokeEmployeeRole, saveEmployee } from '../services/hrService';
 import { EmployeesPage } from './EmployeesPage';
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
   getEmployeePage: vi.fn(),
   getEmployeeOverviewPage: vi.fn(),
   saveEmployee: vi.fn(),
+  getAvailableRoles: vi.fn(),
+  getEmployeeRoles: vi.fn(),
+  grantEmployeeRole: vi.fn(),
+  revokeEmployeeRole: vi.fn(),
 }));
 
 vi.mock('../contexts', () => ({ useAuth: mocks.useAuth }));
@@ -23,6 +27,10 @@ vi.mock('../services/hrService', () => ({
   getEmployeePage: mocks.getEmployeePage,
   getEmployeeOverviewPage: mocks.getEmployeeOverviewPage,
   saveEmployee: mocks.saveEmployee,
+  getAvailableRoles: mocks.getAvailableRoles,
+  getEmployeeRoles: mocks.getEmployeeRoles,
+  grantEmployeeRole: mocks.grantEmployeeRole,
+  revokeEmployeeRole: mocks.revokeEmployeeRole,
 }));
 
 const department: Department = { id: 1, name: 'Kỹ thuật' };
@@ -86,6 +94,23 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
     }));
     vi.mocked(deactivateEmployee).mockResolvedValue(undefined);
     vi.mocked(saveEmployee).mockResolvedValue(employees[0]);
+    vi.mocked(getAvailableRoles).mockResolvedValue([
+      {
+        code: 'Manager',
+        name: 'Quản lý',
+        description: 'Quản lý trực tiếp nhân viên.',
+        isSystem: true,
+      },
+    ]);
+    vi.mocked(getEmployeeRoles).mockResolvedValue([]);
+    vi.mocked(grantEmployeeRole).mockResolvedValue({
+      roleCode: 'Manager',
+      roleName: 'Quản lý',
+      grantedAtUtc: '2026-11-30T08:00:00Z',
+      expiresAtUtc: null,
+      grantedByEmployeeId: 'hr-1',
+    });
+    vi.mocked(revokeEmployeeRole).mockResolvedValue(undefined);
   });
 
   it('loads employee summary in one request instead of three count queries', async () => {
@@ -224,6 +249,120 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
     expect(screen.getByText('Nhân viên 02')).toBeInTheDocument();
     expect(screen.queryByText('Nhân viên 01')).not.toBeInTheDocument();
     expect(document.querySelector('.table-footer')?.textContent).toContain('1–10 / 12');
+  });
+
+  it('does not offer HR as a role in the normal employee creation form', async () => {
+    const user = userEvent.setup();
+    render(<EmployeesPage />);
+
+    await screen.findByText('Nhân viên 01');
+    await user.click(screen.getByRole('button', { name: 'Thêm nhân viên' }));
+
+    const roleSelect = screen.getByRole('combobox', { name: 'Phân loại hồ sơ *' });
+    expect(within(roleSelect).queryByRole('option', { name: 'Nhân sự' })).not.toBeInTheDocument();
+    expect(within(roleSelect).getByRole('option', { name: 'Nhân viên' })).toBeInTheDocument();
+    expect(within(roleSelect).getByRole('option', { name: 'Quản lý' })).toBeInTheDocument();
+  });
+
+  it('shows role management only for active Manager profiles when the caller has roles.manage', async () => {
+    const manager = { ...employees[0], role: 'Manager' as const };
+    vi.mocked(getEmployeeOverviewPage).mockResolvedValue({
+      items: [manager],
+      totalCount: 1,
+      summary: { total: 1, active: 1, managers: 1 },
+    });
+
+    const firstRender = render(<EmployeesPage />);
+    await screen.findByText(manager.fullName);
+    expect(screen.getByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` })).toBeInTheDocument();
+    firstRender.unmount();
+
+    mocks.useAuth.mockReturnValue({
+      user: {
+        id: 'employee-1',
+        fullName: 'Employee User',
+        email: 'employee@example.com',
+        role: 'Employee',
+        accessToken: 'test-token',
+        permissions: [{ p: 'employees.read', s: ['All'] }],
+      },
+      busy: false,
+      restoreError: null,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    });
+    render(<EmployeesPage />);
+    await screen.findByText(manager.fullName);
+    expect(screen.queryByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` })).not.toBeInTheDocument();
+  });
+
+  it('loads the allowlisted Manager role and grants it to an eligible employee', async () => {
+    const user = userEvent.setup();
+    const manager = { ...employees[0], role: 'Manager' as const };
+    vi.mocked(getEmployeeOverviewPage).mockResolvedValue({
+      items: [manager],
+      totalCount: 1,
+      summary: { total: 1, active: 1, managers: 1 },
+    });
+    vi.mocked(getEmployeeRoles).mockResolvedValue([
+      {
+        roleCode: 'Employee',
+        roleName: 'Nhân viên',
+        grantedAtUtc: '2026-01-01T00:00:00Z',
+        expiresAtUtc: null,
+        grantedByEmployeeId: null,
+      },
+    ]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<EmployeesPage />);
+
+    await screen.findByText(manager.fullName);
+    await user.click(screen.getByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` }));
+
+    expect(await screen.findByRole('heading', { name: `Quản lý vai trò · ${manager.fullName}` })).toBeInTheDocument();
+    expect(screen.getByText(/không có quyền HR hoặc xem toàn công ty/i)).toBeInTheDocument();
+    expect(screen.getByText('Nhân viên')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cấp vai trò Manager' })).toBeInTheDocument();
+    expect(screen.queryByText('Auditor')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Cấp vai trò Manager' }));
+
+    await waitFor(() => expect(grantEmployeeRole).toHaveBeenCalledWith(manager.id, 'Manager'));
+    expect(confirm).toHaveBeenCalledOnce();
+    confirm.mockRestore();
+  });
+
+  it('allows Manager revocation only through the role dialog action', async () => {
+    const user = userEvent.setup();
+    const manager = { ...employees[0], role: 'Manager' as const };
+    vi.mocked(getEmployeeOverviewPage).mockResolvedValue({
+      items: [manager],
+      totalCount: 1,
+      summary: { total: 1, active: 1, managers: 1 },
+    });
+    vi.mocked(getEmployeeRoles).mockResolvedValue([
+      {
+        roleCode: 'Manager',
+        roleName: 'Quản lý',
+        grantedAtUtc: '2026-11-01T08:00:00Z',
+        expiresAtUtc: null,
+        grantedByEmployeeId: 'hr-1',
+      },
+    ]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<EmployeesPage />);
+
+    await screen.findByText(manager.fullName);
+    await user.click(screen.getByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` }));
+    expect(await screen.findByRole('button', { name: 'Thu hồi Manager' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Thu hồi Manager' }));
+
+    await waitFor(() => expect(revokeEmployeeRole).toHaveBeenCalledWith(manager.id, 'Manager'));
+    expect(confirm).toHaveBeenCalledOnce();
+    confirm.mockRestore();
   });
 
   it('shows the employee code as system-generated instead of editable input', async () => {
