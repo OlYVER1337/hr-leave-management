@@ -25,6 +25,7 @@ public sealed class AuthorizationSeederSqlTests : IClassFixture<AuthorizationSee
         var employeeId = Guid.NewGuid();
         var managerId = Guid.NewGuid();
         var hrId = Guid.NewGuid();
+        var newManagerId = Guid.NewGuid();
 
         await using (var context = _fixture.CreateContext())
         {
@@ -110,6 +111,25 @@ public sealed class AuthorizationSeederSqlTests : IClassFixture<AuthorizationSee
                     assignment => assignment.EmployeeId == managerId && assignment.RoleId == managerRoleId));
         }
 
+        // Nhân viên được tạo sau lần seeder đầu đã có baseline Employee.
+        // Dù hồ sơ được phân loại Manager, lần seeder sau không được tự cấp Manager RBAC.
+        await using (var context = _fixture.CreateContext())
+        {
+            context.Employees.Add(CreateEmployee(
+                newManagerId,
+                "AUTH-MGR-NEW",
+                "auth-manager-new@example.test",
+                Role.Manager,
+                departmentId));
+            context.UserRoles.Add(new UserRole
+            {
+                EmployeeId = newManagerId,
+                RoleId = employeeRoleId,
+                GrantedAtUtc = DateTime.UtcNow
+            });
+            await context.SaveChangesAsync();
+        }
+
         // Mô phỏng quản trị viên cấp thêm Auditor cho nhân viên và thu hồi Manager.
         // Chạy seeder lần nữa không được nhân bản dữ liệu hoặc khôi phục Role đã thu hồi.
         await using (var context = _fixture.CreateContext())
@@ -146,12 +166,21 @@ public sealed class AuthorizationSeederSqlTests : IClassFixture<AuthorizationSee
             Assert.Equal(25, await context.PermissionScopeRules.CountAsync());
             Assert.Equal(31, await context.RolePermissions.CountAsync());
             Assert.Equal(33, await context.RolePermissionScopes.CountAsync());
-            Assert.Equal(4, await context.UserRoles.CountAsync());
+            Assert.Equal(5, await context.UserRoles.CountAsync());
 
             var managerAssignment = await context.UserRoles.SingleAsync(
                 assignment => assignment.EmployeeId == managerId && assignment.RoleId == managerRoleId);
 
             Assert.NotNull(managerAssignment.RevokedAtUtc);
+
+            Assert.Equal(
+                1,
+                await context.UserRoles.CountAsync(
+                    assignment => assignment.EmployeeId == newManagerId && assignment.RoleId == employeeRoleId));
+            Assert.Equal(
+                0,
+                await context.UserRoles.CountAsync(
+                    assignment => assignment.EmployeeId == newManagerId && assignment.RoleId == managerRoleId));
 
             var employeeRoleIds = await context.UserRoles
                 .Where(assignment => assignment.EmployeeId == employeeId && assignment.RevokedAtUtc == null)

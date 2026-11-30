@@ -9,56 +9,29 @@ namespace HrService.Infrastructure.Persistence.Repositories;
 
 public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleRepository
 {
-    private IDbContextTransaction? _transaction;
-
-    public async Task BeginSerializableTransactionAsync(
+    // Bao toàn bộ thao tác trong execution strategy để tương thích EnableRetryOnFailure.
+    // Kiểm tra trạng thái sau lỗi commit giúp tránh chạy lặp nếu DB đã commit thành công.
+    public async Task ExecuteSerializableTransactionAsync(
+        Func<CancellationToken, Task> operation,
+        Func<CancellationToken, Task<bool>> verifySucceeded,
         CancellationToken cancellationToken = default)
     {
-        if (_transaction is not null)
-        {
-            throw new InvalidOperationException("A UserRoles transaction is already active.");
-        }
+        var executionStrategy = dbContext.Database.CreateExecutionStrategy();
 
-        _transaction = await dbContext.Database.BeginTransactionAsync(
+        await executionStrategy.ExecuteInTransactionAsync(
+            async token =>
+            {
+                // Mỗi lần retry phải truy vấn lại entity mới từ database.
+                dbContext.ChangeTracker.Clear();
+                await operation(token);
+            },
+            async token =>
+            {
+                dbContext.ChangeTracker.Clear();
+                return await verifySucceeded(token);
+            },
             IsolationLevel.Serializable,
             cancellationToken);
-    }
-
-    public async Task CommitTransactionAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var transaction = _transaction
-            ?? throw new InvalidOperationException("No UserRoles transaction is active.");
-
-        try
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
-        finally
-        {
-            await transaction.DisposeAsync();
-            _transaction = null;
-        }
-    }
-
-    public async Task RollbackTransactionAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var transaction = _transaction;
-        if (transaction is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await transaction.RollbackAsync(cancellationToken);
-        }
-        finally
-        {
-            await transaction.DisposeAsync();
-            _transaction = null;
-        }
     }
 
     public Task<Employee?> GetEmployeeByIdAsync(
@@ -67,6 +40,14 @@ public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleReposit
     {
         return dbContext.Employees
             .AsNoTracking()
+            .FirstOrDefaultAsync(employee => employee.Id == employeeId, cancellationToken);
+    }
+
+    public Task<Employee?> GetEmployeeForUpdateByIdAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken = default)
+    {
+        return dbContext.Employees
             .FirstOrDefaultAsync(employee => employee.Id == employeeId, cancellationToken);
     }
 
@@ -145,6 +126,15 @@ public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleReposit
         return grants
             .Select(grant => new PermissionScopeGrant(grant.PermissionCode, grant.Scope))
             .ToArray();
+    }
+
+    public Task<bool> HasDirectReportsAsync(
+        Guid managerId,
+        CancellationToken cancellationToken = default)
+    {
+        return dbContext.Employees
+            .AsNoTracking()
+            .AnyAsync(employee => employee.ManagerId == managerId && employee.IsActive, cancellationToken);
     }
 
     public Task<bool> HasOtherActiveRoleManagersAsync(

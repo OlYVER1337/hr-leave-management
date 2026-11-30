@@ -11,6 +11,7 @@ public sealed class EmployeeService(
     IDepartmentRepository departmentRepository,
     IPasswordHasher passwordHasher,
     IRefreshTokenRepository refreshTokenRepository,
+    IUserRoleRepository userRoleRepository,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork)
 {
@@ -305,9 +306,11 @@ public sealed class EmployeeService(
                 $"Password must contain between {MinimumPasswordLength} and {MaximumPasswordLength} characters.");
         }
 
-        if (!Enum.TryParse<Role>(roleName, ignoreCase: true, out var role) || !Enum.IsDefined(role))
+        if (!Enum.TryParse<Role>(roleName, ignoreCase: true, out var role) ||
+            !Enum.IsDefined(role) ||
+            role == Role.HR)
         {
-            errors.Add("role", "Role must be Employee, Manager, or HR.");
+            errors.Add("role", "Chỉ được tạo nhân viên với vai trò Employee hoặc Manager. Không cấp quyền HR qua chức năng tạo nhân viên.");
         }
 
         if (request.HireDate == default)
@@ -372,7 +375,26 @@ public sealed class EmployeeService(
         };
         employee.PasswordHash = passwordHasher.Hash(employee, password!);
 
+        // Mọi hồ sơ mới chỉ nhận baseline Employee; phân loại Manager không tự cấp quyền duyệt.
+        // Một SaveChanges lưu cả Employee và UserRole trong cùng transaction do EF quản lý.
+        // Không mở transaction thủ công bên ngoài execution strategy đang bật EnableRetryOnFailure.
+        var employeeRole = await userRoleRepository.GetRoleByCodeAsync(
+            "Employee",
+            cancellationToken);
+        if (employeeRole is null || !employeeRole.IsActive)
+        {
+            throw new InvalidOperationException(
+                "Authorization baseline role 'Employee' is missing or inactive. Ensure AuthorizationSeeder has run.");
+        }
+
         employeeRepository.Add(employee);
+        userRoleRepository.Add(new UserRole
+        {
+            EmployeeId = employee.Id,
+            RoleId = employeeRole.Id,
+            GrantedAtUtc = timeProvider.GetUtcNow().UtcDateTime
+        });
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return ToResponse(employee);
@@ -409,7 +431,15 @@ public sealed class EmployeeService(
 
         if (!Enum.TryParse<Role>(roleName, ignoreCase: true, out var role) || !Enum.IsDefined(role))
         {
-            errors.Add("role", "Role must be Employee, Manager, or HR.");
+            errors.Add("role", "Vai trò nhân viên không hợp lệ.");
+        }
+        else if (employee.Role == Role.HR && role != Role.HR)
+        {
+            errors.Add("role", "Không thể thay đổi phân loại HR bằng chức năng sửa hồ sơ nhân viên.");
+        }
+        else if (employee.Role != Role.HR && role == Role.HR)
+        {
+            errors.Add("role", "Không cấp quyền HR qua chức năng sửa hồ sơ nhân viên.");
         }
 
         if (request.HireDate == default)
@@ -427,6 +457,17 @@ public sealed class EmployeeService(
         if (await employeeRepository.ExistsByEmailAsync(email!, id, cancellationToken))
         {
             throw new ConflictException($"Email '{email}' is already in use.");
+        }
+
+        if (employee.Role == Role.Manager &&
+            role != Role.Manager &&
+            await employeeRepository.GetActiveManagerByIdAsync(
+                id,
+                timeProvider.GetUtcNow().UtcDateTime,
+                cancellationToken) is not null)
+        {
+            throw new ConflictException(
+                "Hãy thu hồi vai trò Manager trong phần Quản lý vai trò trước khi đổi phân loại hồ sơ.");
         }
 
         if (employee.Role == Role.Manager &&

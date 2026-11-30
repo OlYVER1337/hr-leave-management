@@ -400,7 +400,22 @@ public sealed class EmployeeServiceTests
         var departmentRepository = new Mock<IDepartmentRepository>();
         var passwordHasher = new Mock<IPasswordHasher>();
         var unitOfWork = new Mock<IUnitOfWork>();
+        var userRoleRepository = new Mock<IUserRoleRepository>();
+        var employeeRole = new SecurityRole
+        {
+            Id = 2,
+            Code = "Employee",
+            Name = "Nhân viên",
+            IsActive = true
+        };
         Employee? addedEmployee = null;
+        UserRole? addedBaseRole = null;
+        userRoleRepository
+            .Setup(item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employeeRole);
+        userRoleRepository
+            .Setup(item => item.Add(It.IsAny<UserRole>()))
+            .Callback<UserRole>(assignment => addedBaseRole = assignment);
         repository
             .Setup(item => item.ExistsByCodeAsync(
                 It.IsAny<string>(),
@@ -422,7 +437,12 @@ public sealed class EmployeeServiceTests
         passwordHasher
             .Setup(item => item.Hash(It.IsAny<Employee>(), "valid-password-123"))
             .Returns("password-hash");
-        var service = CreateService(repository, departmentRepository, passwordHasher, unitOfWork);
+        var service = CreateService(
+            repository,
+            departmentRepository,
+            passwordHasher,
+            unitOfWork,
+            userRoleRepository: userRoleRepository);
 
         var result = await service.CreateAsync(new CreateEmployeeRequest(
             " Person Name ",
@@ -442,7 +462,75 @@ public sealed class EmployeeServiceTests
         Assert.Equal("password-hash", addedEmployee.PasswordHash);
         Assert.Equal(department.Id, result.DepartmentId);
         Assert.Equal(department.Name, result.DepartmentName);
+        Assert.Equal(addedEmployee.Id, addedBaseRole?.EmployeeId);
+        Assert.Equal(employeeRole.Id, addedBaseRole?.RoleId);
+        Assert.Null(addedBaseRole?.ExpiresAtUtc);
+        userRoleRepository.Verify(
+            item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()),
+            Times.Once);
+        userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // Phân loại hồ sơ Manager không tự cấp quyền duyệt; tạo mới chỉ gán baseline Employee.
+    [Fact]
+    public async Task CreateAsync_ManagerProfileReceivesOnlyEmployeeBaselineRole()
+    {
+        var employeeRole = new SecurityRole
+        {
+            Id = 2,
+            Code = "Employee",
+            Name = "Nhân viên",
+            IsActive = true
+        };
+        var department = new Department { Id = 7, Name = "Engineering" };
+        var repository = new Mock<IEmployeeRepository>();
+        var departmentRepository = new Mock<IDepartmentRepository>();
+        var passwordHasher = new Mock<IPasswordHasher>();
+        var userRoleRepository = new Mock<IUserRoleRepository>();
+        UserRole? addedRole = null;
+
+        repository.Setup(item => item.ExistsByEmailAsync(
+                "manager@example.com", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.ExistsByCodeAsync(
+                It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.Add(It.IsAny<Employee>()));
+        departmentRepository.Setup(item => item.GetByIdAsync(
+                7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(department);
+        passwordHasher.Setup(item => item.Hash(
+                It.IsAny<Employee>(), "valid-password-123"))
+            .Returns("password-hash");
+        userRoleRepository.Setup(item => item.GetRoleByCodeAsync(
+                "Employee", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employeeRole);
+        userRoleRepository.Setup(item => item.Add(It.IsAny<UserRole>()))
+            .Callback<UserRole>(assignment => addedRole = assignment);
+
+        var service = CreateService(
+            repository,
+            departmentRepository,
+            passwordHasher,
+            userRoleRepository: userRoleRepository);
+
+        var result = await service.CreateAsync(new CreateEmployeeRequest(
+            "New Manager",
+            "manager@example.com",
+            "valid-password-123",
+            "Manager",
+            new DateOnly(2026, 1, 15),
+            7,
+            null));
+
+        Assert.Equal(Role.Manager.ToString(), result.Role);
+        Assert.Equal(employeeRole.Id, addedRole?.RoleId);
+        Assert.Equal(result.Id, addedRole?.EmployeeId);
+        userRoleRepository.Verify(
+            item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()),
+            Times.Never);
+        userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
     }
 
     // Gọi deactivate nhiều lần cho nhân viên đã inactive không tạo thêm thay đổi.
@@ -500,6 +588,84 @@ public sealed class EmployeeServiceTests
                 It.IsAny<CancellationToken>()),
             Times.Once);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // Không cho tạo một HR mới từ form hồ sơ nhân viên thông thường.
+    [Fact]
+    public async Task CreateAsync_RejectsCreatingHrRole()
+    {
+        var service = CreateService(new Mock<IEmployeeRepository>());
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.CreateAsync(new CreateEmployeeRequest(
+                "New HR",
+                "newhr@example.com",
+                "valid-password-123",
+                "HR",
+                new DateOnly(2026, 1, 15),
+                7,
+                null)));
+    }
+
+    // Không cho nâng một hồ sơ thường thành HR thông qua API cập nhật nhân viên.
+    [Fact]
+    public async Task UpdateAsync_RejectsPromotingEmployeeToHr()
+    {
+        var employeeId = Guid.NewGuid();
+        var employee = CreateEmployee(employeeId);
+        var repository = new Mock<IEmployeeRepository>();
+        repository.Setup(item => item.GetForUpdateByIdAsync(employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.UpdateAsync(
+                employeeId,
+                new UpdateEmployeeRequest(
+                    employee.Code,
+                    employee.FullName,
+                    employee.Email,
+                    "HR",
+                    employee.HireDate,
+                    employee.DepartmentId,
+                    null)));
+    }
+
+    // Không đổi phân loại hồ sơ Manager khi quyền RBAC Manager vẫn còn hiệu lực.
+    [Fact]
+    public async Task UpdateAsync_RequiresManagerRoleRevocationBeforeProfileDowngrade()
+    {
+        var employeeId = Guid.NewGuid();
+        var employee = CreateEmployee(employeeId);
+        employee.Role = Role.Manager;
+        var repository = new Mock<IEmployeeRepository>();
+        repository.Setup(item => item.GetForUpdateByIdAsync(employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        repository.Setup(item => item.ExistsByCodeAsync(
+                employee.Code, employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.ExistsByEmailAsync(
+                employee.Email, employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.GetActiveManagerByIdAsync(
+                employeeId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.UpdateAsync(
+                employeeId,
+                new UpdateEmployeeRequest(
+                    employee.Code,
+                    employee.FullName,
+                    employee.Email,
+                    "Employee",
+                    employee.HireDate,
+                    employee.DepartmentId,
+                    null)));
+
+        repository.Verify(item => item.HasDirectReportsAsync(
+            employeeId, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // Không cho bỏ role Manager khi nhân viên vẫn đang quản lý direct reports.
@@ -605,7 +771,8 @@ public sealed class EmployeeServiceTests
         Mock<IDepartmentRepository>? departmentRepository = null,
         Mock<IPasswordHasher>? passwordHasher = null,
         Mock<IUnitOfWork>? unitOfWork = null,
-        Mock<IRefreshTokenRepository>? refreshTokenRepository = null)
+        Mock<IRefreshTokenRepository>? refreshTokenRepository = null,
+        Mock<IUserRoleRepository>? userRoleRepository = null)
     {
         refreshTokenRepository ??= new Mock<IRefreshTokenRepository>();
         refreshTokenRepository
@@ -614,11 +781,25 @@ public sealed class EmployeeServiceTests
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+
+        userRoleRepository ??= new Mock<IUserRoleRepository>();
+        userRoleRepository
+            .Setup(item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecurityRole
+            {
+                Id = 2,
+                Code = "Employee",
+                Name = "Nhân viên",
+                IsSystem = true,
+                IsActive = true
+            });
+
         return new EmployeeService(
             repository.Object,
             (departmentRepository ?? new Mock<IDepartmentRepository>()).Object,
             (passwordHasher ?? new Mock<IPasswordHasher>()).Object,
             refreshTokenRepository.Object,
+            userRoleRepository.Object,
             TimeProvider.System,
             (unitOfWork ?? new Mock<IUnitOfWork>()).Object);
     }

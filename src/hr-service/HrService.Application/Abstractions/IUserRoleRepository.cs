@@ -9,6 +9,10 @@ public interface IUserRoleRepository
         Guid employeeId,
         CancellationToken cancellationToken = default);
 
+    Task<Employee?> GetEmployeeForUpdateByIdAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SecurityRole>> ListActiveRolesAsync(
         CancellationToken cancellationToken = default);
 
@@ -30,15 +34,21 @@ public interface IUserRoleRepository
         int roleId,
         CancellationToken cancellationToken = default);
 
+    Task<bool> HasDirectReportsAsync(
+        Guid managerId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> HasOtherActiveRoleManagersAsync(
         Guid excludedEmployeeId,
         int excludedRoleId,
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
-    Task BeginSerializableTransactionAsync(CancellationToken cancellationToken = default);
-    Task CommitTransactionAsync(CancellationToken cancellationToken = default);
-    Task RollbackTransactionAsync(CancellationToken cancellationToken = default);
+    // Chạy toàn bộ thao tác đọc/ghi trong một transaction có retry, tránh mở transaction ngoài execution strategy.
+    Task ExecuteSerializableTransactionAsync(
+        Func<CancellationToken, Task> operation,
+        Func<CancellationToken, Task<bool>> verifySucceeded,
+        CancellationToken cancellationToken = default);
 
     void Add(UserRole assignment);
     void Add(AuthzAuditLog auditLog);
