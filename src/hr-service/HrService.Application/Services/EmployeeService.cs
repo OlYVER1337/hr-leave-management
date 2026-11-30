@@ -305,9 +305,11 @@ public sealed class EmployeeService(
                 $"Password must contain between {MinimumPasswordLength} and {MaximumPasswordLength} characters.");
         }
 
-        if (!Enum.TryParse<Role>(roleName, ignoreCase: true, out var role) || !Enum.IsDefined(role))
+        if (!Enum.TryParse<Role>(roleName, ignoreCase: true, out var role) ||
+            !Enum.IsDefined(role) ||
+            role == Role.HR)
         {
-            errors.Add("role", "Role must be Employee, Manager, or HR.");
+            errors.Add("role", "Chỉ được tạo nhân viên với vai trò Employee hoặc Manager. Không cấp quyền HR qua chức năng tạo nhân viên.");
         }
 
         if (request.HireDate == default)
@@ -409,7 +411,15 @@ public sealed class EmployeeService(
 
         if (!Enum.TryParse<Role>(roleName, ignoreCase: true, out var role) || !Enum.IsDefined(role))
         {
-            errors.Add("role", "Role must be Employee, Manager, or HR.");
+            errors.Add("role", "Vai trò nhân viên không hợp lệ.");
+        }
+        else if (employee.Role == Role.HR && role != Role.HR)
+        {
+            errors.Add("role", "Không thể thay đổi phân loại HR bằng chức năng sửa hồ sơ nhân viên.");
+        }
+        else if (employee.Role != Role.HR && role == Role.HR)
+        {
+            errors.Add("role", "Không cấp quyền HR qua chức năng sửa hồ sơ nhân viên.");
         }
 
         if (request.HireDate == default)
@@ -427,6 +437,17 @@ public sealed class EmployeeService(
         if (await employeeRepository.ExistsByEmailAsync(email!, id, cancellationToken))
         {
             throw new ConflictException($"Email '{email}' is already in use.");
+        }
+
+        if (employee.Role == Role.Manager &&
+            role != Role.Manager &&
+            await employeeRepository.GetActiveManagerByIdAsync(
+                id,
+                timeProvider.GetUtcNow().UtcDateTime,
+                cancellationToken) is not null)
+        {
+            throw new ConflictException(
+                "Hãy thu hồi vai trò Manager trong phần Quản lý vai trò trước khi đổi phân loại hồ sơ.");
         }
 
         if (employee.Role == Role.Manager &&
