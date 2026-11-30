@@ -166,7 +166,19 @@ public sealed class UserRoleApiIntegrationTests
         userRoleRepository
             .Setup(item => item.ListActiveAssignmentsAsync(
                 targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<UserRole>());
+            .ReturnsAsync(
+            [
+                new UserRole
+                {
+                    Role = new SecurityRole
+                    {
+                        Id = 2,
+                        Code = "Employee",
+                        Name = "Nhân viên",
+                        IsActive = true
+                    }
+                }
+            ]);
         userRoleRepository
             .Setup(item => item.GetRolePermissionScopesAsync(
                 managerRole.Id, It.IsAny<CancellationToken>()))
