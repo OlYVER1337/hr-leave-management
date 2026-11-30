@@ -381,7 +381,7 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
     await user.click(screen.getByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` }));
 
     expect(await screen.findByRole('heading', { name: `Quản lý vai trò · ${manager.fullName}` })).toBeInTheDocument();
-    expect(screen.getByText(/không có quyền HR hoặc xem toàn công ty/i)).toBeInTheDocument();
+    expect(screen.getByText(/không có quyền HR, Auditor hoặc scope All/i)).toBeInTheDocument();
     expect(screen.getByText('Nhân viên')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cấp vai trò Manager' })).toBeInTheDocument();
     expect(screen.queryByText('Auditor')).not.toBeInTheDocument();
