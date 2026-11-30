@@ -29,7 +29,7 @@ public sealed class UserRoleService(
         Guid actorId,
         CancellationToken cancellationToken = default)
     {
-        await RequireRoleManagementAsync(actorId, cancellationToken);
+        var actorAuthorization = await RequireRoleManagementAsync(actorId, cancellationToken);
 
         var roles = await userRoleRepository.ListActiveRolesAsync(cancellationToken);
         var availableRoles = new List<RoleOptionResponse>();
@@ -42,7 +42,8 @@ public sealed class UserRoleService(
             }
 
             var grants = await userRoleRepository.GetRolePermissionScopesAsync(role.Id, cancellationToken);
-            if (!IsSafeManagerRole(role.Code, grants))
+            if (!IsSafeManagerRole(role.Code, grants) ||
+                !CanGrantEveryScope(actorAuthorization, grants))
             {
                 continue;
             }
@@ -356,18 +357,23 @@ public sealed class UserRoleService(
         return ManagerRoleScopes.SetEquals(keys);
     }
 
+    private static bool CanGrantEveryScope(
+        EffectiveAuthorization actorAuthorization,
+        IReadOnlyList<PermissionScopeGrant> targetGrants) =>
+        targetGrants.All(grant =>
+        {
+            var actorScopes = actorAuthorization.GetScopes(grant.PermissionCode);
+            return actorScopes.Contains(grant.Scope, StringComparer.OrdinalIgnoreCase) ||
+                   actorScopes.Contains("All", StringComparer.OrdinalIgnoreCase);
+        });
+
     private static void EnsureGrantDoesNotEscalate(
         EffectiveAuthorization actorAuthorization,
         IReadOnlyList<PermissionScopeGrant> targetGrants)
     {
         foreach (var grant in targetGrants)
         {
-            var actorScopes = actorAuthorization.GetScopes(grant.PermissionCode);
-            var canGrantScope =
-                actorScopes.Contains(grant.Scope, StringComparer.OrdinalIgnoreCase) ||
-                actorScopes.Contains("All", StringComparer.OrdinalIgnoreCase);
-
-            if (!canGrantScope)
+            if (!CanGrantEveryScope(actorAuthorization, [grant]))
             {
                 throw new ForbiddenException(
                     $"You cannot grant role permissions beyond your own access ({grant.PermissionCode}:{grant.Scope}).");
