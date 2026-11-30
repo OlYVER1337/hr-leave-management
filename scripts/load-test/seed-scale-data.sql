@@ -32,6 +32,17 @@ CREATE TABLE #LoadTestEmployees
     Code nvarchar(20) NOT NULL
 );
 
+-- Giữ toàn bộ namespace load-test để dọn fixture cũ khi giảm quy mô seed.
+CREATE TABLE #AllLoadTestEmployees
+(
+    EmployeeId uniqueidentifier NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE #ExtraLoadTestEmployees
+(
+    EmployeeId uniqueidentifier NOT NULL PRIMARY KEY
+);
+
 USE HR_DB;
 
 DECLARE @ManagerId uniqueidentifier;
@@ -174,6 +185,21 @@ INNER JOIN #LoadTestManagers AS m ON m.Number = a.ManagerNumber;
 IF (SELECT COUNT(*) FROM #LoadTestEmployees) <> @EmployeeCount
     THROW 51003, 'The requested load-test employee set could not be prepared.', 1;
 
+INSERT INTO #AllLoadTestEmployees (EmployeeId)
+SELECT Id
+FROM HR_DB.dbo.Employees
+WHERE Email LIKE N'loadtest.user.%@example.invalid';
+
+INSERT INTO #ExtraLoadTestEmployees (EmployeeId)
+SELECT allEmployees.EmployeeId
+FROM #AllLoadTestEmployees AS allEmployees
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM #LoadTestEmployees AS targetEmployees
+    WHERE targetEmployees.EmployeeId = allEmployees.EmployeeId
+);
+
 USE Leave_DB;
 
 DECLARE @LeaveTypeId int;
@@ -207,12 +233,12 @@ BEGIN TRANSACTION;
 
 DELETE request
 FROM dbo.LeaveRequests AS request
-INNER JOIN #LoadTestEmployees AS employee ON employee.EmployeeId = request.EmployeeId
+INNER JOIN #AllLoadTestEmployees AS employee ON employee.EmployeeId = request.EmployeeId
 WHERE request.Reason LIKE N'LOADTEST:%';
 
 DELETE balance
 FROM dbo.LeaveBalances AS balance
-INNER JOIN #LoadTestEmployees AS employee ON employee.EmployeeId = balance.EmployeeId;
+INNER JOIN #AllLoadTestEmployees AS employee ON employee.EmployeeId = balance.EmployeeId;
 
 -- Materialize calendar trước khi lọc để SQL Server không đẩy DATEADD
 -- lên toàn bộ Cartesian row source của sys.all_objects và đánh giá ngày ngoài năm.
@@ -426,6 +452,35 @@ LEFT JOIN #LoadTestRequests AS request ON request.EmployeeId = employee.Employee
 GROUP BY employee.EmployeeId;
 
 COMMIT TRANSACTION;
+
+-- Xóa phần nhân viên load-test dư khi seed giảm từ 5.000 về 1.000.
+-- Các request/balance của toàn bộ namespace đã được dọn trong Leave_DB phía trên.
+USE HR_DB;
+
+DELETE FROM dbo.AuthzAuditLog
+WHERE ActorEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees)
+   OR TargetEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+UPDATE dbo.UserRoles
+SET GrantedByEmployeeId = NULL
+WHERE GrantedByEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+UPDATE dbo.UserRoles
+SET RevokedByEmployeeId = NULL
+WHERE RevokedByEmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+DELETE FROM dbo.UserRoles
+WHERE EmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+DELETE FROM dbo.RefreshTokens
+WHERE EmployeeId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+UPDATE dbo.Employees
+SET ManagerId = NULL
+WHERE ManagerId IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
+
+DELETE FROM dbo.Employees
+WHERE Id IN (SELECT EmployeeId FROM #ExtraLoadTestEmployees);
 
 SELECT
     @EmployeeCount AS SeededEmployees,
