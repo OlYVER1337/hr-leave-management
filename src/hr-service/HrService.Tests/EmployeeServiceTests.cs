@@ -475,6 +475,67 @@ public sealed class EmployeeServiceTests
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // Phân loại hồ sơ Manager không tự cấp quyền duyệt; tạo mới chỉ gán baseline Employee.
+    [Fact]
+    public async Task CreateAsync_ManagerProfileReceivesOnlyEmployeeBaselineRole()
+    {
+        var employeeRole = new SecurityRole
+        {
+            Id = 2,
+            Code = "Employee",
+            Name = "Nhân viên",
+            IsActive = true
+        };
+        var department = new Department { Id = 7, Name = "Engineering" };
+        var repository = new Mock<IEmployeeRepository>();
+        var departmentRepository = new Mock<IDepartmentRepository>();
+        var passwordHasher = new Mock<IPasswordHasher>();
+        var userRoleRepository = new Mock<IUserRoleRepository>();
+        UserRole? addedRole = null;
+
+        repository.Setup(item => item.ExistsByEmailAsync(
+                "manager@example.com", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.ExistsByCodeAsync(
+                It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        repository.Setup(item => item.Add(It.IsAny<Employee>()));
+        departmentRepository.Setup(item => item.GetByIdAsync(
+                7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(department);
+        passwordHasher.Setup(item => item.Hash(
+                It.IsAny<Employee>(), "valid-password-123"))
+            .Returns("password-hash");
+        userRoleRepository.Setup(item => item.GetRoleByCodeAsync(
+                "Employee", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employeeRole);
+        userRoleRepository.Setup(item => item.Add(It.IsAny<UserRole>()))
+            .Callback<UserRole>(assignment => addedRole = assignment);
+
+        var service = CreateService(
+            repository,
+            departmentRepository,
+            passwordHasher,
+            userRoleRepository: userRoleRepository);
+
+        var result = await service.CreateAsync(new CreateEmployeeRequest(
+            "New Manager",
+            "manager@example.com",
+            "valid-password-123",
+            "Manager",
+            new DateOnly(2026, 1, 15),
+            7,
+            null));
+
+        Assert.Equal(Role.Manager.ToString(), result.Role);
+        Assert.Equal(employeeRole.Id, addedRole?.RoleId);
+        Assert.Equal(result.Id, addedRole?.EmployeeId);
+        userRoleRepository.Verify(
+            item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()),
+            Times.Never);
+        userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
+    }
+
     // Gọi deactivate nhiều lần cho nhân viên đã inactive không tạo thêm thay đổi.
     [Fact]
     public async Task DeactivateAsync_IsIdempotentForAlreadyInactiveEmployee()
