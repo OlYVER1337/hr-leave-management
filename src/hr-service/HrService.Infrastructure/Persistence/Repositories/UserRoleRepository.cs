@@ -9,56 +9,28 @@ namespace HrService.Infrastructure.Persistence.Repositories;
 
 public sealed class UserRoleRepository(HrDbContext dbContext) : IUserRoleRepository
 {
-    private IDbContextTransaction? _transaction;
-
-    public async Task BeginSerializableTransactionAsync(
+    // Bao toàn bộ thao tác trong execution strategy để tương thích EnableRetryOnFailure.
+    // Clear change tracker trước mỗi lần thử để không dùng lại entity state của lần transaction thất bại.
+    public Task ExecuteSerializableTransactionAsync(
+        Func<CancellationToken, Task> operation,
+        Func<CancellationToken, Task<bool>> verifySucceeded,
         CancellationToken cancellationToken = default)
     {
-        if (_transaction is not null)
-        {
-            throw new InvalidOperationException("A UserRoles transaction is already active.");
-        }
+        var executionStrategy = dbContext.Database.CreateExecutionStrategy();
 
-        _transaction = await dbContext.Database.BeginTransactionAsync(
+        return executionStrategy.ExecuteInTransactionAsync(
+            async token =>
+            {
+                dbContext.ChangeTracker.Clear();
+                await operation(token);
+            },
+            async token =>
+            {
+                dbContext.ChangeTracker.Clear();
+                return await verifySucceeded(token);
+            },
             IsolationLevel.Serializable,
             cancellationToken);
-    }
-
-    public async Task CommitTransactionAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var transaction = _transaction
-            ?? throw new InvalidOperationException("No UserRoles transaction is active.");
-
-        try
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
-        finally
-        {
-            await transaction.DisposeAsync();
-            _transaction = null;
-        }
-    }
-
-    public async Task RollbackTransactionAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var transaction = _transaction;
-        if (transaction is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await transaction.RollbackAsync(cancellationToken);
-        }
-        finally
-        {
-            await transaction.DisposeAsync();
-            _transaction = null;
-        }
     }
 
     public Task<Employee?> GetEmployeeByIdAsync(
