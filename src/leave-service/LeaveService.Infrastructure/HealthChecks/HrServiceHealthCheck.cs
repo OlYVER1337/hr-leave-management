@@ -1,4 +1,3 @@
-using System.Net;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace LeaveService.Infrastructure.HealthChecks;
