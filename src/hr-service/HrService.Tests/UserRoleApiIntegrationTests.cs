@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using Xunit;
 
@@ -119,6 +120,77 @@ public sealed class UserRoleApiIntegrationTests
         Assert.Contains("Quản lý", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Auditor", body, StringComparison.Ordinal);
         Assert.DoesNotContain("HR", body, StringComparison.Ordinal);
+    }
+
+    // POST endpoint phải đi qua service policy và trả HTTP 201 khi cấp đúng Manager Team.
+    [Fact]
+    public async Task GrantEndpoint_CreatesOnlyAllowlistedManagerRole()
+    {
+        var actorId = Guid.NewGuid();
+        var targetId = Guid.NewGuid();
+        var managerRole = new SecurityRole
+        {
+            Id = 4,
+            Code = "Manager",
+            Name = "Quản lý",
+            Description = "Quản lý trực tiếp nhân viên.",
+            IsSystem = true,
+            IsActive = true
+        };
+        var roleGrants = new[]
+        {
+            new PermissionScopeGrant("employees.read", "Self"),
+            new PermissionScopeGrant("employees.read", "Team"),
+            new PermissionScopeGrant("leaves.read", "Self"),
+            new PermissionScopeGrant("leaves.read", "Team"),
+            new PermissionScopeGrant("leaves.create", "Self"),
+            new PermissionScopeGrant("leaves.cancel", "Self"),
+            new PermissionScopeGrant("leaves.decide", "Team")
+        };
+
+        var userRoleRepository = new Mock<IUserRoleRepository>();
+        userRoleRepository
+            .Setup(item => item.GetEmployeeByIdAsync(targetId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Employee { Id = targetId, Role = Role.Manager, IsActive = true });
+        userRoleRepository
+            .Setup(item => item.GetRoleByCodeAsync("Manager", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(managerRole);
+        userRoleRepository
+            .Setup(item => item.ListActiveAssignmentsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<UserRole>());
+        userRoleRepository
+            .Setup(item => item.GetRolePermissionScopesAsync(
+                managerRole.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(roleGrants);
+
+        var authorizationRepository = new Mock<IAuthorizationRepository>();
+        authorizationRepository
+            .Setup(item => item.GetEffectivePermissionScopesAsync(
+                actorId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new PermissionScopeGrant("roles.manage", "All"),
+                ..roleGrants
+            ]);
+
+        using var host = await CreateHostAsync(userRoleRepository, authorizationRepository);
+        using var client = host.GetTestClient();
+        AddAuthorizationHeaders(
+            client,
+            actorId,
+            """[{"p":"roles.manage","s":["All"]},{"p":"employees.read","s":["Self","Team"]},{"p":"leaves.read","s":["Self","Team"]},{"p":"leaves.create","s":["Self"]},{"p":"leaves.cancel","s":["Self"]},{"p":"leaves.decide","s":["Team"]}]""");
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/employees/{targetId}/roles",
+            new GrantUserRoleRequest("Manager", null));
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains("Manager", body, StringComparison.Ordinal);
+        Assert.Contains("Quản lý", body, StringComparison.Ordinal);
+        userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
+        userRoleRepository.Verify(item => item.Add(It.IsAny<AuthzAuditLog>()), Times.Once);
     }
 
     private static void AddAuthorizationHeaders(
