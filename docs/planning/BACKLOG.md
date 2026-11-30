@@ -1,6 +1,6 @@
-# Backlog và thứ tự hoàn thiện — cập nhật 27/11/2026
+# Backlog và thứ tự hoàn thiện — cập nhật 30/11/2026
 
-Master hiện tại là `edd71414809d155261498836763ab44000e712e5` (PR #22; chỉ cập nhật tài liệu). Employees/direct reports đã hợp nhất qua PR #19; đồng bộ phân trang hoàn tất qua PR #20/#21 và đã được người dùng nghiệm thu runtime trên cả bốn màn hình. Regression HR/Leave/Web đạt 398/398 trên cùng master revision này. Backlog chỉ ghi các gap còn tồn tại; đây là kế hoạch, không phải mô tả tính năng đã triển khai.
+Master baseline khi bắt đầu hạng mục health là `462dd52dfb57a1c46aae4bffbdc044acee06b196` (đã merge PR #25, đồng bộ ANNUAL về 12 ngày). Regression HR/Leave/Web gần nhất trước thay đổi health là 398/398 trên revision `edd71414809d155261498836763ab44000e712e5`. Employees/direct reports đã hợp nhất qua PR #19; đồng bộ phân trang hoàn tất qua PR #20/#21 và đã được người dùng nghiệm thu runtime trên cả bốn màn hình. Backlog chỉ ghi các gap còn tồn tại; đây là kế hoạch, không phải mô tả tính năng đã triển khai.
 
 ## 1. Ưu tiên backend nghiệp vụ
 
