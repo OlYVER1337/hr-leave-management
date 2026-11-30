@@ -400,7 +400,22 @@ public sealed class EmployeeServiceTests
         var departmentRepository = new Mock<IDepartmentRepository>();
         var passwordHasher = new Mock<IPasswordHasher>();
         var unitOfWork = new Mock<IUnitOfWork>();
+        var userRoleRepository = new Mock<IUserRoleRepository>();
+        var employeeRole = new SecurityRole
+        {
+            Id = 2,
+            Code = "Employee",
+            Name = "Nhân viên",
+            IsActive = true
+        };
         Employee? addedEmployee = null;
+        UserRole? addedBaseRole = null;
+        userRoleRepository
+            .Setup(item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employeeRole);
+        userRoleRepository
+            .Setup(item => item.Add(It.IsAny<UserRole>()))
+            .Callback<UserRole>(assignment => addedBaseRole = assignment);
         repository
             .Setup(item => item.ExistsByCodeAsync(
                 It.IsAny<string>(),
@@ -422,7 +437,12 @@ public sealed class EmployeeServiceTests
         passwordHasher
             .Setup(item => item.Hash(It.IsAny<Employee>(), "valid-password-123"))
             .Returns("password-hash");
-        var service = CreateService(repository, departmentRepository, passwordHasher, unitOfWork);
+        var service = CreateService(
+            repository,
+            departmentRepository,
+            passwordHasher,
+            unitOfWork,
+            userRoleRepository: userRoleRepository);
 
         var result = await service.CreateAsync(new CreateEmployeeRequest(
             " Person Name ",
@@ -442,6 +462,16 @@ public sealed class EmployeeServiceTests
         Assert.Equal("password-hash", addedEmployee.PasswordHash);
         Assert.Equal(department.Id, result.DepartmentId);
         Assert.Equal(department.Name, result.DepartmentName);
+        Assert.Equal(addedEmployee.Id, addedBaseRole?.EmployeeId);
+        Assert.Equal(employeeRole.Id, addedBaseRole?.RoleId);
+        Assert.Null(addedBaseRole?.ExpiresAtUtc);
+        userRoleRepository.Verify(
+            item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()),
+            Times.Once);
+        userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
+        userRoleRepository.Verify(
+            item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()),
+            Times.Once);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -683,7 +713,8 @@ public sealed class EmployeeServiceTests
         Mock<IDepartmentRepository>? departmentRepository = null,
         Mock<IPasswordHasher>? passwordHasher = null,
         Mock<IUnitOfWork>? unitOfWork = null,
-        Mock<IRefreshTokenRepository>? refreshTokenRepository = null)
+        Mock<IRefreshTokenRepository>? refreshTokenRepository = null,
+        Mock<IUserRoleRepository>? userRoleRepository = null)
     {
         refreshTokenRepository ??= new Mock<IRefreshTokenRepository>();
         refreshTokenRepository
@@ -692,11 +723,34 @@ public sealed class EmployeeServiceTests
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+
+        userRoleRepository ??= new Mock<IUserRoleRepository>();
+        userRoleRepository
+            .Setup(item => item.BeginSerializableTransactionAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        userRoleRepository
+            .Setup(item => item.CommitTransactionAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        userRoleRepository
+            .Setup(item => item.RollbackTransactionAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        userRoleRepository
+            .Setup(item => item.GetRoleByCodeAsync("Employee", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecurityRole
+            {
+                Id = 2,
+                Code = "Employee",
+                Name = "Nhân viên",
+                IsSystem = true,
+                IsActive = true
+            });
+
         return new EmployeeService(
             repository.Object,
             (departmentRepository ?? new Mock<IDepartmentRepository>()).Object,
             (passwordHasher ?? new Mock<IPasswordHasher>()).Object,
             refreshTokenRepository.Object,
+            userRoleRepository.Object,
             TimeProvider.System,
             (unitOfWork ?? new Mock<IUnitOfWork>()).Object);
     }
