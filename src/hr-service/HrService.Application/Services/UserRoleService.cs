@@ -229,7 +229,8 @@ public sealed class UserRoleService(
             EnsureNotSelf(actorId, employeeId);
 
             var normalizedRoleCode = roleCode?.Trim();
-            if (!string.Equals(normalizedRoleCode, "Manager", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(normalizedRoleCode) ||
+                !string.Equals(normalizedRoleCode, "Manager", StringComparison.OrdinalIgnoreCase))
             {
                 throw new ForbiddenException(
                     "Từ màn hình nhân sự chỉ được thu hồi vai trò Manager; không được thu hồi Employee, HR hoặc Auditor.");
