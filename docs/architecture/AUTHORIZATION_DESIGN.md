@@ -179,7 +179,7 @@ Toàn bộ endpoint yêu cầu `roles.manage:All` trong JWT và service đọc l
 
 Không cấp `roles.manage`, bất kỳ scope `All`, HR hoặc Auditor qua màn hình này. Backend fail closed nếu Role Manager trong catalog có grant khác allowlist. Không cộng dồn Manager nếu target đang có role đặc quyền khác. Manager không tự hết hạn; cần thu hồi chủ động sau khi bàn giao đội nhóm.
 
-Khi thu hồi, backend từ chối nếu nhân viên còn direct reports đang hoạt động. Nếu hợp lệ, `UserRole.RevokedAtUtc`, `RevokedByEmployeeId` và `Employee.Role = Employee` được lưu trong cùng transaction; thao tác ghi `AuthzAuditLog`. Không thể sửa hạ phân loại hồ sơ Manager trong Employee CRUD khi RBAC Manager còn hiệu lực. Employee CRUD cũng không được dùng để tạo/nâng tài khoản HR; HR profile hiện có giữ phân loại read-only.
+Khi thu hồi, backend từ chối nếu nhân viên còn direct reports đang hoạt động. Nếu hợp lệ, `UserRole.RevokedAtUtc`, `RevokedByEmployeeId` và `Employee.Role = Employee` được lưu trong cùng transaction; thao tác ghi `AuthzAuditLog`. Không thể sửa hạ phân loại hồ sơ Manager trong Employee CRUD khi RBAC Manager còn hiệu lực. Employee CRUD cũng không được dùng để tạo/nâng tài khoản HR; HR profile hiện có giữ phân loại read-only. Khi tạo bất kỳ nhân viên mới nào, EmployeeService tạo assignment baseline Employee trong cùng transaction với hồ sơ; nếu phân loại hồ sơ là Manager thì HR vẫn phải cấp RBAC Manager riêng qua workflow này.
 
 Các thao tác gán, gia hạn bản ghi hết hạn và thu hồi ghi `AuthzAuditLog` cùng lần SaveChanges với thay đổi UserRoles. API hiện không cung cấp CRUD Role/Permission catalog; tạo Role mới và chỉnh RolePermissions/RolePermissionScopes vẫn là phạm vi quản trị danh mục riêng.
 
