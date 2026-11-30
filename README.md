@@ -240,7 +240,7 @@ Sau khi đã tạo và lưu `.env`, chạy ở thư mục gốc repository:
 docker compose up --build -d
 ```
 
-Lệnh này build và khởi động các container được khai báo trong Compose, bao gồm SQL Server, Redis, HR Service, Leave Service và frontend. Các backend được cấu hình chờ SQL Server/Redis healthy trước khi khởi động; Leave Service cũng phụ thuộc vào HR Service.
+Lệnh này build và khởi động SQL Server, Redis, HR Service, Leave Service và frontend. HR/Leave cần SQL Server sẵn sàng; Redis là cache best-effort, không phải dependency bắt buộc để service trở thành ready. Leave Service kiểm tra HR readiness; Redis outage không làm readiness fail vì cache có thể fallback về SQL.
 
 Kiểm tra trạng thái container:
 
