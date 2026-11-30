@@ -94,10 +94,14 @@ docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml e
 ```
 
 Seed chuẩn xóa đơn `LOADTEST:` và balances của toàn bộ namespace
-`loadtest.user.*`, sau đó giữ lại 1.000 nhân viên mục tiêu. Khi thu nhỏ fixture,
-seed xóa nhân viên load-test dư cùng các UserRole/RefreshToken/audit references
-của họ. Seed sẽ dừng thay vì xóa nếu nhân viên dư còn đơn nghỉ không mang marker
-`LOADTEST:`. Chỉ chạy trên project `hrbench`, không chạy trên database thật.
+`loadtest.user.*`, sau đó giữ lại 1.000 nhân viên mục tiêu. Với
+`PendingPercent=25`, năm nhóm request của mỗi nhân viên được phân bố đều qua
+các khoảng trong năm; các đơn cùng nhân viên vẫn cách xa nhau để không overlap.
+Với `PendingPercent=50`, seed Approval giữ lịch mỗi 5 ngày làm việc như trước.
+Khi thu nhỏ fixture, seed xóa nhân viên load-test dư cùng các
+UserRole/RefreshToken/audit references của họ. Seed sẽ dừng nếu bất kỳ nhân viên
+nào trong namespace còn đơn nghỉ không mang marker `LOADTEST:`. Chỉ chạy trên
+project `hrbench`, không chạy trên database thật.
 
 Chạy tuần tự hai mức tải:
 
