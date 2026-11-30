@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Department, Employee } from '../types';
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../contexts', () => ({ useAuth: mocks.useAuth }));
+vi.mock('../services/config', () => ({ DEMO_MODE: false }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => mocks.notify }));
 vi.mock('../services/hrService', () => ({
   deactivateEmployee: mocks.deactivateEmployee,
@@ -276,6 +277,31 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
     await screen.findByText(manager.fullName);
     expect(screen.getByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` })).toBeInTheDocument();
     firstRender.unmount();
+
+    mocks.useAuth.mockReturnValue({
+      user: {
+        id: 'hr-1',
+        fullName: 'HR User',
+        email: 'hr@example.com',
+        role: 'HR',
+        accessToken: 'test-token',
+        permissions: [{ p: 'roles.manage', s: ['All'] }],
+      },
+      busy: false,
+      restoreError: null,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    });
+    const inactiveManager = { ...manager, isActive: false };
+    vi.mocked(getEmployeeOverviewPage).mockResolvedValue({
+      items: [inactiveManager],
+      totalCount: 1,
+      summary: { total: 1, active: 0, managers: 0 },
+    });
+    render(<EmployeesPage />);
+    await screen.findByText(manager.fullName);
+    expect(screen.queryByRole('button', { name: `Quản lý vai trò của ${manager.fullName}` })).not.toBeInTheDocument();
+    cleanup();
 
     mocks.useAuth.mockReturnValue({
       user: {
