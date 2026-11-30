@@ -7,7 +7,6 @@ using HrService.Infrastructure;
 using HrService.Infrastructure.Persistence;
 using HrService.Infrastructure.HealthChecks;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using System.Security.Claims;
 using System.Text;
