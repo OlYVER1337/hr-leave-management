@@ -184,6 +184,19 @@ không có HTTP errors hoặc iteration bị gián đoạn.
 mức tải đều không có HTTP errors và vượt baseline v4 về throughput/latency.
 Kết quả là bằng chứng tốt cho cải thiện ở môi trường local này; cần lặp lại
 theo thứ tự tải đảo chiều hoặc xen kẽ và lưu image/resource metadata nếu cần
+
+#### Kiểm thử sau thay đổi Calendar
+
+Trên branch `feature/workforce-benchmark-git-sha`, tại HEAD
+`c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`, người chạy xác nhận:
+
+| Suite | Passed | Failed | Skipped | Kết quả |
+|---|---:|---:|---:|---|
+| LeaveService.slnx (.NET 10.0.13) | 140 | 0 | 0 | Thành công |
+
+Build solution thành công; test hoàn tất trong 17,9 giây. Đây là kết quả do người
+chạy cung cấp từ terminal trên HEAD nêu trên, không phải CI run.
+
 kết luận chặt hơn về độ ổn định và nguyên nhân cải thiện.
 
 ## 5. Kết quả Approval
