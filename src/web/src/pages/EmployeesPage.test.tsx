@@ -382,7 +382,9 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
 
     expect(await screen.findByRole('heading', { name: `Quản lý vai trò · ${manager.fullName}` })).toBeInTheDocument();
     expect(screen.getByText(/không có quyền HR, Auditor hoặc scope All/i)).toBeInTheDocument();
-    expect(await screen.findByText('Nhân viên')).toBeInTheDocument();
+    const activeRolesSection = screen.getByRole('heading', { name: 'Vai trò đang hiệu lực' }).closest('section');
+    expect(activeRolesSection).not.toBeNull();
+    expect(await within(activeRolesSection!).findByText('Nhân viên')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cấp vai trò Manager' })).toBeInTheDocument();
     expect(screen.queryByText('Auditor')).not.toBeInTheDocument();
 
