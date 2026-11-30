@@ -439,7 +439,7 @@ Nhánh `feature/hr-role-assignment-ui` bổ sung khu vực **Quản lý vai trò
 
 - Chỉ HR có `roles.manage:All` trong API mode mới thấy thao tác; chỉ hồ sơ đang hoạt động và có phân loại Manager mới đủ điều kiện.
 - Vai trò duy nhất được cấp qua UI/API workflow này là `Manager`, với đúng các grant: `employees.read:Self/Team`, `leaves.read:Self/Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Nếu catalog Manager có thêm/bớt bất kỳ grant nào, backend fail closed và không cho cấp.
-- Không cấp `HR`, `Auditor`, quyền `All`, hay role khác; không tự cấp cho chính mình; không cộng dồn Manager lên người đang có role đặc quyền khác. Manager không có thời hạn tự hết hạn; thu hồi thủ công sau khi bàn giao đội nhóm.
+- Không cấp `HR`, `Auditor`, quyền `All`, hay role khác; không tự cấp cho chính mình; không cộng dồn Manager lên người đang có role đặc quyền khác. Nhân viên mới chỉ được gán baseline Employee trong transaction tạo hồ sơ; phân loại hồ sơ Manager không tự cấp `leaves.decide:Team`. Manager không có thời hạn tự hết hạn; thu hồi thủ công sau khi bàn giao đội nhóm.
 - Không thể thu hồi Manager khi còn direct reports đang hoạt động. Khi thu hồi hợp lệ, RBAC assignment và `Employee.Role` được cập nhật trong cùng transaction; audit được ghi cùng lần lưu.
 - CRUD Employee thông thường không cho tạo/nâng lên HR; HR profile hiện có được giữ read-only ở trường phân loại.
 
