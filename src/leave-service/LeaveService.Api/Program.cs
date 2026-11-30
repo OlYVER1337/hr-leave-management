@@ -5,7 +5,9 @@ using LeaveService.Api.Middleware;
 using LeaveService.Application.Services;
 using LeaveService.Infrastructure;
 using LeaveService.Infrastructure.Persistence;
+using LeaveService.Infrastructure.HealthChecks;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -24,7 +26,9 @@ if (Encoding.UTF8.GetByteCount(signingKey) < 32)
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<SqlServerHealthCheck>("sql", tags: ["ready"])
+    .AddCheck<HrServiceHealthCheck>("hr-service", tags: ["ready"]);
 builder.Services.AddScoped<LeaveRequestService>();
 builder.Services.AddScoped<LeaveBalanceService>();
 builder.Services.AddLeaveInfrastructure(builder.Configuration);
@@ -74,7 +78,20 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    // Liveness không kiểm tra SQL hoặc HR, tránh restart vòng lặp khi dependency gián đoạn.
+    Predicate = _ => false
+});
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
+// Giữ route cũ với semantics readiness.
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
 app.MapControllers();
 
 app.Run();
