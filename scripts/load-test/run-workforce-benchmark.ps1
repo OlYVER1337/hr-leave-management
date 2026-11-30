@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet(50, 100)]
     [int]$Vus = 50,
@@ -88,7 +88,7 @@ $rawReportPath = Join-Path $reportDirectory $rawReportName
 $summaryReportPath = Join-Path $reportDirectory $summaryReportName
 
 if ((Test-Path -LiteralPath $rawReportPath) -or (Test-Path -LiteralPath $summaryReportPath)) {
-    throw "Report path đã tồn tại; không ghi đè evidence cũ."
+    throw "Report path already exists; refusing to overwrite existing evidence."
 }
 
 Write-Host "Git SHA : $gitSha"
