@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — lát cắt 1: tạo đơn nghỉ
 
-**Trạng thái:** đang triển khai; HR, Leave và Agent host đã có phần backend. Giao diện chat/xác nhận và kiểm thử end-to-end còn lại.
+**Trạng thái:** backend HR, Leave và Agent host đã có; Web đã có widget chat nổi, gửi hội thoại, thẻ đề xuất và thao tác xác nhận/hủy. Build, unit tests và kiểm thử end-to-end trên stack đang chờ nghiệm thu.
 **Phạm vi:** tính năng ngoài brief bắt buộc; đã được chấp thuận để triển khai.
 
 ---
@@ -28,8 +28,8 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 
 | Thành phần | Vai trò |
 |---|---|
-| Web (React) | Khung chat, thẻ xác nhận. Giữ agent token trong bộ nhớ (không localStorage, không cookie). Gửi `Authorization: Bearer <agent token>` mỗi lần gọi `/mcp`. |
-| Vòng lặp agent | Trong host (web hoặc backend mỏng). Gửi messages tới LLM, thực thi tool qua MCP, dừng theo mục 6. |
+| Web (React) | Nút chat nổi ở góc màn hình; khung hội thoại, thẻ đề xuất, nút xác nhận/hủy. Giữ agent token trong component memory (không localStorage, không cookie); gọi Agent API qua `/agent-api`, không gọi MCP trực tiếp. |
+| Agent host | Backend .NET nhận chat từ Web, chạy vòng lặp LLM và gọi MCP server nội bộ; Web không chứa prompt hoặc logic gọi tool. |
 | MCP server (.NET, `Stateless = true`) | Hai tool đọc/đề xuất. Không lưu token. Gọi HR/Leave qua HTTP bằng token của request hiện tại. |
 | LLM | Chọn tool và tham số. Không thấy token. |
 | HR Service | Phiên agent, `PendingAction`, endpoint xác nhận, kiểm tra `aud`. |
@@ -74,7 +74,7 @@ Log mỗi vòng: số vòng, tool, tham số đã lọc, thời gian, số token
 1. Người dùng đã đăng nhập. Bấm "Dùng trợ lý".
 2. Web gọi `POST /agent-sessions` (HR), kèm access token hiện tại.
 3. HR xác minh phiên; tạo `AgentSessions` (`Sid`, `EmployeeId`, `ExpiresAtUtc` = +`Agent:TokenMinutes`); cấp agent token: `aud=agent`, `sid`, quyền = `perm` hiện tại; ghi `AuthzAuditLog`.
-4. Web giữ token trong bộ nhớ và gửi theo từng request tới `/mcp`.
+4. Web giữ token trong bộ nhớ và gửi Bearer token tới Agent API (`/api/v1/agent/chat`, `/api/v1/agent-actions/{id}/execute`) và HR action endpoints. Agent host mới là thành phần kết nối MCP.
 
 Token bị từ chối (401) khi hết hạn, khi đăng xuất, khi đổi quyền, hoặc khi tài khoản bị tắt. Đổi quyền và tắt tài khoản thu hồi các `sid` liên quan.
 
@@ -208,7 +208,7 @@ Agent host dùng chung `Jwt__SigningKey` và `Jwt__Issuer` với HR/Leave; phả
 - MCP có hai tool: đọc số dư và đề xuất đơn nghỉ. Đề xuất kiểm tra loại nghỉ, ngày làm việc/ngày lễ, số dư và trùng lịch trước khi tạo PendingAction; Leave vẫn kiểm tra lại khi thực thi.
 - Vòng lặp host giữ nguyên assistant tool calls, thêm một kết quả cho mỗi `call_id`, dừng ngay khi đề xuất chờ xác nhận và giới hạn số vòng.
 - Endpoint execute chỉ đọc action đã xác nhận, gửi đơn tới Leave với idempotency key và chỉ đánh dấu `Succeeded` khi Leave trả HTTP 201.
-- Web chưa được nối vào Agent API; chưa có UI xác nhận/cancel, luồng logout/revoke và E2E hoàn chỉnh.
+- Web đã có nút chat nổi và khung chat responsive; hỗ trợ gửi câu hỏi, hiển thị thẻ PendingAction, xác nhận/hủy và hiển thị kết quả. Agent token chỉ giữ trong memory, được xóa khi session frontend hết hạn/unmount; backend revoke session khi logout. Chưa xác nhận build/test trên máy phát triển và E2E hoàn chỉnh.
 - Chạy Ollama local: `ollama pull qwen2.5:7b-instruct`; chạy stack bằng `docker compose up --build`. SQL/Redis/Docker availability vẫn cần kiểm tra trên máy triển khai.
 
 ## 13. Kiểm thử bắt buộc
@@ -249,7 +249,7 @@ Agent host dùng chung `Jwt__SigningKey` và `Jwt__Issuer` với HR/Leave; phả
 2. **Leave:** kiểm tra `aud`, allowlist, `ClientRequestId`; test 5–6.
 3. **MCP server:** hai tool, `Stateless`, không lưu token; backend đã triển khai, cần bổ sung kiểm thử tích hợp HTTP/token.
 4. **Host (vòng lặp):** backend đã triển khai; unit test kiểm tra dừng sau `awaiting_confirmation`, tool result theo `call_id` và giới hạn iteration.
-5. **Web:** khung chat, thẻ xác nhận; test 13–14.
+5. **Web:** widget chat nổi, thẻ đề xuất, xác nhận/hủy; bổ sung Vitest cho mở/đóng, gửi tin nhắn, xác nhận và hủy. Cần chạy test/build để nghiệm thu.
 6. **Tích hợp:** kịch bản end-to-end (hỏi số dư → đề xuất → xác nhận → đơn xuất hiện); lưu log test theo SHA; cập nhật `HANDOFF.md`, `README.md`.
 
 **Điều kiện bắt đầu:** người hướng dẫn đồng ý làm tính năng ngoài brief, và các hạng mục bắt buộc đã xong.
