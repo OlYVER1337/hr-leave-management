@@ -251,6 +251,9 @@ public sealed class AgentChatLoop(
                     {
                         if (!TryFormatBalanceResult(resultText, out var balanceMessage))
                         {
+                            logger.LogWarning(
+                                "The balance tool returned an unsupported payload shape: {PayloadShape}.",
+                                DescribePayloadShape(resultText));
                             logger.LogError("The balance tool returned an invalid response.");
                             throw new AgentChatLoopException(
                                 "invalid_balance_response",
@@ -290,24 +293,41 @@ public sealed class AgentChatLoop(
         try
         {
             using var document = JsonDocument.Parse(result);
-            var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object &&
-                (TryGetPropertyIgnoreCase(root, "content", out _) ||
-                 TryGetPropertyIgnoreCase(root, "structuredContent", out _)))
-            {
-                return ExtractMcpToolText(root);
-            }
+            return ExtractMcpToolText(document.RootElement);
         }
         catch (JsonException)
         {
+            // Một số adapter trả JSON đã được encode thành chuỗi JSON.
             return result;
         }
-
-        return result;
     }
 
     private static string ExtractMcpToolText(JsonElement result)
     {
+        if (result.ValueKind == JsonValueKind.String)
+        {
+            var text = result.GetString();
+            return string.IsNullOrWhiteSpace(text)
+                ? result.GetRawText()
+                : ExtractMcpToolText(text);
+        }
+
+        if (result.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in result.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object &&
+                    TryGetPropertyIgnoreCase(item, "text", out var textBlock) &&
+                    textBlock.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(textBlock.GetString()))
+                {
+                    return ExtractMcpToolText(textBlock.GetString()!);
+                }
+            }
+
+            return result.GetRawText();
+        }
+
         if (result.ValueKind != JsonValueKind.Object)
         {
             return result.GetRawText();
@@ -330,14 +350,17 @@ public sealed class AgentChatLoop(
                 .ToArray();
             if (textBlocks.Length > 0)
             {
-                return string.Join(Environment.NewLine, textBlocks);
+                return ExtractMcpToolText(string.Join(Environment.NewLine, textBlocks));
             }
         }
 
-        if (TryGetPropertyIgnoreCase(result, "structuredContent", out var structuredContent) &&
-            structuredContent.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        foreach (var propertyName in new[] { "structuredContent", "result", "data", "payload", "output" })
         {
-            return structuredContent.GetRawText();
+            if (TryGetPropertyIgnoreCase(result, propertyName, out var nested) &&
+                nested.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                return ExtractMcpToolText(nested);
+            }
         }
 
         return result.GetRawText();
@@ -429,26 +452,22 @@ public sealed class AgentChatLoop(
         {
             using var document = JsonDocument.Parse(result);
             var root = document.RootElement;
-            if (!root.TryGetProperty("status", out var status) ||
-                status.ValueKind != JsonValueKind.String)
+            if (root.ValueKind != JsonValueKind.Object ||
+                !TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !TryGetInt32Property(root, "year", out var year))
             {
                 return false;
             }
 
-            if (!root.TryGetProperty("year", out var yearElement) ||
-                !yearElement.TryGetInt32(out var year))
-            {
-                return false;
-            }
-
-            if (status.GetString() == "no_data")
+            if (string.Equals(status.GetString(), "no_data", StringComparison.OrdinalIgnoreCase))
             {
                 responseText = $"Năm {year} chưa có dữ liệu số dư phép của bạn.";
                 return true;
             }
 
-            if (status.GetString() != "ok" ||
-                !root.TryGetProperty("balances", out var balances) ||
+            if (!string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase) ||
+                !TryGetPropertyIgnoreCase(root, "balances", out var balances) ||
                 balances.ValueKind != JsonValueKind.Array)
             {
                 return false;
@@ -457,22 +476,18 @@ public sealed class AgentChatLoop(
             var lines = new List<string>();
             foreach (var balance in balances.EnumerateArray())
             {
-                if (!balance.TryGetProperty("leaveType", out var leaveType) ||
-                    leaveType.ValueKind != JsonValueKind.String ||
-                    !balance.TryGetProperty("available", out var available) ||
-                    !available.TryGetDecimal(out var availableDays) ||
-                    !balance.TryGetProperty("entitled", out var entitled) ||
-                    !entitled.TryGetDecimal(out var entitledDays) ||
-                    !balance.TryGetProperty("used", out var used) ||
-                    !used.TryGetDecimal(out var usedDays) ||
-                    !balance.TryGetProperty("pending", out var pending) ||
-                    !pending.TryGetDecimal(out var pendingDays))
+                if (balance.ValueKind != JsonValueKind.Object ||
+                    !TryGetLeaveTypeName(balance, out var leaveTypeName) ||
+                    !TryGetDecimalProperty(balance, "available", out var availableDays) ||
+                    !TryGetDecimalProperty(balance, "entitled", out var entitledDays) ||
+                    !TryGetDecimalProperty(balance, "used", out var usedDays) ||
+                    !TryGetDecimalProperty(balance, "pending", out var pendingDays))
                 {
                     return false;
                 }
 
                 lines.Add(
-                    $"{leaveType.GetString()}: còn {FormatBalance(availableDays)} ngày " +
+                    $"{leaveTypeName}: còn {FormatBalance(availableDays)} ngày " +
                     $"(được cấp {FormatBalance(entitledDays)}, đã dùng {FormatBalance(usedDays)}, " +
                     $"đang chờ {FormatBalance(pendingDays)})");
             }
@@ -485,6 +500,102 @@ public sealed class AgentChatLoop(
         catch (JsonException)
         {
             return false;
+        }
+    }
+
+    private static bool TryGetLeaveTypeName(JsonElement balance, out string name)
+    {
+        foreach (var propertyName in new[] { "leaveType", "leaveTypeName", "typeName" })
+        {
+            if (!TryGetPropertyIgnoreCase(balance, propertyName, out var value))
+            {
+                continue;
+            }
+
+            if (value.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(value.GetString()))
+            {
+                name = value.GetString()!.Trim();
+                return true;
+            }
+
+            if (value.ValueKind == JsonValueKind.Object &&
+                (TryGetPropertyIgnoreCase(value, "name", out var nestedName) ||
+                 TryGetPropertyIgnoreCase(value, "displayName", out nestedName)) &&
+                nestedName.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(nestedName.GetString()))
+            {
+                name = nestedName.GetString()!.Trim();
+                return true;
+            }
+        }
+
+        name = string.Empty;
+        return false;
+    }
+
+    private static bool TryGetDecimalProperty(JsonElement element, string propertyName, out decimal value)
+    {
+        value = default;
+        if (!TryGetPropertyIgnoreCase(element, propertyName, out var property))
+        {
+            return false;
+        }
+
+        if (property.ValueKind == JsonValueKind.Number)
+        {
+            return property.TryGetDecimal(out value);
+        }
+
+        return property.ValueKind == JsonValueKind.String &&
+               decimal.TryParse(
+                   property.GetString(),
+                   NumberStyles.Number,
+                   CultureInfo.InvariantCulture,
+                   out value);
+    }
+
+    private static bool TryGetInt32Property(JsonElement element, string propertyName, out int value)
+    {
+        value = default;
+        if (!TryGetPropertyIgnoreCase(element, propertyName, out var property))
+        {
+            return false;
+        }
+
+        if (property.ValueKind == JsonValueKind.Number)
+        {
+            return property.TryGetInt32(out value);
+        }
+
+        return property.ValueKind == JsonValueKind.String &&
+               int.TryParse(property.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static string DescribePayloadShape(string result)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            var rootFields = root.ValueKind == JsonValueKind.Object
+                ? string.Join(",", root.EnumerateObject().Select(property => property.Name).Take(20))
+                : root.ValueKind.ToString();
+            var balanceFields = string.Empty;
+            if (root.ValueKind == JsonValueKind.Object &&
+                TryGetPropertyIgnoreCase(root, "balances", out var balances) &&
+                balances.ValueKind == JsonValueKind.Array &&
+                balances.GetArrayLength() > 0 &&
+                balances[0].ValueKind == JsonValueKind.Object)
+            {
+                balanceFields = string.Join(",", balances[0].EnumerateObject().Select(property => property.Name).Take(20));
+            }
+
+            return $"root=[{rootFields}]; balance=[{balanceFields}]";
+        }
+        catch (JsonException)
+        {
+            return $"non-json length={result.Length}";
         }
     }
 

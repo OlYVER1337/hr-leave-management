@@ -278,6 +278,55 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_FormatsBalanceResultsFromStructuredMcpContentWithCaseInsensitiveFields()
+    {
+        var mcpResult = new
+        {
+            Content = Array.Empty<object>(),
+            StructuredContent = new
+            {
+                Status = "ok",
+                Year = "2026",
+                Balances = new[]
+                {
+                    new
+                    {
+                        LeaveTypeName = "Nghỉ phép năm",
+                        Entitled = "15",
+                        Used = "1",
+                        Pending = "2",
+                        Available = "12"
+                    }
+                }
+            },
+            IsError = false
+        };
+        var balanceTool = AIFunctionFactory.Create(
+            (int? year) => mcpResult,
+            "get_my_balances");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "balance-call",
+            "get_my_balances",
+            new Dictionary<string, object?>())));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(balanceTool),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Năm 2026", result.Text);
+        Assert.Contains("Nghỉ phép năm: còn 12 ngày", result.Text);
+        Assert.Contains("được cấp 15", result.Text);
+        Assert.Contains("đã dùng 1", result.Text);
+        Assert.Contains("đang chờ 2", result.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsToolErrorsWithoutAnotherModelTurn()
     {
         var toolErrorPayload =
