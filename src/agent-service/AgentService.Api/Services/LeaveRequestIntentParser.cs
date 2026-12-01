@@ -12,7 +12,7 @@ public sealed record ParsedLeaveRequestDraft(
 public static class LeaveRequestIntentParser
 {
     private static readonly Regex ExplicitReasonRegex = new(
-        @"(?:l[ií]\\s*do(?:\\s+nghỉ)?|vì)\\s*(?:là)?\\s*[:：]?\\s*(?<reason>.+)$",
+        @"(?:l[iíyý]\s*do(?:\s+nghỉ)?|vì)\s*(?:là)?\s*[:：]?\s*(?<reason>.+)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static bool ShouldHandle(IReadOnlyList<AgentChatMessage> messages)
