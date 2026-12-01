@@ -52,10 +52,12 @@ export function AgentChatWidget() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hasUnread, setHasUnread] = useState(false);
   const sessionRef = useRef<AgentSession | null>(null);
+  const isOpenRef = useRef(isOpen);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
+    isOpenRef.current = isOpen;
     if (isOpen) {
       setHasUnread(false);
       inputRef.current?.focus();
@@ -63,7 +65,7 @@ export function AgentChatWidget() {
   }, [isOpen]);
 
   useEffect(() => {
-    transcriptRef.current?.scrollTo({
+    transcriptRef.current?.scrollTo?.({
       top: transcriptRef.current.scrollHeight,
       behavior: 'smooth',
     });
@@ -123,7 +125,7 @@ export function AgentChatWidget() {
           : undefined,
       };
       setEntries((current) => [...current, assistantEntry]);
-      if (!isOpen) setHasUnread(true);
+      if (!isOpenRef.current) setHasUnread(true);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
     } finally {
@@ -159,12 +161,9 @@ export function AgentChatWidget() {
       const resultText = result.leaveRequestId
         ? 'Đã tạo đơn nghỉ thành công. Mã đơn: ' + result.leaveRequestId
         : 'Đã tạo đơn nghỉ thành công.';
-      setEntries((current) => [
-        ...current.map((item) => item.id === entry.id
-          ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
-          : item),
-        { id: createEntryId(), role: 'assistant', content: resultText },
-      ]);
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
+        : item));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Không thể thực hiện đề xuất.';
       setEntries((current) => current.map((item) => item.id === entry.id
