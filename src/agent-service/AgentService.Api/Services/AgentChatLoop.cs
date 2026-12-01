@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentService.Application;
@@ -10,6 +11,7 @@ namespace AgentService.Api.Services;
 public sealed class AgentChatLoop(
     IChatClient chatClient,
     IAgentMcpSessionFactory mcpSessionFactory,
+    AgentDownstreamClient downstreamClient,
     AgentExecutionService executionService,
     AgentHostOptions options,
     TimeProvider timeProvider,
@@ -23,6 +25,9 @@ public sealed class AgentChatLoop(
         "propose_create_leave_request",
         "calculate_numbers"
     ];
+    private static readonly Regex BalanceIntentPattern = new(
+        @"\b(?:so\s+du|con\s+bao\s+nhieu|bao\s+nhieu\s+ngay)\b|\b(?:ngay|phep|nghi|ngi)\b.{0,32}\b(?:du|con(?:\s+lai)?)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex InternalGuidPattern = new(
         @"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -67,6 +72,23 @@ public sealed class AgentChatLoop(
                 "completed",
                 confirmation.Message,
                 ActionOutcome: confirmation.ActionOutcome);
+        }
+
+        var latestUserMessage = request.Messages.LastOrDefault(message =>
+            string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
+        if (IsGreetingMessage(latestUserMessage))
+        {
+            return new AgentChatResponse(
+                "completed",
+                "Chào bạn! Tôi có thể hỗ trợ tra cứu số dư phép, kiểm tra đơn nghỉ hoặc chuẩn bị đơn nghỉ phép.");
+        }
+
+        if (TryGetBalanceIntent(latestUserMessage, out var requestedYear))
+        {
+            var balanceSummary = await downstreamClient.GetMyBalancesSummaryAsync(
+                requestedYear,
+                cancellationToken);
+            return new AgentChatResponse("completed", ProtectAssistantResponse(balanceSummary));
         }
 
         IAgentMcpSession toolsSession;
@@ -710,6 +732,55 @@ public sealed class AgentChatLoop(
         return affirmativeConfirmation || (hasProposal && createCommand);
     }
 
+    private static bool IsGreetingMessage(string message)
+    {
+        var normalized = NormalizeIntentText(message).Trim(' ', '.', ',', ';', '!', '?');
+        return normalized is "hello" or "hi" or "hey" or "xin chao" or "chao" or "chao ban" or "alo";
+    }
+
+    private static bool TryGetBalanceIntent(string message, out int? year)
+    {
+        year = null;
+        var normalized = NormalizeIntentText(message);
+        if (!BalanceIntentPattern.IsMatch(normalized))
+        {
+            return false;
+        }
+
+        var yearMatch = Regex.Match(
+            normalized,
+            @"\b(?:nam|year)\s+(?<year>20\d{2})\b",
+            RegexOptions.CultureInvariant);
+        if (!yearMatch.Success)
+        {
+            yearMatch = Regex.Match(normalized, @"\b(?<year>20\d{2})\b", RegexOptions.CultureInvariant);
+        }
+
+        if (yearMatch.Success &&
+            int.TryParse(
+                yearMatch.Groups["year"].Value,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var parsedYear) &&
+            parsedYear is >= 2000 and <= 2100)
+        {
+            year = parsedYear;
+        }
+
+        return true;
+    }
+
+    private static string NormalizeIntentText(string value)
+    {
+        var decomposed = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var withoutDiacritics = new string(decomposed
+            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+            .ToArray());
+        return withoutDiacritics
+            .Normalize(NormalizationForm.FormC)
+            .Replace('đ', 'd');
+    }
+
     private static bool StartsWithPhrase(string text, string phrase) =>
         text.Equals(phrase, StringComparison.Ordinal) ||
         text.StartsWith(phrase + " ", StringComparison.Ordinal) ||
@@ -728,7 +799,7 @@ public sealed class AgentChatLoop(
     {
         if (InternalToolNames.Any(name => text.Contains(name, StringComparison.OrdinalIgnoreCase)))
         {
-            return "Mình không thể hiển thị chi tiết kỹ thuật nội bộ. Hãy cung cấp thông tin còn thiếu; đề xuất hợp lệ sẽ có thẻ để bạn kiểm tra.";
+            return "Mình có thể hỗ trợ tra cứu số dư phép, kiểm tra đơn nghỉ hoặc chuẩn bị đơn nghỉ phép. Bạn cần hỗ trợ nội dung nào?";
         }
 
         if (InternalGuidPattern.IsMatch(text) ||
