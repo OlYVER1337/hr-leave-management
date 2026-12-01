@@ -7,6 +7,7 @@ namespace AgentService.Api.Services;
 
 public sealed class AgentChatLoop(
     IChatClient chatClient,
+    ILeaveRequestOrchestrator leaveRequestOrchestrator,
     IAgentMcpSessionFactory mcpSessionFactory,
     AgentHostOptions options,
     TimeProvider timeProvider,
@@ -16,6 +17,7 @@ public sealed class AgentChatLoop(
 
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
+        "Không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ hoặc mã định danh. " +
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, gọi get_my_balances không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
         "Ngày tương đối phải được tính từ ngày hiện tại được cung cấp bên dưới, không suy đoán từ kiến thức hoặc ví dụ cũ. " +
@@ -30,6 +32,15 @@ public sealed class AgentChatLoop(
         string authorization,
         CancellationToken cancellationToken)
     {
+        var leaveResponse = await leaveRequestOrchestrator.TryHandleAsync(
+            request.Messages,
+            authorization,
+            cancellationToken);
+        if (leaveResponse is not null)
+        {
+            return leaveResponse;
+        }
+
         IAgentMcpSession toolsSession;
         try
         {

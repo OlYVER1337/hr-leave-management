@@ -157,9 +157,7 @@ export function AgentChatWidget() {
       await confirmAgentAction(agentToken, entry.pendingAction.id);
       confirmed = true;
       const result = await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = result.leaveRequestId
-        ? 'Đã tạo đơn nghỉ thành công. Mã đơn: ' + result.leaveRequestId
-        : 'Đã tạo đơn nghỉ thành công.';
+      const resultText = 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
       setEntries((current) => current.map((item) => item.id === entry.id
         ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
         : item));

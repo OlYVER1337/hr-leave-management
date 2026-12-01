@@ -69,6 +69,7 @@ builder.Services.AddHttpClient(AgentHttpClients.Leave, client =>
     client.Timeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddScoped<AgentDownstreamClient>();
+builder.Services.AddScoped<ILeaveRequestOrchestrator, LeaveRequestOrchestrator>();
 builder.Services.AddScoped<AgentExecutionService>();
 builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
     new McpAgentSessionFactory(

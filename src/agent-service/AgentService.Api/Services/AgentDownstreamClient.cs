@@ -60,8 +60,64 @@ public sealed class AgentDownstreamClient(
             JsonOptions);
     }
 
-    public async Task<string> ProposeCreateLeaveActionAsync(
+    public Task<string> ProposeCreateLeaveActionAsync(
         int leaveTypeId,
+        string startDateText,
+        string endDateText,
+        string reason,
+        CancellationToken cancellationToken) =>
+        ProposeCreateLeaveActionCoreAsync(
+            leaveTypeId,
+            resolvedLeaveType: null,
+            startDateText,
+            endDateText,
+            reason,
+            cancellationToken);
+
+    public async Task<string> ProposeCreateLeaveActionByCodeAsync(
+        string leaveTypeCode,
+        DateOnly startDate,
+        DateOnly endDate,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthorization(out var authorization))
+        {
+            return Error("unauthorized", "Không tìm thấy phiên trợ lý hợp lệ.");
+        }
+
+        using var request = CreateRequest(
+            HttpMethod.Get,
+            "/api/v1/leave-types?authoritative=true&includeInactive=false",
+            authorization);
+        var (leaveTypes, error) = await SendJsonAsync<AgentLeaveType[]>(
+            AgentHttpClients.Hr,
+            request,
+            cancellationToken);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        var leaveType = (leaveTypes ?? []).SingleOrDefault(item =>
+            string.Equals(item.Code, leaveTypeCode, StringComparison.OrdinalIgnoreCase) && item.IsActive);
+        if (leaveType is null)
+        {
+            return Error("leave_type_not_found", "Không tìm thấy loại nghỉ đang hoạt động tương ứng.");
+        }
+
+        return await ProposeCreateLeaveActionCoreAsync(
+            leaveType.Id,
+            leaveType,
+            startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            reason,
+            cancellationToken);
+    }
+
+    private async Task<string> ProposeCreateLeaveActionCoreAsync(
+        int leaveTypeId,
+        AgentLeaveType? resolvedLeaveType,
         string startDateText,
         string endDateText,
         string reason,
@@ -87,17 +143,23 @@ public sealed class AgentDownstreamClient(
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
         }
 
-        using var leaveTypeRequest = CreateRequest(
-            HttpMethod.Get,
-            $"/api/v1/leave-types/{leaveTypeId}?authoritative=true",
-            authorization);
-        var (leaveType, leaveTypeError) = await SendJsonAsync<AgentLeaveType>(
-            AgentHttpClients.Hr,
-            leaveTypeRequest,
-            cancellationToken);
-        if (leaveTypeError is not null)
+        var leaveType = resolvedLeaveType;
+        if (leaveType is null)
         {
-            return leaveTypeError;
+            using var leaveTypeRequest = CreateRequest(
+                HttpMethod.Get,
+                $"/api/v1/leave-types/{leaveTypeId}?authoritative=true",
+                authorization);
+            var (loadedLeaveType, leaveTypeError) = await SendJsonAsync<AgentLeaveType>(
+                AgentHttpClients.Hr,
+                leaveTypeRequest,
+                cancellationToken);
+            if (leaveTypeError is not null)
+            {
+                return leaveTypeError;
+            }
+
+            leaveType = loadedLeaveType;
         }
 
         if (leaveType is not { IsActive: true })
@@ -199,7 +261,7 @@ public sealed class AgentDownstreamClient(
         {
             status = "awaiting_confirmation",
             id = action.Id,
-            summary = action.Summary,
+            summary = $"{leaveType.Name}: {startDate:dd/MM/yyyy} đến {endDate:dd/MM/yyyy}; {daysByYear.Values.Sum():0.##} ngày làm việc; lý do: {reason.Trim()}",
             expiresAtUtc = action.ExpiresAtUtc,
             actionStatus = action.Status
         }, JsonOptions);
@@ -366,7 +428,7 @@ public sealed class AgentDownstreamClient(
         decimal Pending,
         decimal Available);
 
-    private sealed record AgentLeaveType(int Id, bool DeductsBalance, bool IsActive);
+    private sealed record AgentLeaveType(int Id, string Code, string Name, bool DeductsBalance, bool IsActive);
 
     private sealed record AgentHoliday(DateOnly HolidayDate);
 

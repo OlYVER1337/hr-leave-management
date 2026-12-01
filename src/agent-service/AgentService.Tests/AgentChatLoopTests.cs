@@ -169,6 +169,7 @@ public sealed class AgentChatLoopTests
         TimeProvider? timeProvider = null) =>
         new(
             chatClient,
+            new FakeLeaveRequestOrchestrator(),
             sessionFactory,
             options,
             timeProvider ?? TimeProvider.System,
@@ -193,6 +194,14 @@ public sealed class AgentChatLoopTests
         new(
             ChatRole.Assistant,
             [new FunctionCallContent(callId, name, arguments)]);
+
+    private sealed class FakeLeaveRequestOrchestrator(AgentChatResponse? response = null) : ILeaveRequestOrchestrator
+    {
+        public Task<AgentChatResponse?> TryHandleAsync(
+            IReadOnlyList<AgentChatMessage> messages,
+            string authorization,
+            CancellationToken cancellationToken) => Task.FromResult(response);
+    }
 
     private sealed class FakeMcpSessionFactory(params AIFunction[] tools) : IAgentMcpSessionFactory
     {
