@@ -21,6 +21,15 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/leave-api/, ''),
         },
+        '/agent-api': {
+          target: env.VITE_DEV_AGENT_TARGET || 'http://localhost:8083',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/agent-api/, ''),
+          // Request đã đi qua cùng origin Vite; không cần forward Origin từ browser đến Agent API.
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyRequest) => proxyRequest.removeHeader('origin'));
+          },
+        },
       },
     },
     test: {
