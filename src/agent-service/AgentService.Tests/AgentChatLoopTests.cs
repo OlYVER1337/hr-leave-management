@@ -664,7 +664,7 @@ public sealed class AgentChatLoopTests
                 var year = int.Parse(
                     request.RequestUri.Query.Split('=', StringSplitOptions.RemoveEmptyEntries).Last(),
                     System.Globalization.CultureInfo.InvariantCulture);
-                var json = $"""[{"leaveTypeId":1,"year":{{year}},"entitled":15,"used":2,"pending":3,"available":10}]""";
+                var json = $"[{{\"leaveTypeId\":1,\"year\":{year},\"entitled\":15,\"used\":2,\"pending\":3,\"available\":10}}]";
                 return JsonResponse(json);
             }
 
