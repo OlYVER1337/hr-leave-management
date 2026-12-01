@@ -68,3 +68,8 @@
   .agent-chat-launcher, .agent-chat-panel { animation: none; transition: none; }
   .agent-chat-typing span { animation: none; }
 }
+
+.agent-chat-demo-notice { margin: 16px; padding: 13px 14px; border: 1px solid #f0dfb6; border-radius: 10px; color: #85611f; background: #fffaf0; }
+.agent-chat-demo-notice strong { font-size: 11px; }
+.agent-chat-demo-notice p { margin: 7px 0 0; color: #8b7853; font-size: 10px; line-height: 1.6; }
+.agent-chat-demo-notice code { padding: 1px 4px; border-radius: 4px; color: #725217; background: #f8edcf; font-size: 9px; }
