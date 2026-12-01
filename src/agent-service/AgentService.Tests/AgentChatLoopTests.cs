@@ -307,7 +307,7 @@ public sealed class AgentChatLoopTests
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "balance-call",
             "get_my_balances",
-            new Dictionary<string, object?>())));
+            new Dictionary<string, object?> { ["year"] = 2026 })));
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(balanceTool),
