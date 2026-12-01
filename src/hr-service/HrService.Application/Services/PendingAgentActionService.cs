@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using HrService.Application.Abstractions;
 using HrService.Application.Common;
 using HrService.Application.Dtos;
@@ -44,7 +45,14 @@ public sealed class PendingAgentActionService(
             request.EndDate,
             Reason = request.Reason.Trim()
         });
-        var summary = $"Tạo đơn nghỉ từ {request.StartDate:yyyy-MM-dd} đến {request.EndDate:yyyy-MM-dd} (loại nghỉ {request.LeaveTypeId}).";
+        var summary = string.Format(
+            CultureInfo.InvariantCulture,
+            "Nghỉ {0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
+            request.LeaveTypeName.Trim(),
+            request.StartDate,
+            request.EndDate,
+            request.WorkingDays,
+            request.Reason.Trim());
         var action = new PendingAgentAction
         {
             EmployeeId = employeeId,
@@ -87,6 +95,37 @@ public sealed class PendingAgentActionService(
             default:
                 throw new ConflictException("The pending action has already been used.");
         }
+    }
+
+    public async Task<Guid> ConfirmSinglePendingAsync(
+        Guid employeeId,
+        Guid sid,
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
+            throw new UnauthorizedException("The agent session is expired or revoked.");
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        if (!authorization.HasScope("leaves.create", "Self"))
+            throw new ForbiddenException("The assistant requires leaves.create with Self scope.");
+
+        var (result, actionId) = await repository.ConfirmSinglePendingActionAsync(
+            employeeId,
+            sid,
+            now,
+            cancellationToken);
+        return result switch
+        {
+            ConfirmAgentActionResult.Confirmed when actionId is not null => actionId.Value,
+            ConfirmAgentActionResult.Expired => throw new GoneException("The pending action has expired."),
+            ConfirmAgentActionResult.NotFound => throw new NotFoundException("No pending leave action was found."),
+            ConfirmAgentActionResult.AmbiguousPending =>
+                throw new ConflictException("Multiple pending leave actions were found."),
+            _ => throw new ConflictException("The pending action has already been used.")
+        };
     }
 
     public async Task CancelAsync(
@@ -178,6 +217,10 @@ public sealed class PendingAgentActionService(
         var errors = new Dictionary<string, string[]>();
         if (request.LeaveTypeId <= 0)
             errors[nameof(request.LeaveTypeId)] = ["Leave type ID must be positive."];
+        if (string.IsNullOrWhiteSpace(request.LeaveTypeName) || request.LeaveTypeName.Trim().Length > 100)
+            errors[nameof(request.LeaveTypeName)] = ["Leave type name is required and must be at most 100 characters."];
+        if (request.WorkingDays is <= 0 or > 366)
+            errors[nameof(request.WorkingDays)] = ["Working days must be greater than zero and at most 366."];
         if (request.StartDate == default || request.EndDate == default || request.EndDate < request.StartDate)
             errors[nameof(request.EndDate)] = ["End date must be on or after start date."];
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 1000)

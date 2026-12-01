@@ -39,6 +39,20 @@ public sealed class PendingAgentActionsController(
         return NoContent();
     }
 
+    [HttpPost("confirm-pending")]
+    public async Task<ActionResult<AgentPendingActionConfirmationResponse>> ConfirmPending(
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        var actionId = await actionService.ConfirmSinglePendingAsync(
+            employeeId,
+            sid,
+            cancellationToken);
+        return Ok(new AgentPendingActionConfirmationResponse(actionId));
+    }
+
     [HttpPost("{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {

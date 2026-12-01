@@ -209,7 +209,7 @@ public class HrDbContext(DbContextOptions<HrDbContext> options) : DbContext(opti
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.ActionType).HasMaxLength(80).IsRequired();
             e.Property(x => x.Payload).HasColumnType("nvarchar(max)").IsRequired();
-            e.Property(x => x.Summary).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Summary).HasMaxLength(1500).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
             e.HasIndex(x => new { x.EmployeeId, x.Status, x.ExpiresAtUtc });
             e.HasOne<AgentSession>().WithMany()

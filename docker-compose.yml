@@ -127,6 +127,8 @@ services:
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"
     volumes:
       - ollamadata:/root/.ollama
     healthcheck:

@@ -24,6 +24,10 @@ export interface AgentChatResponse {
   status: 'completed' | 'awaiting_confirmation';
   text: string;
   pendingAction?: AgentPendingAction | null;
+  actionOutcome?: {
+    actionId: string;
+    status: 'succeeded' | 'failed' | 'unknown';
+  } | null;
 }
 
 export interface AgentExecuteResponse {
@@ -34,7 +38,7 @@ export interface AgentExecuteResponse {
 
 const agentApi = axios.create({
   baseURL: AGENT_API_BASE_URL,
-  timeout: 60000,
+  timeout: 180000,
 });
 
 const agentHrApi = axios.create({

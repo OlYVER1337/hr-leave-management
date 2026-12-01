@@ -4,7 +4,7 @@ public sealed class AgentHostOptions
 {
     public const string SectionName = "Agent";
 
-    public int MaxIterations { get; init; } = 8;
+    public int MaxIterations { get; init; } = 4;
 }
 
 public static class AgentHttpClients

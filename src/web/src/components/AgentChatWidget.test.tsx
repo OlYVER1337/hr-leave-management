@@ -96,8 +96,49 @@ describe('AgentChatWidget', () => {
       expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-2');
       expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-2');
     });
-    expect(await screen.findByText(/Đã tạo đơn nghỉ thành công/)).toBeInTheDocument();
-    expect(screen.getByText('Đã tạo đơn nghỉ thành công. Mã đơn: leave-123')).toBeInTheDocument();
+    expect(await screen.findByText('Đơn nghỉ đã được tạo thành công.')).toBeInTheDocument();
+    expect(screen.queryByText(/leave-123/)).not.toBeInTheDocument();
+  });
+
+  it('updates the proposal card after the user confirms in chat', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat
+      .mockResolvedValueOnce({
+        status: 'awaiting_confirmation',
+        text: 'Đề xuất đã sẵn sàng.',
+        pendingAction: {
+          id: 'action-chat-confirm',
+          summary: 'Nghỉ ốm từ 2026-12-02 đến 2026-12-04',
+          expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          status: 'Pending',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'completed',
+        text: 'Đơn nghỉ của bạn đã được tạo thành công.',
+        actionOutcome: { actionId: 'action-chat-confirm', status: 'succeeded' },
+      });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    const input = screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' });
+    await user.type(input, 'Nghỉ ốm ngày mai đến thứ sáu');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+    expect(await screen.findByRole('button', { name: 'Xác nhận tạo đơn' })).toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, 'xác nhận, tạo đi');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findAllByText('Đơn nghỉ của bạn đã được tạo thành công.')).toHaveLength(2);
+    expect(screen.getByText('Đơn nghỉ của bạn đã được tạo thành công.', { selector: '.agent-action-status' }))
+      .toBeInTheDocument();
+    expect(screen.queryByText('action-chat-confirm')).not.toBeInTheDocument();
+    expect(mocks.sendAgentChat).toHaveBeenLastCalledWith('in-memory-agent-token', [
+      { role: 'user', content: 'Nghỉ ốm ngày mai đến thứ sáu' },
+      { role: 'assistant', content: 'Đề xuất đã sẵn sàng.' },
+      { role: 'user', content: 'xác nhận, tạo đi' },
+    ]);
   });
 
   it('cancels a pending proposal without executing it', async () => {

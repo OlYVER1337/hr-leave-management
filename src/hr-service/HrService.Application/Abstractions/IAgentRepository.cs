@@ -8,7 +8,8 @@ public enum ConfirmAgentActionResult
     Cancelled,
     Expired,
     NotFound,
-    AlreadyUsed
+    AlreadyUsed,
+    AmbiguousPending
 }
 
 public interface IAgentRepository
@@ -39,6 +40,12 @@ public interface IAgentRepository
 
     Task<ConfirmAgentActionResult> ConfirmPendingActionAsync(
         Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default);
+
+    Task<(ConfirmAgentActionResult Result, Guid? ActionId)> ConfirmSinglePendingActionAsync(
         Guid employeeId,
         Guid sid,
         DateTime utcNow,

@@ -10,16 +10,18 @@ public sealed class AgentAudienceGateMiddlewareTests
     [Theory]
     [InlineData("GET", "/api/v1/holidays", true)]
     [InlineData("GET", "/api/v1/leave-catalog", true)]
+    [InlineData("GET", "/api/v1/leave-types", true)]
     [InlineData("GET", "/api/v1/leave-policies", true)]
     [InlineData("GET", "/api/v1/lookup/employees/00000000-0000-0000-0000-000000000001", true)]
     [InlineData("GET", "/api/v1/lookup/employees/00000000-0000-0000-0000-000000000002", false)]
     [InlineData("GET", "/api/v1/lookup/employees/00000000-0000-0000-0000-000000000001/team", false)]
     [InlineData("GET", "/api/v1/leave-types/12", true)]
-    [InlineData("GET", "/api/v1/leave-types", false)]
     [InlineData("GET", "/api/v1/leave-types/12/other", false)]
     [InlineData("POST", "/api/v1/leave-types/12", false)]
     [InlineData("PUT", "/api/v1/leave-policies/12", false)]
-    public async Task InvokeAsync_AllowsOnlyRequiredReadCatalogRoutes(
+    [InlineData("POST", "/api/v1/agent-actions/confirm-pending", true)]
+    [InlineData("POST", "/api/v1/agent-actions/confirm-anything", false)]
+    public async Task InvokeAsync_EnforcesTheAgentEndpointAllowlist(
         string method,
         string path,
         bool expectedAllowed)

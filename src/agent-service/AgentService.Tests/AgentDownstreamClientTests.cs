@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using AgentService.Api.Services;
 using AgentService.Application;
@@ -10,56 +9,276 @@ namespace AgentService.Tests;
 
 public sealed class AgentDownstreamClientTests
 {
+    private static readonly DateTimeOffset FixedUtcNow =
+        new(2026, 12, 1, 16, 30, 0, TimeSpan.Zero);
+    private const string ActiveLeaveTypesJson =
+        """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":3,"code":"UNPAID","name":"Nghỉ không lương","isPaid":false,"deductsBalance":false,"isActive":true}]""";
+
     [Fact]
     public async Task GetMyBalancesAsync_UsesCurrentVietnameseYearWhenYearIsOmitted()
     {
-        var handler = new RecordingHandler();
-        using var httpClient = new HttpClient(handler)
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":0,"available":12},{"leaveTypeId":1,"year":2023,"entitled":10,"used":0,"pending":0,"available":10}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesAsync(null, CancellationToken.None);
+
+        Assert.Equal("/api/v1/leave-balances/mine?year=2026", handler.FirstPathAndQuery);
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(2026, json.RootElement.GetProperty("year").GetInt32());
+        var balances = json.RootElement.GetProperty("balances");
+        Assert.Single(balances.EnumerateArray());
+        Assert.Equal(2026, balances[0].GetProperty("year").GetInt32());
+        Assert.Equal("Nghỉ phép năm", balances[0].GetProperty("leaveType").GetString());
+        Assert.False(balances[0].TryGetProperty("leaveTypeId", out _));
+    }
+
+    [Fact]
+    public async Task GetMyBalancesAsync_ReturnsNoDataWhenNoBalanceRowsExist()
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse("[]")));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesAsync(2026, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("no_data", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(2026, json.RootElement.GetProperty("year").GetInt32());
+        Assert.Contains("không thể kết luận số dư bằng 0", json.RootElement.GetProperty("message").GetString());
+        Assert.False(json.RootElement.TryGetProperty("balances", out _));
+    }
+
+    [Fact]
+    public async Task GetMyBalancesAsync_ReportsZeroAsARealBalanceWhenRowExists()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":2,"year":2026,"entitled":0,"used":0,"pending":0,"available":0}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesAsync(2026, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(0m, json.RootElement.GetProperty("balances")[0].GetProperty("available").GetDecimal());
+    }
+
+    [Fact]
+    public async Task FindLeaveTypeAsync_MatchesVietnameseNameWithoutDiacritics()
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse(ActiveLeaveTypesJson)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.FindLeaveTypeAsync("nghi om", CancellationToken.None);
+
+        Assert.Equal("/api/v1/leave-types?authoritative=true", handler.LastPathAndQuery);
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("found", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("Nghỉ ốm", json.RootElement.GetProperty("leaveType").GetString());
+        Assert.DoesNotContain("\"id\"", result, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SICK", result, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("nghỉ bệnh", "Nghỉ ốm")]
+    [InlineData("phép thường niên", "Nghỉ phép năm")]
+    [InlineData("nghỉ không hưởng lương", "Nghỉ không lương")]
+    public async Task FindLeaveTypeAsync_MatchesCommonVietnameseAliases(
+        string alias,
+        string expectedName)
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse(ActiveLeaveTypesJson)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.FindLeaveTypeAsync(alias, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("found", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(expectedName, json.RootElement.GetProperty("leaveType").GetString());
+        Assert.DoesNotContain("\"id\"", result, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task FindLeaveTypeAsync_ReturnsAmbiguousWhenSeveralTypesMatch()
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse(ActiveLeaveTypesJson)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.FindLeaveTypeAsync("nghỉ", CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ambiguous", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(3, json.RootElement.GetProperty("matches").GetArrayLength());
+        Assert.Equal("Nghỉ ốm", json.RootElement.GetProperty("matches")[1].GetString());
+    }
+
+    [Theory]
+    [InlineData("ngày mai", "ngày mốt", "2026-12-02", "2026-12-03")]
+    [InlineData("ngày mai", "thứ 6 tuần này", "2026-12-02", "2026-12-04")]
+    [InlineData("ngày mai", "thứ sáu tuần này", "2026-12-02", "2026-12-04")]
+    [InlineData("ngày mai", "hết tuần này", "2026-12-02", "2026-12-06")]
+    [InlineData("ngày mai", "thứ 6 tuần sau", "2026-12-02", "2026-12-11")]
+    [InlineData("ngày hôm nay", "12/12", "2026-12-01", "2026-12-12")]
+    [InlineData("ngày hôm nay", "12/12/2026", "2026-12-01", "2026-12-12")]
+    [InlineData("2026-12-1", "2026-12-02", "2026-12-01", "2026-12-02")]
+    public async Task ProposeCreateLeaveActionAsync_NormalizesRelativeAndUnpaddedDates(
+        string startDate,
+        string endDate,
+        string expectedStart,
+        string expectedEnd)
+    {
+        var handler = CreateProposalHandler();
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "nghỉ không lương",
+            startDate,
+            endDate,
+            "Kiểm thử ngày",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
+        Assert.Contains("Nghỉ không lương", response.RootElement.GetProperty("summary").GetString());
+        Assert.Contains("ngày làm việc", response.RootElement.GetProperty("summary").GetString());
+        Assert.Contains("Kiểm thử ngày", response.RootElement.GetProperty("summary").GetString());
+        using var proposal = JsonDocument.Parse(handler.PendingActionBody!);
+        Assert.Equal(3, proposal.RootElement.GetProperty("leaveTypeId").GetInt32());
+        Assert.Equal("Nghỉ không lương", proposal.RootElement.GetProperty("leaveTypeName").GetString());
+        Assert.True(proposal.RootElement.GetProperty("workingDays").GetDecimal() > 0);
+        Assert.Equal(expectedStart, proposal.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal(expectedEnd, proposal.RootElement.GetProperty("endDate").GetString());
+    }
+
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_ResolvesSickLeaveTomorrowThroughThisFriday()
+    {
+        var handler = CreateProposalHandler();
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "nghỉ ốm",
+            "mai",
+            "thứ 6 tuần này",
+            "Bị bệnh",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
+        var summary = response.RootElement.GetProperty("summary").GetString();
+        Assert.Contains("Nghỉ ốm", summary);
+        Assert.Contains("2026-12-02", summary);
+        Assert.Contains("2026-12-04", summary);
+        Assert.Contains("3 ngày làm việc", summary);
+        Assert.Contains("Bị bệnh", summary);
+
+        using var proposal = JsonDocument.Parse(handler.PendingActionBody!);
+        Assert.Equal("2026-12-02", proposal.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-04", proposal.RootElement.GetProperty("endDate").GetString());
+    }
+
+    private static TestHandler CreateProposalHandler()
+    {
+        var actionId = Guid.Parse("a845302a-4822-4c8b-9a52-df3f95f1709c");
+        return new TestHandler(async (request, cancellationToken) =>
         {
-            BaseAddress = new Uri("http://leave.test")
-        };
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/v1/leave-types":
+                    return JsonResponse(ActiveLeaveTypesJson);
+                case "/api/v1/holidays":
+                    return JsonResponse("[]");
+                case "/api/v1/leave-balances/mine":
+                    return JsonResponse(
+                        """[{"leaveTypeId":2,"year":2026,"entitled":12,"used":0,"pending":0,"available":12}]""");
+                case "/api/v1/leave-requests/mine":
+                    var leaveRequests = JsonResponse("[]");
+                    leaveRequests.Headers.Add("X-Total-Count", "0");
+                    return leaveRequests;
+                case "/api/v1/agent-actions":
+                    return JsonResponse(
+                        $$"""{"id":"{{actionId}}","actionType":"LEAVE_CREATE","summary":"Test proposal","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
+                        HttpStatusCode.Created);
+                default:
+                    return JsonResponse("{}", HttpStatusCode.NotFound);
+            }
+        });
+    }
+
+    private static AgentDownstreamClient CreateService(HttpClient httpClient)
+    {
         var accessor = new HttpContextAccessor
         {
             HttpContext = new DefaultHttpContext()
         };
         accessor.HttpContext.Request.Headers.Authorization = "Bearer test-agent-token";
-        var factory = new RecordingHttpClientFactory(httpClient);
-        var service = new AgentDownstreamClient(
+        return new AgentDownstreamClient(
             accessor,
-            factory,
-            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 17, 0, 0, TimeSpan.Zero)),
+            new RecordingHttpClientFactory(httpClient),
+            new FixedTimeProvider(FixedUtcNow),
             NullLogger<AgentDownstreamClient>.Instance);
-
-        var result = await service.GetMyBalancesAsync(null, CancellationToken.None);
-
-        Assert.Equal("/api/v1/leave-balances/mine?year=2026", handler.RequestUri?.PathAndQuery);
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal(2026, json.RootElement.GetProperty("year").GetInt32());
-        var balances = json.RootElement.GetProperty("balances");
-        Assert.Single(balances.EnumerateArray());
-        Assert.Equal(2026, balances[0].GetProperty("year").GetInt32());
     }
+
+    private static HttpClient CreateHttpClient(TestHandler handler) => new(handler)
+    {
+        BaseAddress = new Uri("http://services.test")
+    };
+
+    private static HttpResponseMessage JsonResponse(
+        string json,
+        HttpStatusCode statusCode = HttpStatusCode.OK) =>
+        new(statusCode)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        };
 
     private sealed class RecordingHttpClientFactory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;
     }
 
-    private sealed class RecordingHandler : HttpMessageHandler
+    private sealed class TestHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
-        public Uri? RequestUri { get; private set; }
+        public string? LastPathAndQuery { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        public string? FirstPathAndQuery { get; private set; }
+
+        public string? PendingActionBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            RequestUri = request.RequestUri;
-            const string responseJson =
-                """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":0,"available":12},{"leaveTypeId":1,"year":2023,"entitled":10,"used":0,"pending":0,"available":10}]""";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            LastPathAndQuery = request.RequestUri?.PathAndQuery;
+            FirstPathAndQuery ??= LastPathAndQuery;
+            if (request.RequestUri?.AbsolutePath == "/api/v1/agent-actions" &&
+                request.Method == HttpMethod.Post)
             {
-                Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
-            });
+                PendingActionBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            }
+
+            return await send(request, cancellationToken);
         }
     }
 

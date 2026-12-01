@@ -123,7 +123,21 @@ export function AgentChatWidget() {
           ? 'pending'
           : undefined,
       };
-      setEntries((current) => [...current, assistantEntry]);
+      const actionOutcome = response.actionOutcome;
+      setEntries((current) => [
+        ...current.map((item) => {
+          if (!actionOutcome || item.pendingAction?.id !== actionOutcome.actionId) {
+            return item;
+          }
+
+          return {
+            ...item,
+            actionState: actionOutcome.status,
+            actionResult: actionOutcome.status === 'succeeded' ? response.text : undefined,
+          };
+        }),
+        assistantEntry,
+      ]);
       if (!isOpenRef.current) setHasUnread(true);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
@@ -156,10 +170,8 @@ export function AgentChatWidget() {
       const agentToken = await getAgentToken();
       await confirmAgentAction(agentToken, entry.pendingAction.id);
       confirmed = true;
-      const result = await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = result.leaveRequestId
-        ? 'Đã tạo đơn nghỉ thành công. Mã đơn: ' + result.leaveRequestId
-        : 'Đã tạo đơn nghỉ thành công.';
+      await executeAgentAction(agentToken, entry.pendingAction.id);
+      const resultText = 'Đơn nghỉ đã được tạo thành công.';
       setEntries((current) => current.map((item) => item.id === entry.id
         ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
         : item));

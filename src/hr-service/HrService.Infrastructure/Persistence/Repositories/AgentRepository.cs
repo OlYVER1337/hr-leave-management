@@ -1,3 +1,4 @@
+using System.Data;
 using HrService.Application.Abstractions;
 using HrService.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -111,6 +112,71 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
         return existing.Status == AgentActionStatus.Expired
             ? ConfirmAgentActionResult.Expired
             : ConfirmAgentActionResult.AlreadyUsed;
+    }
+
+    public async Task<(ConfirmAgentActionResult Result, Guid? ActionId)> ConfirmSinglePendingActionAsync(
+        Guid employeeId,
+        Guid sid,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var pendingActions = await context.PendingAgentActions
+            .Where(action =>
+                action.EmployeeId == employeeId &&
+                action.SessionSid == sid &&
+                action.ActionType == "LEAVE_CREATE" &&
+                action.Status == AgentActionStatus.Pending &&
+                action.ExpiresAtUtc > utcNow)
+            .Select(action => action.Id)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        if (pendingActions.Count > 1)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return (ConfirmAgentActionResult.AmbiguousPending, null);
+        }
+
+        if (pendingActions.Count == 0)
+        {
+            var expiredCount = await context.PendingAgentActions
+                .Where(action =>
+                    action.EmployeeId == employeeId &&
+                    action.SessionSid == sid &&
+                    action.ActionType == "LEAVE_CREATE" &&
+                    action.Status == AgentActionStatus.Pending &&
+                    action.ExpiresAtUtc <= utcNow)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(action => action.Status, AgentActionStatus.Expired),
+                    cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (
+                expiredCount > 0 ? ConfirmAgentActionResult.Expired : ConfirmAgentActionResult.NotFound,
+                null);
+        }
+
+        var actionId = pendingActions[0];
+        var updated = await context.PendingAgentActions
+            .Where(action =>
+                action.Id == actionId &&
+                action.EmployeeId == employeeId &&
+                action.SessionSid == sid &&
+                action.Status == AgentActionStatus.Pending &&
+                action.ExpiresAtUtc > utcNow)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(action => action.Status, AgentActionStatus.Confirmed)
+                    .SetProperty(action => action.ConfirmedAtUtc, utcNow),
+                cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return updated == 1
+            ? (ConfirmAgentActionResult.Confirmed, actionId)
+            : (ConfirmAgentActionResult.AlreadyUsed, null);
     }
 
     public async Task<ConfirmAgentActionResult> CancelPendingActionAsync(

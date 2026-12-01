@@ -75,6 +75,69 @@ public sealed class AgentExecutionServiceTests
     }
 
     [Fact]
+    public async Task ConfirmPendingAndExecuteAsync_ReportsSuccessOnlyAfterLeaveCreatedAndResultRecorded()
+    {
+        var actionId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var resultRecorded = false;
+        var factory = new StubHttpClientFactory(async (clientName, request, cancellationToken) =>
+        {
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath == "/api/v1/agent-actions/confirm-pending")
+            {
+                return JsonResponse(HttpStatusCode.OK, new { id = actionId });
+            }
+
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/confirmed", StringComparison.Ordinal))
+            {
+                var payload = JsonSerializer.Serialize(new
+                {
+                    LeaveTypeId = 2,
+                    StartDate = new DateOnly(2026, 12, 2),
+                    EndDate = new DateOnly(2026, 12, 4),
+                    Reason = "Bị bệnh"
+                });
+                return JsonResponse(HttpStatusCode.OK, new
+                {
+                    Id = actionId,
+                    ActionType = "LEAVE_CREATE",
+                    Payload = payload
+                });
+            }
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath == "/api/v1/leave-requests")
+            {
+                return JsonResponse(HttpStatusCode.Created, new { id = leaveRequestId });
+            }
+
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/result", StringComparison.Ordinal))
+            {
+                resultRecorded = true;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {clientName} {request.RequestUri}");
+        });
+        var service = new AgentExecutionService(
+            factory,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentExecutionService>.Instance);
+
+        var result = await service.ConfirmPendingAndExecuteAsync(
+            "Bearer test-agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("Đơn nghỉ của bạn đã được tạo thành công.", result.Message);
+        Assert.Equal(actionId, result.ActionOutcome?.ActionId);
+        Assert.Equal("succeeded", result.ActionOutcome?.Status);
+        Assert.DoesNotContain(actionId.ToString(), result.Message);
+        Assert.DoesNotContain(leaveRequestId.ToString(), result.Message);
+        Assert.True(resultRecorded);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DoesNotCallLeaveWhenActionIsNotConfirmed()
     {
         var leaveCalled = false;

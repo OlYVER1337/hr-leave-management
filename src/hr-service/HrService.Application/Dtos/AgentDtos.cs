@@ -12,14 +12,23 @@ public sealed class CreatePendingLeaveActionRequest
     [Range(1, int.MaxValue)]
     public int LeaveTypeId { get; init; }
 
+    [Required]
+    [StringLength(100, MinimumLength = 1)]
+    public string LeaveTypeName { get; init; } = string.Empty;
+
     public DateOnly StartDate { get; init; }
 
     public DateOnly EndDate { get; init; }
+
+    [Range(typeof(decimal), "0.01", "366")]
+    public decimal WorkingDays { get; init; }
 
     [Required]
     [StringLength(1000, MinimumLength = 1)]
     public string Reason { get; init; } = string.Empty;
 }
+
+public sealed record AgentPendingActionConfirmationResponse(Guid Id);
 
 public sealed record PendingAgentActionResponse(
     Guid Id,

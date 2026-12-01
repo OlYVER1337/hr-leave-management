@@ -30,6 +30,8 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
             return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/leave-catalog")
             return true;
+        if (HttpMethods.IsGet(method) && path == "/api/v1/leave-types")
+            return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/leave-policies")
             return true;
         if (HttpMethods.IsGet(method) &&
@@ -52,6 +54,8 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
             return true;
         }
         if (HttpMethods.IsPost(method) && path == "/api/v1/agent-actions")
+            return true;
+        if (HttpMethods.IsPost(method) && path == "/api/v1/agent-actions/confirm-pending")
             return true;
 
         if (!path.StartsWithSegments("/api/v1/agent-actions", out var remainder))

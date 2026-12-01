@@ -57,7 +57,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
-builder.Services.AddSingleton<IChatClient>(_ => new OllamaApiClient(ollamaBaseUrl, ollamaModel));
+builder.Services.AddSingleton(_ => new HttpClient
+{
+    BaseAddress = ollamaBaseUrl,
+    Timeout = TimeSpan.FromMinutes(4)
+});
+builder.Services.AddSingleton<IChatClient>(serviceProvider =>
+    new OllamaApiClient(
+        serviceProvider.GetRequiredService<HttpClient>(),
+        ollamaModel));
 builder.Services.AddHttpClient(AgentHttpClients.Hr, client =>
 {
     client.BaseAddress = hrServiceUrl;
@@ -69,6 +77,7 @@ builder.Services.AddHttpClient(AgentHttpClients.Leave, client =>
     client.Timeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddScoped<AgentDownstreamClient>();
+builder.Services.AddScoped<IAgentLeaveRequestOrchestrator, AgentLeaveRequestOrchestrator>();
 builder.Services.AddScoped<AgentExecutionService>();
 builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
     new McpAgentSessionFactory(

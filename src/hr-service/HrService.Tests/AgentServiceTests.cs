@@ -131,8 +131,10 @@ public sealed class AgentServiceTests
             new CreatePendingLeaveActionRequest
             {
                 LeaveTypeId = 1,
+                LeaveTypeName = "Annual leave",
                 StartDate = new DateOnly(2027, 2, 1),
                 EndDate = new DateOnly(2027, 2, 2),
+                WorkingDays = 2,
                 Reason = "Family matter"
             });
 
@@ -142,7 +144,10 @@ public sealed class AgentServiceTests
         Assert.Contains("\"LeaveTypeId\":1", storedAction.Payload);
         Assert.DoesNotContain("\"token\"", storedAction.Payload, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("\"password\"", storedAction.Payload, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Family matter", response.Summary);
+        Assert.Contains("Annual leave", response.Summary);
+        Assert.Contains("2027-02-01", response.Summary);
+        Assert.Contains("2 ngày làm việc", response.Summary);
+        Assert.Contains("Family matter", response.Summary);
         Assert.Equal("Pending", response.Status);
     }
 
@@ -162,8 +167,10 @@ public sealed class AgentServiceTests
             new CreatePendingLeaveActionRequest
             {
                 LeaveTypeId = 1,
+                LeaveTypeName = "Annual leave",
                 StartDate = new DateOnly(2027, 2, 1),
                 EndDate = new DateOnly(2027, 2, 1),
+                WorkingDays = 1,
                 Reason = "Family matter"
             }));
 
@@ -213,6 +220,81 @@ public sealed class AgentServiceTests
             sid));
 
         Assert.Equal(expectedStatusCode, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConfirmSinglePending_ConfirmsForTheCurrentEmployeeAndSession()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = DateTime.UtcNow.AddMinutes(5)
+            });
+        repository.Setup(item => item.ConfirmSinglePendingActionAsync(
+                employeeId,
+                sid,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ConfirmAgentActionResult.Confirmed, (Guid?)actionId));
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.create", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(DateTimeOffset.UtcNow));
+
+        var confirmedId = await service.ConfirmSinglePendingAsync(employeeId, sid);
+
+        Assert.Equal(actionId, confirmedId);
+        repository.Verify(item => item.ConfirmSinglePendingActionAsync(
+            employeeId,
+            sid,
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmSinglePending_RejectsAmbiguousPendingProposals()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = DateTime.UtcNow.AddMinutes(5)
+            });
+        repository.Setup(item => item.ConfirmSinglePendingActionAsync(
+                employeeId,
+                sid,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ConfirmAgentActionResult.AmbiguousPending, (Guid?)null));
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.create", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(DateTimeOffset.UtcNow));
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.ConfirmSinglePendingAsync(employeeId, sid));
+
+        Assert.Contains("Multiple pending", exception.Message);
     }
 
     private static AuthorizationService CreateAuthorizationService(

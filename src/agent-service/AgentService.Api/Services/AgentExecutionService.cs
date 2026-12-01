@@ -13,6 +13,50 @@ public sealed class AgentExecutionService(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public async Task<AgentChatActionExecution> ConfirmPendingAndExecuteAsync(
+        string authorization,
+        CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(
+            HttpMethod.Post,
+            "/api/v1/agent-actions/confirm-pending",
+            authorization);
+        var (confirmation, statusCode, error) =
+            await SendHrJsonAsync<PendingAgentActionConfirmation>(request, cancellationToken);
+        if (confirmation is null)
+        {
+            var message = statusCode switch
+            {
+                HttpStatusCode.NotFound =>
+                    "Không có đề xuất đơn nghỉ nào đang chờ xác nhận trong phiên này. Chưa tạo đơn.",
+                HttpStatusCode.Conflict =>
+                    "Có nhiều đề xuất đang chờ xác nhận. Hãy xác nhận từng đề xuất bằng nút trên thẻ; chưa tạo đơn nào.",
+                HttpStatusCode.Gone =>
+                    "Đề xuất đã hết hạn. Hãy tạo đề xuất mới nếu bạn vẫn muốn nghỉ.",
+                _ => error ?? "Không thể xác nhận đề xuất. Chưa tạo đơn."
+            };
+            return new AgentChatActionExecution(message, null);
+        }
+
+        var execution = await ExecuteAsync(
+            confirmation.Id,
+            authorization,
+            cancellationToken);
+        if (execution.Response is { Status: "succeeded" })
+        {
+            return new AgentChatActionExecution(
+                "Đơn nghỉ của bạn đã được tạo thành công.",
+                new AgentChatActionOutcome(confirmation.Id, "succeeded"));
+        }
+
+        var outcomeStatus = execution.ErrorCode is "leave_result_unknown" or "action_result_unavailable"
+            ? "unknown"
+            : "failed";
+        return new AgentChatActionExecution(
+            execution.Message ?? "Không thể hoàn tất đề xuất. Chưa xác nhận được kết quả tạo đơn.",
+            new AgentChatActionOutcome(confirmation.Id, outcomeStatus));
+    }
+
     public async Task<AgentExecutionResult> ExecuteAsync(
         Guid actionId,
         string authorization,
@@ -332,6 +376,8 @@ public sealed class AgentExecutionService(
 
     private sealed record ConfirmedAgentAction(Guid Id, string ActionType, string Payload);
 
+    private sealed record PendingAgentActionConfirmation(Guid Id);
+
     private sealed record ConfirmedLeavePayload(
         int LeaveTypeId,
         DateOnly StartDate,
@@ -350,6 +396,10 @@ public sealed class AgentExecutionService(
         HttpResponseMessage? Response,
         int FailureStatusCode);
 }
+
+public sealed record AgentChatActionExecution(
+    string Message,
+    AgentChatActionOutcome? ActionOutcome);
 
 public sealed record AgentExecutionResult(
     int StatusCode,
