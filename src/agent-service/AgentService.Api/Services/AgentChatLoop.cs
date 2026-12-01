@@ -9,6 +9,7 @@ namespace AgentService.Api.Services;
 
 public sealed class AgentChatLoop(
     IChatClient chatClient,
+    ILeaveRequestOrchestrator leaveRequestOrchestrator,
     IAgentMcpSessionFactory mcpSessionFactory,
     IAgentLeaveRequestOrchestrator leaveRequestOrchestrator,
     AgentExecutionService executionService,
@@ -36,7 +37,7 @@ public sealed class AgentChatLoop(
 
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
-        "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, ID nội bộ, UUID, mã kỹ thuật hoặc thời gian UTC. " +
+        "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. " +
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +

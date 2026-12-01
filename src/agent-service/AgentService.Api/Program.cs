@@ -78,6 +78,7 @@ builder.Services.AddHttpClient(AgentHttpClients.Leave, client =>
 });
 builder.Services.AddScoped<AgentDownstreamClient>();
 builder.Services.AddScoped<IAgentLeaveRequestOrchestrator, AgentLeaveRequestOrchestrator>();
+builder.Services.AddScoped<ILeaveRequestOrchestrator, LeaveRequestOrchestrator>();
 builder.Services.AddScoped<AgentExecutionService>();
 builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
     new McpAgentSessionFactory(

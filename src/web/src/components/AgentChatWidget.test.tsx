@@ -96,7 +96,7 @@ describe('AgentChatWidget', () => {
       expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-2');
       expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-2');
     });
-    expect(await screen.findByText('Đơn nghỉ đã được tạo thành công.')).toBeInTheDocument();
+    expect(await screen.findByText('Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.')).toBeInTheDocument();
     expect(screen.queryByText(/leave-123/)).not.toBeInTheDocument();
   });
 
