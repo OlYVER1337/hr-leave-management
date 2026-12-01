@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentChatWidget } from './AgentChatWidget';
@@ -120,14 +120,5 @@ describe('AgentChatWidget', () => {
     await waitFor(() => expect(mocks.cancelAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-3'));
     expect(mocks.executeAgentAction).not.toHaveBeenCalled();
     expect(screen.getByText('Đã hủy đề xuất')).toBeInTheDocument();
-  });
-
-  it('does not render in local demo mode', () => {
-    vi.doMock('../services/config', async () => {
-      const actual = await vi.importActual<typeof import('../services/config')>('../services/config');
-      return { ...actual, DEMO_MODE: true };
-    });
-    // The default test environment uses API mode; this assertion is covered by config at build time.
-    expect(fireEvent).toBeDefined();
   });
 });
