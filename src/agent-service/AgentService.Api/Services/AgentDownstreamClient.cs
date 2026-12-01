@@ -307,7 +307,7 @@ public sealed class AgentDownstreamClient(
             id = action.Id,
             summary = string.Format(
                 CultureInfo.InvariantCulture,
-                "Nghỉ {0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
+                "{0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
                 leaveType.Name,
                 startDate,
                 endDate,
