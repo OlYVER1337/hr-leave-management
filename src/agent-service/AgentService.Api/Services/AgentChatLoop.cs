@@ -9,7 +9,6 @@ namespace AgentService.Api.Services;
 
 public sealed class AgentChatLoop(
     IChatClient chatClient,
-    ILeaveRequestOrchestrator leaveOrchestrator,
     IAgentMcpSessionFactory mcpSessionFactory,
     AgentExecutionService executionService,
     AgentHostOptions options,
@@ -42,8 +41,15 @@ public sealed class AgentChatLoop(
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
         "Với ngày tương đối hoặc thứ trong tuần, truyền nguyên cụm người dùng nói vào công cụ; backend tự chuẩn hóa theo ngày hiện tại Việt Nam. Không tự tính hoặc đoán ngày. " +
         "Khi giải thích ngày trong hội thoại, chỉ dùng ngày cụ thể được cung cấp trong hướng dẫn hệ thống; không tự suy luận lịch. " +
-        "Đề xuất nghỉ phép do bộ điều phối nghiệp vụ phía máy chủ xử lý, không do model tự gọi công cụ. Không khẳng định đã tạo đề xuất hoặc đơn nghỉ nếu máy chủ chưa trả thẻ xác nhận hoặc kết quả thực thi. " +
-        "Nếu thiếu loại nghỉ, ngày bắt đầu, ngày kết thúc hoặc lý do, đọc lại toàn bộ hội thoại và chỉ hỏi các thông tin còn thiếu; hỏi tất cả mục còn thiếu trong một lần, không hỏi lại dữ liệu người dùng đã cung cấp. " +
+        "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
+        "Nếu người dùng chỉ hỏi cách tạo đơn, hãy hướng dẫn ngắn gọn và hỏi họ muốn bắt đầu tạo đơn hay không; không tự tạo đề xuất. " +
+        "Khi người dùng muốn tạo đơn, tổng hợp loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ tất cả tin nhắn; thông tin mới được nêu rõ sẽ thay thế thông tin cũ tương ứng. " +
+        "Phải có loại nghỉ do người dùng chọn rõ ràng; tuyệt đối không suy ra loại nghỉ từ lý do (ví dụ lý do bị ốm không tự biến phép năm thành nghỉ ốm). " +
+        "Nếu thiếu hoặc mơ hồ bất kỳ trường nào, hãy hỏi tự nhiên đúng phần còn thiếu, không hỏi lại dữ liệu đã rõ và không gọi công cụ chuẩn bị đề xuất. " +
+        "Khi đủ cả bốn trường rõ ràng, gọi công cụ chuẩn bị đề xuất đúng một lần. Gửi cụm ngày người dùng nói (ví dụ ngày mai, 2/12, thứ sáu tuần này) để backend tự chuẩn hóa; không tự tính ngày hoặc ngày làm việc. " +
+        "Không cần tra cứu danh mục loại nghỉ riêng trước khi chuẩn bị; backend sẽ đối chiếu tên loại nghỉ với danh mục HR. " +
+        "Công cụ chuẩn bị đề xuất chỉ kiểm tra nghiệp vụ và tạo đề xuất chờ xác nhận, không tạo đơn nghỉ thật. Chỉ thông báo có đề xuất khi công cụ trả kết quả hợp lệ; người dùng phải xác nhận riêng trước khi tạo đơn. " +
+        "Nếu công cụ từ chối vì số dư, trùng lịch hoặc quy tắc nghiệp vụ, hãy giải thích đúng kết quả công cụ, không lặp lại cùng yêu cầu và không khẳng định đã tạo đơn. " +
         "Dùng công cụ tính toán cho phép tính hoặc so sánh số; không tính nhẩm. " +
         "Tin nhắn xác nhận chỉ thực hiện khi có đúng một đề xuất còn hạn của tài khoản và phiên hiện tại; chỉ báo thành công nếu Leave Service xác nhận đã tạo đơn.";
 
@@ -61,15 +67,6 @@ public sealed class AgentChatLoop(
                 "completed",
                 confirmation.Message,
                 ActionOutcome: confirmation.ActionOutcome);
-        }
-
-        var leaveRequestResponse = await leaveOrchestrator.TryHandleAsync(
-            request.Messages,
-            authorization,
-            cancellationToken);
-        if (leaveRequestResponse is not null)
-        {
-            return leaveRequestResponse;
         }
 
         IAgentMcpSession toolsSession;
@@ -114,17 +111,14 @@ public sealed class AgentChatLoop(
                     : ChatRole.User,
                 message.Content)));
 
-        var availableTools = toolsSession.Tools
-            .Where(tool => !string.Equals(
-                tool.Name,
-                "propose_create_leave_request",
-                StringComparison.Ordinal))
-            .ToArray();
+        var availableTools = toolsSession.Tools.ToArray();
         var chatOptions = new ChatOptions
         {
             Tools = availableTools.Cast<AITool>().ToList(),
             MaxOutputTokens = 256
         };
+
+        var attemptedProposalArguments = new HashSet<string>(StringComparer.Ordinal);
 
         for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
         {
@@ -193,6 +187,15 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
+                else if (call.Name == "propose_create_leave_request" &&
+                         !attemptedProposalArguments.Add(JsonSerializer.Serialize(
+                             call.Arguments.OrderBy(argument => argument.Key, StringComparer.Ordinal)
+                                 .ToDictionary(argument => argument.Key, argument => argument.Value))))
+                {
+                    toolResult = ToolError(
+                        "duplicate_proposal_attempt",
+                        "Thông tin này đã được kiểm tra. Hãy giải thích kết quả trước đó hoặc yêu cầu người dùng thay đổi thông tin; không gọi lại cùng đề xuất.");
+                }
                 else
                 {
                     var arguments = new AIFunctionArguments();
@@ -215,8 +218,29 @@ public sealed class AgentChatLoop(
                     }
 
                     var resultText = ToResultText(toolResult);
+                    if (call.Name == "propose_create_leave_request")
+                    {
+                        if (TryReadPendingAction(resultText, out var pendingAction))
+                        {
+                            return new AgentChatResponse(
+                                "awaiting_confirmation",
+                                "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                                pendingAction);
+                        }
+
+                        if (TryReadToolErrorMessage(resultText) is null)
+                        {
+                            logger.LogError("The proposal tool returned an invalid response.");
+                            throw new AgentChatLoopException(
+                                "invalid_proposal_response",
+                                "Không thể xác minh kết quả chuẩn bị đơn nghỉ. Chưa tạo đơn.",
+                                StatusCodes.Status502BadGateway);
+                        }
+                    }
+
                     var toolErrorMessage = TryReadToolErrorMessage(resultText);
-                    if (toolErrorMessage is not null)
+                    if (toolErrorMessage is not null &&
+                        call.Name != "propose_create_leave_request")
                     {
                         return new AgentChatResponse(
                             "completed",
@@ -338,6 +362,43 @@ public sealed class AgentChatLoop(
 
         value = default;
         return false;
+    }
+
+    private static bool TryReadPendingAction(
+        string result,
+        out AgentPendingActionCard? pendingAction)
+    {
+        pendingAction = null;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                status.GetString() != "awaiting_confirmation" ||
+                !root.TryGetProperty("id", out var idElement) ||
+                !idElement.TryGetGuid(out var id) ||
+                !root.TryGetProperty("summary", out var summaryElement) ||
+                summaryElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty("expiresAtUtc", out var expiryElement) ||
+                !expiryElement.TryGetDateTime(out var expiry) ||
+                !root.TryGetProperty("actionStatus", out var actionStatusElement) ||
+                actionStatusElement.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            pendingAction = new AgentPendingActionCard(
+                id,
+                summaryElement.GetString() ?? string.Empty,
+                expiry,
+                actionStatusElement.GetString() ?? "Pending");
+            return !string.IsNullOrWhiteSpace(pendingAction.Summary);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static string? TryReadToolErrorMessage(string result)

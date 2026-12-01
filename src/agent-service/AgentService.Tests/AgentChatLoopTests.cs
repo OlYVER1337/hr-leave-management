@@ -12,38 +12,7 @@ namespace AgentService.Tests;
 public sealed class AgentChatLoopTests
 {
     [Fact]
-    public async Task RunAsync_UsesLeaveRequestOrchestratorWithoutCallingModelOrMcp()
-    {
-        var expected = new AgentChatResponse(
-            "completed",
-            "Để tạo đề xuất nghỉ phép, vui lòng bổ sung: ngày bắt đầu.");
-        var orchestrator = new Mock<ILeaveRequestOrchestrator>();
-        orchestrator
-            .Setup(service => service.TryHandleAsync(
-                It.IsAny<IReadOnlyList<AgentChatMessage>>(),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expected);
-        var chatClient = new Mock<IChatClient>();
-        var factory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            factory,
-            new AgentHostOptions(),
-            leaveRequestOrchestrator: orchestrator.Object);
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Tạo đơn nghỉ phép")]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
-        Assert.Equal(expected, result);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(factory.Authorization);
-    }
-
-    [Fact]
-    public async Task RunAsync_DoesNotExposeProposalToolToLanguageModel()
+    public async Task RunAsync_ExposesProposalToolToLanguageModel()
     {
         var proposal = AIFunctionFactory.Create(
             (string leaveTypeName, string startDate, string endDate, string reason) =>
@@ -61,7 +30,7 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, options, _) =>
             {
                 var tools = options.Tools!.OfType<AIFunction>().ToArray();
-                Assert.DoesNotContain(tools, tool => tool.Name == "propose_create_leave_request");
+                Assert.Contains(tools, tool => tool.Name == "propose_create_leave_request");
                 Assert.Contains(tools, tool => tool.Name == "get_my_balances");
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Xin chào.")));
@@ -77,6 +46,151 @@ public sealed class AgentChatLoopTests
         Assert.Equal("completed", result.Status);
         Assert.Equal("Xin chào.", result.Text);
         Assert.Equal("Bearer agent-token", factory.Authorization);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReturnsModelQuestionWhenLeaveDetailsAreMissing()
+    {
+        var proposalCalls = 0;
+        var proposal = AIFunctionFactory.Create(
+            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            {
+                proposalCalls++;
+                return """{"status":"awaiting_confirmation"}""";
+            },
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn muốn dùng loại nghỉ nào và dự định nghỉ từ ngày nào đến ngày nào?")));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn tạo đơn nghỉ.")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Bạn muốn dùng loại nghỉ nào", result.Text);
+        Assert.Equal(0, proposalCalls);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReturnsPendingCardWhenModelChoosesToPrepareCompleteLeaveRequest()
+    {
+        var proposalCalls = 0;
+        const string actionId = "674faee8-c0c8-41d6-bc75-f427458c983d";
+        var proposal = AIFunctionFactory.Create(
+            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            {
+                proposalCalls++;
+                Assert.Equal("Nghỉ phép năm", leaveTypeName);
+                Assert.Equal("ngày mai", startDate);
+                Assert.Equal("10/12", endDate);
+                Assert.Equal("bị ốm", reason);
+                return """
+                    {
+                      "status":"awaiting_confirmation",
+                      "id":"674faee8-c0c8-41d6-bc75-f427458c983d",
+                      "summary":"Nghỉ phép năm từ 2026-12-02 đến 2026-12-10 (7 ngày làm việc). Lý do: bị ốm",
+                      "expiresAtUtc":"2026-12-01T10:00:00Z",
+                      "actionStatus":"Pending"
+                    }
+                    """;
+            },
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "proposal-call",
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeName"] = "Nghỉ phép năm",
+                ["startDate"] = "ngày mai",
+                ["endDate"] = "10/12",
+                ["reason"] = "bị ốm"
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero)));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Tôi muốn nghỉ phép năm từ ngày mai đến 10/12, lý do bị ốm.")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("awaiting_confirmation", result.Status);
+        Assert.NotNull(result.PendingAction);
+        Assert.Equal(Guid.Parse(actionId), result.PendingAction.Id);
+        Assert.Contains("Nghỉ phép năm", result.PendingAction.Summary);
+        Assert.Contains("xác nhận", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, proposalCalls);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReturnsProposalValidationErrorToModelForNaturalResponse()
+    {
+        IReadOnlyList<ChatMessage>? secondTurnMessages = null;
+        var proposal = AIFunctionFactory.Create(
+            (string leaveTypeName, string startDate, string endDate, string reason) =>
+                """{"status":"error","code":"insufficient_balance","message":"Số dư phép năm không đủ cho 7 ngày làm việc."}""",
+            "propose_create_leave_request");
+        var chatClient = new Mock<IChatClient>();
+        var responseCount = 0;
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
+            {
+                responseCount++;
+                if (responseCount == 1)
+                {
+                    return Task.FromResult(new ChatResponse(CreateToolCall(
+                        "proposal-call",
+                        "propose_create_leave_request",
+                        new Dictionary<string, object?>
+                        {
+                            ["leaveTypeName"] = "Nghỉ phép năm",
+                            ["startDate"] = "2026-12-02",
+                            ["endDate"] = "2026-12-10",
+                            ["reason"] = "bị ốm"
+                        })));
+                }
+
+                secondTurnMessages = messages.ToArray();
+                return Task.FromResult(new ChatResponse(
+                    new ChatMessage(ChatRole.Assistant, "Số dư phép năm hiện không đủ cho 7 ngày làm việc nên tôi chưa tạo đề xuất.")));
+            });
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Tôi muốn nghỉ phép năm từ 02/12 đến 10/12, lý do bị ốm.")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Null(result.PendingAction);
+        Assert.Contains("Số dư phép năm hiện không đủ", result.Text);
+        Assert.Equal(2, responseCount);
+        Assert.Contains(
+            secondTurnMessages!,
+            message => message.Role == ChatRole.Tool &&
+                       message.Contents.OfType<FunctionResultContent>().Any());
     }
 
     [Fact]
@@ -376,11 +490,9 @@ public sealed class AgentChatLoopTests
         IAgentMcpSessionFactory sessionFactory,
         AgentHostOptions options,
         TimeProvider? timeProvider = null,
-        AgentExecutionService? executionService = null,
-        ILeaveRequestOrchestrator? leaveRequestOrchestrator = null) =>
+        AgentExecutionService? executionService = null) =>
         new(
             chatClient,
-            leaveRequestOrchestrator ?? new FakeLeaveRequestOrchestrator(),
             sessionFactory,
             executionService ?? new AgentExecutionService(
                 new NotFoundHttpClientFactory(),
@@ -408,14 +520,6 @@ public sealed class AgentChatLoopTests
         new(
             ChatRole.Assistant,
             [new FunctionCallContent(callId, name, arguments)]);
-
-    private sealed class FakeLeaveRequestOrchestrator(AgentChatResponse? response = null) : ILeaveRequestOrchestrator
-    {
-        public Task<AgentChatResponse?> TryHandleAsync(
-            IReadOnlyList<AgentChatMessage> messages,
-            string authorization,
-            CancellationToken cancellationToken) => Task.FromResult(response);
-    }
 
     private sealed class FakeMcpSessionFactory(params AIFunction[] tools) : IAgentMcpSessionFactory
     {
