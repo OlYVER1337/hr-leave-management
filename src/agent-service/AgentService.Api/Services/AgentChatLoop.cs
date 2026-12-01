@@ -9,7 +9,7 @@ namespace AgentService.Api.Services;
 
 public sealed class AgentChatLoop(
     IChatClient chatClient,
-    ILeaveRequestOrchestrator leaveRequestOrchestrator,
+    ILeaveRequestOrchestrator leaveOrchestrator,
     IAgentMcpSessionFactory mcpSessionFactory,
     AgentExecutionService executionService,
     AgentHostOptions options,
@@ -63,7 +63,7 @@ public sealed class AgentChatLoop(
                 ActionOutcome: confirmation.ActionOutcome);
         }
 
-        var leaveRequestResponse = await leaveRequestOrchestrator.TryHandleAsync(
+        var leaveRequestResponse = await leaveOrchestrator.TryHandleAsync(
             request.Messages,
             authorization,
             cancellationToken);
