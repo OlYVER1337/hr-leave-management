@@ -16,9 +16,11 @@ public sealed class LeaveRequestIntentParserTests
         var messages = new AgentChatMessage[]
         {
             new("user", "Hướng dẫn tôi tạo đơn nghỉ phép"),
-            new("assistant", "Để tạo đơn nghỉ, vui lòng cung cấp thông tin."),
+            new("assistant", "Vui lòng cung cấp tên loại nghỉ phép, ngày bắt đầu, ngày kết thúc và lý do nghỉ."),
             new("user", $"nghỉ phép năm, bắt đầu từ mai đến ngày 12/12, {reasonMessage}")
         };
+
+        Assert.True(LeaveRequestIntentParser.ShouldHandle(messages));
 
         var draft = LeaveRequestIntentParser.Parse(messages, Today);
 
