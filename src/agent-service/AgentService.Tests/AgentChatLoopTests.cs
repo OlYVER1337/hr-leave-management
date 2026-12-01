@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using AgentService.Api.Services;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -39,13 +41,70 @@ public sealed class AgentChatLoopTests
         var loop = CreateLoop(chatClient.Object, factory, new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Xin chào")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Bạn hỗ trợ những chức năng nào?")]),
             "Bearer agent-token",
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
         Assert.Equal("Xin chào.", result.Text);
         Assert.Equal("Bearer agent-token", factory.Authorization);
+    }
+
+    [Fact]
+    public async Task RunAsync_RespondsToHelloWithoutCallingModelOrMcp()
+    {
+        var chatClient = new Mock<IChatClient>();
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Chào bạn", result.Text);
+        Assert.Contains("tra cứu số dư phép", result.Text);
+        Assert.Empty(chatClient.Invocations);
+        Assert.Null(sessionFactory.Authorization);
+    }
+
+    [Theory]
+    [InlineData("kiểm tra số ngày ngỉ dư của tôi", 2026)]
+    [InlineData("Kiểm tra số dư phép năm nay của tôi", 2026)]
+    [InlineData("Kiểm tra số dư phép năm 2027 của tôi", 2027)]
+    public async Task RunAsync_RoutesBalanceQuestionsDirectlyToDownstreamClient(
+        string userMessage,
+        int expectedYear)
+    {
+        var timeProvider = new FixedTimeProvider(
+            new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero));
+        var chatClient = new Mock<IChatClient>();
+        var sessionFactory = new FakeMcpSessionFactory();
+        var downstreamClient = CreateBalanceDownstreamClient(timeProvider);
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions(),
+            timeProvider,
+            downstreamClient: downstreamClient);
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains($"Năm {expectedYear}", result.Text);
+        Assert.Contains("Nghỉ phép năm: còn 10 ngày", result.Text);
+        Assert.Contains("được cấp 15", result.Text);
+        Assert.Contains("đã dùng 2", result.Text);
+        Assert.Contains("đang chờ 3", result.Text);
+        Assert.Empty(chatClient.Invocations);
+        Assert.Null(sessionFactory.Authorization);
     }
 
     [Fact]
@@ -228,7 +287,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Số dư của tôi?")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Tìm thông tin loại nghỉ phù hợp")]),
             "Bearer agent-token",
             CancellationToken.None);
 
@@ -266,7 +325,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Đọc dữ liệu quyền lợi của tôi")]),
             "Bearer agent-token",
             CancellationToken.None);
 
@@ -314,7 +373,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Đọc dữ liệu quyền lợi của tôi")]),
             "Bearer agent-token",
             CancellationToken.None);
 
@@ -343,7 +402,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Đọc dữ liệu quyền lợi của tôi")]),
             "Bearer agent-token",
             CancellationToken.None);
 
@@ -551,7 +610,7 @@ public sealed class AgentChatLoopTests
 
         var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
             loop.RunAsync(
-                new AgentChatRequest([new AgentChatMessage("user", "Số dư của tôi?")]),
+                new AgentChatRequest([new AgentChatMessage("user", "Tìm thông tin loại nghỉ phù hợp")]),
                 "Bearer agent-token",
                 CancellationToken.None));
 
@@ -566,16 +625,64 @@ public sealed class AgentChatLoopTests
         IAgentMcpSessionFactory sessionFactory,
         AgentHostOptions options,
         TimeProvider? timeProvider = null,
-        AgentExecutionService? executionService = null) =>
+        AgentExecutionService? executionService = null,
+        AgentDownstreamClient? downstreamClient = null) =>
         new(
             chatClient,
             sessionFactory,
+            downstreamClient ?? CreateDownstreamClient(
+                new NotFoundHttpClientFactory(),
+                timeProvider ?? TimeProvider.System),
             executionService ?? new AgentExecutionService(
                 new NotFoundHttpClientFactory(),
                 NullLogger<AgentExecutionService>.Instance),
             options,
             timeProvider ?? TimeProvider.System,
             NullLogger<AgentChatLoop>.Instance);
+
+    private static AgentDownstreamClient CreateDownstreamClient(
+        IHttpClientFactory httpClientFactory,
+        TimeProvider timeProvider)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer agent-token";
+        return new AgentDownstreamClient(
+            new HttpContextAccessor { HttpContext = context },
+            httpClientFactory,
+            timeProvider,
+            NullLogger<AgentDownstreamClient>.Instance);
+    }
+
+    private static AgentDownstreamClient CreateBalanceDownstreamClient(TimeProvider timeProvider)
+    {
+        const string activeLeaveTypesJson =
+            """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true}]""";
+        var httpClientFactory = new DelegateHttpClientFactory(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/v1/leave-balances/mine")
+            {
+                var year = int.Parse(
+                    request.RequestUri.Query.Split('=', StringSplitOptions.RemoveEmptyEntries).Last(),
+                    System.Globalization.CultureInfo.InvariantCulture);
+                var json = $"""[{"leaveTypeId":1,"year":{{year}},"entitled":15,"used":2,"pending":3,"available":10}]""";
+                return JsonResponse(json);
+            }
+
+            return request.RequestUri.AbsolutePath == "/api/v1/leave-types"
+                ? JsonResponse(activeLeaveTypesJson)
+                : JsonResponse("{}", HttpStatusCode.NotFound);
+        });
+
+        return CreateDownstreamClient(httpClientFactory, timeProvider);
+    }
+
+    private static HttpResponseMessage JsonResponse(
+        string json,
+        HttpStatusCode statusCode = HttpStatusCode.OK) =>
+        new(statusCode)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
 
     private static Mock<IChatClient> CreateChatClient(ChatResponse response)
     {
@@ -620,6 +727,25 @@ public sealed class AgentChatLoopTests
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private sealed class DelegateHttpClientFactory(
+        Func<HttpRequestMessage, HttpResponseMessage> createResponse) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) =>
+            new(new DelegateHttpMessageHandler(createResponse))
+            {
+                BaseAddress = new Uri("http://services.test")
+            };
+    }
+
+    private sealed class DelegateHttpMessageHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> createResponse) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(createResponse(request));
     }
 
     private sealed class NotFoundHttpClientFactory : IHttpClientFactory
