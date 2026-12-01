@@ -158,7 +158,8 @@ public sealed class AgentDownstreamClientTests
 
         using var response = JsonDocument.Parse(result);
         Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
-        Assert.Contains("Nghỉ không lương", response.RootElement.GetProperty("summary").GetString());
+        Assert.StartsWith("Nghỉ không lương từ ", response.RootElement.GetProperty("summary").GetString());
+        Assert.DoesNotContain("Nghỉ Nghỉ", response.RootElement.GetProperty("summary").GetString(), StringComparison.Ordinal);
         Assert.Contains("ngày làm việc", response.RootElement.GetProperty("summary").GetString());
         Assert.Contains("Kiểm thử ngày", response.RootElement.GetProperty("summary").GetString());
         using var proposal = JsonDocument.Parse(handler.PendingActionBody!);
@@ -186,7 +187,8 @@ public sealed class AgentDownstreamClientTests
         using var response = JsonDocument.Parse(result);
         Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
         var summary = response.RootElement.GetProperty("summary").GetString();
-        Assert.Contains("Nghỉ ốm", summary);
+        Assert.StartsWith("Nghỉ ốm từ ", summary);
+        Assert.DoesNotContain("Nghỉ Nghỉ", summary, StringComparison.Ordinal);
         Assert.Contains("2026-12-02", summary);
         Assert.Contains("2026-12-04", summary);
         Assert.Contains("3 ngày làm việc", summary);
