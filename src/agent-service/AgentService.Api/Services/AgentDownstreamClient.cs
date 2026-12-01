@@ -318,6 +318,26 @@ public sealed class AgentDownstreamClient(
         }, JsonOptions);
     }
 
+    public Task<string> ProposeCreateLeaveActionByCodeAsync(
+        string leaveTypeCode,
+        DateOnly startDate,
+        DateOnly endDate,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(leaveTypeCode))
+        {
+            return Task.FromResult(Error("leave_type_not_found", "Không tìm thấy loại nghỉ phù hợp."));
+        }
+
+        return ProposeCreateLeaveActionAsync(
+            leaveTypeCode.Trim(),
+            startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            reason,
+            cancellationToken);
+    }
+
     private async Task<(AgentLeaveRequest[]? Value, string? Error)> GetMyRequestsAsync(
         string authorization,
         CancellationToken cancellationToken)
