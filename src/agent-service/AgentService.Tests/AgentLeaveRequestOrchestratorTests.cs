@@ -57,6 +57,7 @@ public sealed class AgentLeaveRequestOrchestratorTests
         Assert.Equal("awaiting_confirmation", response.Status);
         Assert.NotNull(response.PendingAction);
         Assert.Contains("Nghỉ phép năm", response.PendingAction.Summary);
+        Assert.DoesNotContain("Nghỉ Nghỉ", response.PendingAction.Summary, StringComparison.Ordinal);
         Assert.Contains("2026-12-02", response.PendingAction.Summary);
         Assert.Contains("2026-12-12", response.PendingAction.Summary);
         Assert.Contains("7 ngày làm việc", response.PendingAction.Summary);
