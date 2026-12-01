@@ -249,12 +249,13 @@ public sealed class AgentChatLoop(
 
                     if (call.Name == "get_my_balances")
                     {
-                        if (!TryFormatBalanceResult(resultText, out var balanceMessage))
+                        var hasStructuredBalance = TryFormatBalanceResult(resultText, out var balanceMessage);
+                        if (!hasStructuredBalance &&
+                            !TryGetPlainToolText(resultText, out balanceMessage))
                         {
                             logger.LogWarning(
                                 "The balance tool returned an unsupported payload shape: {PayloadShape}.",
                                 DescribePayloadShape(resultText));
-                            logger.LogError("The balance tool returned an invalid response.");
                             throw new AgentChatLoopException(
                                 "invalid_balance_response",
                                 "Không thể đọc dữ liệu số dư phép. Vui lòng thử lại.",
@@ -442,6 +443,26 @@ public sealed class AgentChatLoop(
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    private static bool TryGetPlainToolText(string result, out string text)
+    {
+        text = result.Trim();
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        // Không bao giờ hiển thị JSON thô hoặc payload kỹ thuật như câu trả lời cho người dùng.
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
         }
     }
 

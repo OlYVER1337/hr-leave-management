@@ -105,6 +105,84 @@ public sealed class AgentDownstreamClient(
             JsonOptions);
     }
 
+    public async Task<string> GetMyBalancesSummaryAsync(
+        int? year,
+        CancellationToken cancellationToken)
+    {
+        var result = await GetMyBalancesAsync(year, cancellationToken);
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("status", out var statusElement) ||
+                statusElement.ValueKind != JsonValueKind.String)
+            {
+                return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
+            }
+
+            var status = statusElement.GetString();
+            if (status == "no_data")
+            {
+                var noDataYear = root.TryGetProperty("year", out var yearElement) &&
+                                 yearElement.TryGetInt32(out var parsedYear)
+                    ? parsedYear
+                    : timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
+                return $"Năm {noDataYear} chưa có dữ liệu số dư phép của bạn.";
+            }
+
+            if (status == "error")
+            {
+                return root.TryGetProperty("message", out var errorMessage) &&
+                       errorMessage.ValueKind == JsonValueKind.String &&
+                       !string.IsNullOrWhiteSpace(errorMessage.GetString())
+                    ? errorMessage.GetString()!
+                    : "Không thể tra cứu số dư phép lúc này. Vui lòng thử lại.";
+            }
+
+            if (status != "ok" ||
+                !root.TryGetProperty("year", out var balanceYearElement) ||
+                !balanceYearElement.TryGetInt32(out var balanceYear) ||
+                !root.TryGetProperty("balances", out var balances) ||
+                balances.ValueKind != JsonValueKind.Array)
+            {
+                return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
+            }
+
+            var lines = new List<string>();
+            foreach (var balance in balances.EnumerateArray())
+            {
+                if (!balance.TryGetProperty("leaveType", out var leaveType) ||
+                    leaveType.ValueKind != JsonValueKind.String ||
+                    !balance.TryGetProperty("available", out var available) ||
+                    !available.TryGetDecimal(out var availableDays) ||
+                    !balance.TryGetProperty("entitled", out var entitled) ||
+                    !entitled.TryGetDecimal(out var entitledDays) ||
+                    !balance.TryGetProperty("used", out var used) ||
+                    !used.TryGetDecimal(out var usedDays) ||
+                    !balance.TryGetProperty("pending", out var pending) ||
+                    !pending.TryGetDecimal(out var pendingDays))
+                {
+                    return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
+                }
+
+                lines.Add(
+                    $"{leaveType.GetString()}: còn {availableDays.ToString("0.##", CultureInfo.InvariantCulture)} ngày " +
+                    $"(được cấp {entitledDays.ToString("0.##", CultureInfo.InvariantCulture)}, " +
+                    $"đã dùng {usedDays.ToString("0.##", CultureInfo.InvariantCulture)}, " +
+                    $"đang chờ {pendingDays.ToString("0.##", CultureInfo.InvariantCulture)})");
+            }
+
+            return lines.Count == 0
+                ? $"Năm {balanceYear} chưa có dữ liệu số dư phép của bạn."
+                : $"Năm {balanceYear}, số dư phép của bạn: {string.Join("; ", lines)}.";
+        }
+        catch (JsonException exception)
+        {
+            logger.LogWarning(exception, "Could not format the internal leave-balance response.");
+            return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
+        }
+    }
+
     public async Task<string> FindLeaveTypeAsync(
         string name,
         CancellationToken cancellationToken)

@@ -42,6 +42,45 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task GetMyBalancesSummaryAsync_ReturnsHumanReadableCurrentYearBalances()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":1,"year":2026,"entitled":15,"used":2,"pending":3,"available":10}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesSummaryAsync(null, CancellationToken.None);
+
+        Assert.Equal("/api/v1/leave-balances/mine?year=2026", handler.FirstPathAndQuery);
+        Assert.Contains("Năm 2026", result);
+        Assert.Contains("Nghỉ phép năm: còn 10 ngày", result);
+        Assert.Contains("được cấp 15", result);
+        Assert.Contains("đã dùng 2", result);
+        Assert.Contains("đang chờ 3", result);
+        Assert.DoesNotContain("leaveTypeId", result, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetMyBalancesSummaryAsync_DistinguishesNoDataFromZeroBalance()
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse("[]")));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesSummaryAsync(2026, CancellationToken.None);
+
+        Assert.Contains("Năm 2026", result);
+        Assert.Contains("chưa có dữ liệu số dư", result);
+        Assert.DoesNotContain("còn 0 ngày", result);
+    }
+
+    [Fact]
     public async Task GetMyBalancesAsync_ReturnsNoDataWhenNoBalanceRowsExist()
     {
         var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse("[]")));

@@ -327,6 +327,33 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_DisplaysPlainTextBalanceSummaryReturnedByMcpTool()
+    {
+        const string summary = "Năm 2026, số dư phép của bạn: Nghỉ phép năm: còn 10 ngày (được cấp 15, đã dùng 2, đang chờ 3).";
+        var balanceTool = AIFunctionFactory.Create(
+            (int? year) => summary,
+            "get_my_balances");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "balance-call",
+            "get_my_balances",
+            new Dictionary<string, object?> { ["year"] = 2026 })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(balanceTool),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(summary, result.Text);
+        Assert.Null(result.PendingAction);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsToolErrorsWithoutAnotherModelTurn()
     {
         var toolErrorPayload =

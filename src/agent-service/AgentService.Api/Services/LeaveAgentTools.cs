@@ -15,7 +15,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     public Task<string> GetMyBalances(
         [Description("Năm cụ thể cần tra cứu; để trống để dùng năm hiện tại")] int? year = null,
         CancellationToken cancellationToken = default) =>
-        downstreamClient.GetMyBalancesAsync(year, cancellationToken);
+        downstreamClient.GetMyBalancesSummaryAsync(year, cancellationToken);
 
     [McpServerTool(Name = "propose_create_leave_request")]
     [Description(
