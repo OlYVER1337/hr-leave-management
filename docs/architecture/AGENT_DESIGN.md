@@ -84,37 +84,39 @@ Token bị từ chối (401) khi hết hạn, khi đăng xuất, khi đổi quy�
 sequenceDiagram
     actor U as Người dùng
     participant W as Web
-    participant LLM
+    participant A as Agent host
     participant M as MCP server
     participant H as HR Service
     participant L as Leave Service
 
     U->>W: "Xin nghỉ 2 ngày từ 03/12"
-    W->>M: tin nhắn (Bearer agent token)
-    M->>LLM: mô tả tool
-    LLM->>M: propose_create_leave_request(...)
-    M->>L: GET leave-balances/mine, kiểm tra trùng lịch (chỉ đọc)
-    M->>H: POST agent-actions (PendingAction: Pending, hạn Agent:PendingActionMinutes)
-    H-->>M: pendingActionId, summary, status=awaiting_confirmation
-    M-->>W: kết quả tool (vòng lặp dừng)
+    W->>A: POST /api/v1/agent/chat (Bearer agent token, messages)
+    A->>M: Mở MCP session và lấy danh sách tools
+    A->>M: propose_create_leave_request(...)
+    M->>H: GET leave-types, holidays và POST agent-actions
+    M->>L: GET leave-balances/mine và leave-requests/mine
+    H-->>M: pendingActionId, summary, expiresAtUtc
+    M-->>A: kết quả tool (awaiting_confirmation)
+    A-->>W: câu trả lời + pending action card
     W-->>U: thẻ xác nhận (summary)
     U->>W: bấm Xác nhận
     W->>H: POST agent-actions/{id}/confirm
     H->>H: UPDATE ... WHERE Status='Pending' AND ExpiresAt>now AND EmployeeId=@me
     alt không cập nhật được
-        H-->>W: 409 (đã dùng / sai người) hoặc 410 (hết hạn)
+        H-->>W: 409 (đã dùng) hoặc 410 (hết hạn)
     else Confirmed
-        H-->>W: 200
-        W->>M: thực thi pendingActionId
-        M->>L: POST leave-requests, Idempotency-Key = pendingActionId, aud=agent
+        H-->>W: 204
+        W->>A: POST /api/v1/agent-actions/{id}/execute
+        A->>H: GET agent-actions/{id}/confirmed
+        A->>L: POST leave-requests, Idempotency-Key = pendingActionId
         alt 201 Created
-            L-->>M: 201 + requestId
-            M->>H: Succeeded, ResultCode=201
+            L-->>A: 201 + requestId
+            A->>H: POST agent-actions/{id}/result (Succeeded, 201)
         else 409 / 422 / 503 / timeout
-            L-->>M: lỗi hoặc không phản hồi
-            M->>H: Failed, ResultCode=mã lỗi
+            L-->>A: lỗi hoặc không phản hồi
+            A->>H: POST agent-actions/{id}/result (Failed, mã lỗi)
         end
-        M-->>W: kết quả cuối
+        A-->>W: kết quả thực thi
         W-->>U: "Đã tạo đơn #…" hoặc lý do lỗi
     end
 ```
