@@ -1,0 +1,341 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  Bot, CalendarDays, Check, CheckCircle2, ChevronDown, LoaderCircle, MessageCircle,
+  Send, Sparkles, X, XCircle,
+} from 'lucide-react';
+import {
+  cancelAgentAction, confirmAgentAction, createAgentSession, executeAgentAction,
+  sendAgentChat, type AgentChatMessage, type AgentPendingAction,
+} from '../services/agentService';
+import { DEMO_MODE } from '../services/config';
+import './AgentChatWidget.css';
+
+type ActionState = 'pending' | 'processing' | 'succeeded' | 'cancelled' | 'failed' | 'unknown';
+
+type ChatEntry = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  pendingAction?: AgentPendingAction;
+  actionState?: ActionState;
+  actionResult?: string;
+};
+
+type AgentSession = {
+  agentToken: string;
+  expiresAtUtc: string;
+};
+
+function createEntryId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+}
+
+function formatExpiry(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'thời hạn ngắn';
+  return date.toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+  });
+}
+
+export function AgentChatWidget() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [isSending, setIsSending] = useState(false);
+  const [actingEntryId, setActingEntryId] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [hasUnread, setHasUnread] = useState(false);
+  const sessionRef = useRef<AgentSession | null>(null);
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setHasUnread(false);
+      inputRef.current?.focus();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    transcriptRef.current?.scrollTo({
+      top: transcriptRef.current.scrollHeight,
+      behavior: 'smooth',
+    });
+  }, [entries, isSending, isOpen]);
+
+  useEffect(() => {
+    const clearAgentSession = () => {
+      sessionRef.current = null;
+    };
+    window.addEventListener('auth:session-expired', clearAgentSession);
+    return () => window.removeEventListener('auth:session-expired', clearAgentSession);
+  }, []);
+
+  if (DEMO_MODE) return null;
+
+  async function getAgentToken(): Promise<string> {
+    const current = sessionRef.current;
+    if (current && new Date(current.expiresAtUtc).getTime() > Date.now() + 30000) {
+      return current.agentToken;
+    }
+
+    sessionRef.current = null;
+    const session = await createAgentSession();
+    sessionRef.current = {
+      agentToken: session.agentToken,
+      expiresAtUtc: session.expiresAtUtc,
+    };
+    return session.agentToken;
+  }
+
+  async function submitMessage(value: string) {
+    const content = value.trim();
+    if (!content || isSending || content.length > 2000) return;
+
+    const userEntry: ChatEntry = { id: createEntryId(), role: 'user', content };
+    const conversation = [...entries, userEntry];
+    setEntries(conversation);
+    setDraft('');
+    setErrorMessage(null);
+    setIsSending(true);
+
+    try {
+      const agentToken = await getAgentToken();
+      const requestMessages: AgentChatMessage[] = conversation
+        .slice(-20)
+        .map(({ role, content: messageContent }) => ({ role, content: messageContent }));
+      const response = await sendAgentChat(agentToken, requestMessages);
+      const assistantEntry: ChatEntry = {
+        id: createEntryId(),
+        role: 'assistant',
+        content: response.text,
+        pendingAction: response.status === 'awaiting_confirmation'
+          ? response.pendingAction ?? undefined
+          : undefined,
+        actionState: response.status === 'awaiting_confirmation' && response.pendingAction
+          ? 'pending'
+          : undefined,
+      };
+      setEntries((current) => [...current, assistantEntry]);
+      if (!isOpen) setHasUnread(true);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitMessage(draft);
+  }
+
+  function handleInputKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void submitMessage(draft);
+    }
+  }
+
+  async function handleConfirm(entry: ChatEntry) {
+    if (!entry.pendingAction || entry.actionState !== 'pending' || actingEntryId) return;
+    setActingEntryId(entry.id);
+    setErrorMessage(null);
+    setEntries((current) => current.map((item) =>
+      item.id === entry.id ? { ...item, actionState: 'processing' } : item));
+
+    let confirmed = false;
+    try {
+      const agentToken = await getAgentToken();
+      await confirmAgentAction(agentToken, entry.pendingAction.id);
+      confirmed = true;
+      const result = await executeAgentAction(agentToken, entry.pendingAction.id);
+      const resultText = result.leaveRequestId
+        ? 'Đã tạo đơn nghỉ thành công. Mã đơn: ' + result.leaveRequestId
+        : 'Đã tạo đơn nghỉ thành công.';
+      setEntries((current) => [
+        ...current.map((item) => item.id === entry.id
+          ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
+          : item),
+        { id: createEntryId(), role: 'assistant', content: resultText },
+      ]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Không thể thực hiện đề xuất.';
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? { ...item, actionState: confirmed ? 'unknown' : 'failed' }
+        : item));
+      setErrorMessage(confirmed
+        ? message + ' Kết quả chưa xác định; hãy kiểm tra danh sách đơn nghỉ trước khi gửi lại.'
+        : message);
+    } finally {
+      setActingEntryId(null);
+    }
+  }
+
+  async function handleCancel(entry: ChatEntry) {
+    if (!entry.pendingAction || entry.actionState !== 'pending' || actingEntryId) return;
+    setActingEntryId(entry.id);
+    setErrorMessage(null);
+    try {
+      const agentToken = await getAgentToken();
+      await cancelAgentAction(agentToken, entry.pendingAction.id);
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? { ...item, actionState: 'cancelled' }
+        : item));
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Không thể hủy đề xuất.');
+    } finally {
+      setActingEntryId(null);
+    }
+  }
+
+  return (
+    <div className="agent-chat-widget">
+      {isOpen && (
+        <section className="agent-chat-panel" role="dialog" aria-label="Trợ lý nhân sự">
+          <header className="agent-chat-header">
+            <div className="agent-chat-brand">
+              <div className="agent-chat-brand-icon"><Bot size={20} /></div>
+              <div>
+                <strong>Trợ lý nhân sự</strong>
+                <span><i /> Sẵn sàng hỗ trợ</span>
+              </div>
+            </div>
+            <button
+              className="agent-chat-header-button"
+              type="button"
+              aria-label="Thu nhỏ khung chat"
+              onClick={() => setIsOpen(false)}
+            >
+              <ChevronDown size={19} />
+            </button>
+          </header>
+
+          <div className="agent-chat-intro">
+            <div className="agent-chat-intro-icon"><Sparkles size={16} /></div>
+            <div>
+              <strong>Xin chào, tôi có thể hỗ trợ gì?</strong>
+              <p>Tra cứu số dư phép và chuẩn bị đơn nghỉ. Đơn chỉ được gửi sau khi bạn xác nhận.</p>
+            </div>
+          </div>
+
+          <div className="agent-chat-transcript" ref={transcriptRef} aria-live="polite">
+            {entries.length === 0 && (
+              <div className="agent-chat-suggestions">
+                <button type="button" onClick={() => void submitMessage('Kiểm tra số dư phép năm nay của tôi')}>
+                  <CalendarDays size={15} /> Kiểm tra số dư phép
+                </button>
+                <button type="button" onClick={() => void submitMessage('Hướng dẫn tôi tạo đơn nghỉ phép')}>
+                  <MessageCircle size={15} /> Tạo đơn nghỉ phép
+                </button>
+              </div>
+            )}
+
+            {entries.map((entry) => (
+              <article className={'agent-chat-message agent-chat-message-' + entry.role} key={entry.id}>
+                {entry.role === 'assistant' && <div className="agent-chat-avatar"><Bot size={15} /></div>}
+                <div className="agent-chat-message-content">
+                  <div className="agent-chat-bubble">{entry.content}</div>
+                  {entry.pendingAction && (
+                    <div className="agent-action-card">
+                      <div className="agent-action-card-title">
+                        <CalendarDays size={16} />
+                        <strong>Đề xuất tạo đơn nghỉ</strong>
+                      </div>
+                      <p>{entry.pendingAction.summary}</p>
+                      <small>Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
+                      {entry.actionState === 'pending' && (
+                        <div className="agent-action-buttons">
+                          <button
+                            type="button"
+                            className="agent-action-confirm"
+                            disabled={actingEntryId !== null}
+                            onClick={() => void handleConfirm(entry)}
+                          >
+                            <Check size={15} /> Xác nhận tạo đơn
+                          </button>
+                          <button
+                            type="button"
+                            className="agent-action-cancel"
+                            disabled={actingEntryId !== null}
+                            onClick={() => void handleCancel(entry)}
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      )}
+                      {entry.actionState === 'processing' && (
+                        <div className="agent-action-status"><LoaderCircle size={15} /> Đang thực hiện...</div>
+                      )}
+                      {entry.actionState === 'succeeded' && (
+                        <div className="agent-action-status is-success"><CheckCircle2 size={15} /> {entry.actionResult}</div>
+                      )}
+                      {entry.actionState === 'cancelled' && (
+                        <div className="agent-action-status"><XCircle size={15} /> Đã hủy đề xuất</div>
+                      )}
+                      {entry.actionState === 'failed' && (
+                        <div className="agent-action-status is-error"><XCircle size={15} /> Không thể xác nhận đề xuất</div>
+                      )}
+                      {entry.actionState === 'unknown' && (
+                        <div className="agent-action-status is-warning"><XCircle size={15} /> Chưa xác định kết quả thực hiện</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))}
+
+            {isSending && (
+              <div className="agent-chat-typing" role="status">
+                <span /><span /><span /> Đang xử lý yêu cầu
+              </div>
+            )}
+          </div>
+
+          {errorMessage && <div className="agent-chat-error" role="alert">{errorMessage}</div>}
+
+          <form className="agent-chat-compose" onSubmit={handleSubmit}>
+            <textarea
+              ref={inputRef}
+              aria-label="Tin nhắn cho trợ lý"
+              placeholder="Nhập câu hỏi hoặc yêu cầu..."
+              value={draft}
+              maxLength={2000}
+              rows={2}
+              disabled={isSending || actingEntryId !== null}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleInputKeyDown}
+            />
+            <div className="agent-chat-compose-footer">
+              <span>Enter để gửi · Shift + Enter xuống dòng</span>
+              <button
+                type="submit"
+                aria-label="Gửi tin nhắn"
+                disabled={!draft.trim() || draft.length > 2000 || isSending || actingEntryId !== null}
+              >
+                {isSending ? <LoaderCircle size={17} className="agent-chat-spin" /> : <Send size={17} />}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className={'agent-chat-launcher' + (isOpen ? ' is-open' : '')}
+        aria-label={isOpen ? 'Đóng trợ lý' : 'Mở trợ lý'}
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((current) => !current)}
+      >
+        {isOpen ? <X size={23} /> : <MessageCircle size={24} />}
+        {!isOpen && hasUnread && <span className="agent-chat-unread-dot" />}
+      </button>
+    </div>
+  );
+}
