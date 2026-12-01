@@ -42,7 +42,7 @@ public sealed class AgentChatLoop(
         "Với ngày tương đối hoặc thứ trong tuần, truyền nguyên cụm người dùng nói vào công cụ; backend tự chuẩn hóa theo ngày hiện tại Việt Nam. Không tự tính hoặc đoán ngày. " +
         "Khi giải thích ngày trong hội thoại, chỉ dùng ngày cụ thể được cung cấp trong hướng dẫn hệ thống; không tự suy luận lịch. " +
         "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
-        "Nếu người dùng chỉ hỏi cách tạo đơn, hãy hướng dẫn ngắn gọn và hỏi họ muốn bắt đầu tạo đơn hay không; không tự tạo đề xuất. " +
+        "Nếu người dùng chỉ hỏi cách tạo đơn, hãy giải thích ngắn gọn các thông tin cần chuẩn bị (loại nghỉ, khoảng ngày và lý do); nếu họ cung cấp thông tin để lập đơn thì tiếp tục quy trình, không hỏi thừa xác nhận bắt đầu. " +
         "Khi người dùng muốn tạo đơn, tổng hợp loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ tất cả tin nhắn; thông tin mới được nêu rõ sẽ thay thế thông tin cũ tương ứng. " +
         "Phải có loại nghỉ do người dùng chọn rõ ràng; tuyệt đối không suy ra loại nghỉ từ lý do (ví dụ lý do bị ốm không tự biến phép năm thành nghỉ ốm). " +
         "Nếu thiếu hoặc mơ hồ bất kỳ trường nào, hãy hỏi tự nhiên đúng phần còn thiếu, không hỏi lại dữ liệu đã rõ và không gọi công cụ chuẩn bị đề xuất. " +
