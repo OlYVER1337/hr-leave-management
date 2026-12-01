@@ -79,48 +79,31 @@ public sealed class AgentExecutionService(
                 "Nội dung đề xuất không hợp lệ.");
         }
 
-        HttpResponseMessage leaveResponse;
-        using (var leaveRequest = CreateRequest(
-                   HttpMethod.Post,
-                   "/api/v1/leave-requests",
-                   authorization,
-                   new CreateLeaveRequest(
-                       payload.LeaveTypeId,
-                       payload.StartDate,
-                       payload.EndDate,
-                       payload.Reason)))
+        var sendResult = await SendLeaveRequestAsync(
+            actionId,
+            authorization,
+            payload,
+            cancellationToken);
+        if (sendResult.Response is null)
         {
-            leaveRequest.Headers.Add("Idempotency-Key", action.Id.ToString());
-            try
-            {
-                leaveResponse = await httpClientFactory
-                    .CreateClient(AgentHttpClients.Leave)
-                    .SendAsync(leaveRequest, cancellationToken);
-            }
-            catch (HttpRequestException exception)
-            {
-                logger.LogWarning(exception, "Leave Service execution failed for action {ActionId}.", actionId);
-                return await RecordFailureAsync(
-                    actionId,
-                    authorization,
-                    (int)HttpStatusCode.ServiceUnavailable,
-                    cancellationToken);
-            }
-            catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "Leave Service execution timed out for action {ActionId}.", actionId);
-                return await RecordFailureAsync(
-                    actionId,
-                    authorization,
-                    (int)HttpStatusCode.GatewayTimeout,
-                    cancellationToken);
-            }
+            return AgentExecutionResult.Failure(
+                sendResult.FailureStatusCode,
+                "leave_result_unknown",
+                "Chưa xác định được Leave Service đã tạo đơn hay chưa. Đề xuất vẫn được giữ để đối soát an toàn bằng cùng idempotency key.");
         }
 
-        using (leaveResponse)
+        using (var leaveResponse = sendResult.Response)
         {
             var resultCode = (int)leaveResponse.StatusCode;
             var succeeded = leaveResponse.StatusCode == HttpStatusCode.Created;
+            if (!succeeded && !IsDefinitiveLeaveRejection(leaveResponse.StatusCode))
+            {
+                return AgentExecutionResult.Failure(
+                    StatusForUnknownOutcome(leaveResponse.StatusCode),
+                    "leave_result_unknown",
+                    "Leave Service chưa trả kết quả cuối cùng. Đề xuất vẫn được giữ để đối soát an toàn bằng cùng idempotency key.");
+            }
+
             var leaveRequestId = succeeded
                 ? await ReadLeaveRequestIdAsync(leaveResponse, cancellationToken)
                 : null;
@@ -157,28 +140,78 @@ public sealed class AgentExecutionService(
         }
     }
 
-    private async Task<AgentExecutionResult> RecordFailureAsync(
+    private async Task<LeaveRequestSendResult> SendLeaveRequestAsync(
         Guid actionId,
         string authorization,
-        int resultCode,
+        ConfirmedLeavePayload payload,
         CancellationToken cancellationToken)
     {
-        var recorded = await RecordResultAsync(
-            actionId,
-            authorization,
-            succeeded: false,
-            resultCode,
-            cancellationToken);
-        return recorded
-            ? AgentExecutionResult.Failure(
-                resultCode,
-                "leave_service_unavailable",
-                "Leave Service không phản hồi. Kết quả được ghi nhận là thất bại; không tạo đơn thành công.")
-            : AgentExecutionResult.Failure(
-                StatusCodes.Status503ServiceUnavailable,
-                "action_result_unavailable",
-                "Leave Service không phản hồi và HR chưa thể ghi nhận kết quả.");
+        var client = httpClientFactory.CreateClient(AgentHttpClients.Leave);
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            using var request = CreateRequest(
+                HttpMethod.Post,
+                "/api/v1/leave-requests",
+                authorization,
+                new CreateLeaveRequest(
+                    payload.LeaveTypeId,
+                    payload.StartDate,
+                    payload.EndDate,
+                    payload.Reason));
+            request.Headers.Add("Idempotency-Key", actionId.ToString());
+
+            try
+            {
+                var response = await client.SendAsync(request, cancellationToken);
+                if (attempt == 1 && IsRetryableLeaveResponse(response.StatusCode))
+                {
+                    logger.LogWarning(
+                        "Leave Service returned {StatusCode} for action {ActionId}; retrying with the same idempotency key.",
+                        (int)response.StatusCode,
+                        actionId);
+                    response.Dispose();
+                    continue;
+                }
+
+                return new LeaveRequestSendResult(response, StatusForUnknownOutcome(response.StatusCode));
+            }
+            catch (HttpRequestException exception)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Leave Service request failed for action {ActionId} on attempt {Attempt}.",
+                    actionId,
+                    attempt);
+                if (attempt == 2)
+                    return new LeaveRequestSendResult(null, StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Leave Service request timed out for action {ActionId} on attempt {Attempt}.",
+                    actionId,
+                    attempt);
+                if (attempt == 2)
+                    return new LeaveRequestSendResult(null, StatusCodes.Status504GatewayTimeout);
+            }
+        }
+
+        throw new InvalidOperationException("Leave request retry loop completed without a result.");
     }
+
+    private static bool IsRetryableLeaveResponse(HttpStatusCode statusCode) =>
+        statusCode == HttpStatusCode.RequestTimeout || (int)statusCode >= 500;
+
+    private static bool IsDefinitiveLeaveRejection(HttpStatusCode statusCode) =>
+        (int)statusCode is >= 400 and < 500 &&
+        statusCode != HttpStatusCode.RequestTimeout &&
+        (int)statusCode != 429;
+
+    private static int StatusForUnknownOutcome(HttpStatusCode statusCode) =>
+        statusCode == HttpStatusCode.RequestTimeout
+            ? StatusCodes.Status504GatewayTimeout
+            : StatusCodes.Status502BadGateway;
 
     private async Task<bool> RecordResultAsync(
         Guid actionId,
@@ -312,6 +345,10 @@ public sealed class AgentExecutionService(
         string Reason);
 
     private sealed record AgentActionResultRequest(bool Succeeded, int ResultCode);
+
+    private sealed record LeaveRequestSendResult(
+        HttpResponseMessage? Response,
+        int FailureStatusCode);
 }
 
 public sealed record AgentExecutionResult(

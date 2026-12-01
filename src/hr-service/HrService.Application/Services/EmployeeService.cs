@@ -11,6 +11,7 @@ public sealed class EmployeeService(
     IDepartmentRepository departmentRepository,
     IPasswordHasher passwordHasher,
     IRefreshTokenRepository refreshTokenRepository,
+    IAgentRepository agentRepository,
     IUserRoleRepository userRoleRepository,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork)
@@ -270,6 +271,10 @@ public sealed class EmployeeService(
         }
 
         employee.PasswordHash = passwordHasher.Hash(employee, newPassword);
+        await agentRepository.RevokeSessionsAsync(
+            employee.Id,
+            timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
         await refreshTokenRepository.RevokeAllAsync(
             employee.Id,
             timeProvider.GetUtcNow().UtcDateTime,
@@ -554,6 +559,10 @@ public sealed class EmployeeService(
             ?? throw new NotFoundException($"Employee with id '{id}' was not found.");
 
         employee.PasswordHash = passwordHasher.Hash(employee, password);
+        await agentRepository.RevokeSessionsAsync(
+            employee.Id,
+            timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
         await refreshTokenRepository.RevokeAllAsync(
             employee.Id,
             timeProvider.GetUtcNow().UtcDateTime,

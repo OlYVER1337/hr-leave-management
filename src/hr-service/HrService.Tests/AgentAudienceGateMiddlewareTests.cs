@@ -9,10 +9,16 @@ public sealed class AgentAudienceGateMiddlewareTests
 {
     [Theory]
     [InlineData("GET", "/api/v1/holidays", true)]
+    [InlineData("GET", "/api/v1/leave-catalog", true)]
+    [InlineData("GET", "/api/v1/leave-policies", true)]
+    [InlineData("GET", "/api/v1/lookup/employees/00000000-0000-0000-0000-000000000001", true)]
+    [InlineData("GET", "/api/v1/lookup/employees/00000000-0000-0000-0000-000000000002", false)]
+    [InlineData("GET", "/api/v1/lookup/employees/00000000-0000-0000-0000-000000000001/team", false)]
     [InlineData("GET", "/api/v1/leave-types/12", true)]
     [InlineData("GET", "/api/v1/leave-types", false)]
     [InlineData("GET", "/api/v1/leave-types/12/other", false)]
     [InlineData("POST", "/api/v1/leave-types/12", false)]
+    [InlineData("PUT", "/api/v1/leave-policies/12", false)]
     public async Task InvokeAsync_AllowsOnlyRequiredReadCatalogRoutes(
         string method,
         string path,
@@ -28,7 +34,10 @@ public sealed class AgentAudienceGateMiddlewareTests
         context.Request.Method = method;
         context.Request.Path = path;
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("token_use", "agent")],
+            [
+                new Claim("token_use", "agent"),
+                new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001")
+            ],
             authenticationType: "test"));
 
         await middleware.InvokeAsync(context);

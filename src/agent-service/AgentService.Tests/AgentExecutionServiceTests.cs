@@ -113,9 +113,12 @@ public sealed class AgentExecutionServiceTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_RecordsTimeoutAsFailureInsteadOfSuccess()
+    public async Task ExecuteAsync_RetriesTimeoutWithSameIdempotencyKeyAndRecordsSuccess()
     {
         var actionId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var leaveAttempts = 0;
+        var idempotencyKeys = new List<string>();
         bool? recordedSucceeded = null;
         int? recordedResultCode = null;
         var factory = new StubHttpClientFactory(async (clientName, request, cancellationToken) =>
@@ -140,7 +143,12 @@ public sealed class AgentExecutionServiceTests
 
             if (clientName == "AgentLeave")
             {
-                throw new TaskCanceledException("simulated downstream timeout");
+                leaveAttempts++;
+                idempotencyKeys.Add(request.Headers.GetValues("Idempotency-Key").Single());
+                if (leaveAttempts == 1)
+                    throw new TaskCanceledException("simulated timeout after request may have committed");
+
+                return JsonResponse(HttpStatusCode.Created, new { id = leaveRequestId });
             }
 
             if (clientName == "AgentHr" &&
@@ -164,9 +172,68 @@ public sealed class AgentExecutionServiceTests
             "Bearer test-agent-token",
             CancellationToken.None);
 
+        Assert.Equal(StatusCodes.Status200OK, result.StatusCode);
+        Assert.Equal(leaveRequestId, result.Response?.LeaveRequestId);
+        Assert.Equal(2, leaveAttempts);
+        Assert.Equal([actionId.ToString(), actionId.ToString()], idempotencyKeys);
+        Assert.True(recordedSucceeded);
+        Assert.Equal(201, recordedResultCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LeavesActionRetryableWhenLeaveOutcomeRemainsUnknown()
+    {
+        var actionId = Guid.NewGuid();
+        var leaveAttempts = 0;
+        var resultRecorded = false;
+        var factory = new StubHttpClientFactory((clientName, request, _) =>
+        {
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/confirmed", StringComparison.Ordinal))
+            {
+                var payload = JsonSerializer.Serialize(new
+                {
+                    LeaveTypeId = 4,
+                    StartDate = new DateOnly(2026, 12, 3),
+                    EndDate = new DateOnly(2026, 12, 4),
+                    Reason = "Nghỉ phép"
+                });
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    Id = actionId,
+                    ActionType = "LEAVE_CREATE",
+                    Payload = payload
+                }));
+            }
+
+            if (clientName == "AgentLeave")
+            {
+                leaveAttempts++;
+                return Task.FromException<HttpResponseMessage>(
+                    new TaskCanceledException("simulated downstream timeout"));
+            }
+
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/result", StringComparison.Ordinal))
+            {
+                resultRecorded = true;
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {clientName} {request.RequestUri}");
+        });
+        var service = new AgentExecutionService(
+            factory,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentExecutionService>.Instance);
+
+        var result = await service.ExecuteAsync(
+            actionId,
+            "Bearer test-agent-token",
+            CancellationToken.None);
+
         Assert.Equal(StatusCodes.Status504GatewayTimeout, result.StatusCode);
-        Assert.False(recordedSucceeded);
-        Assert.Equal(StatusCodes.Status504GatewayTimeout, recordedResultCode);
+        Assert.Equal("leave_result_unknown", result.ErrorCode);
+        Assert.Equal(2, leaveAttempts);
+        Assert.False(resultRecorded);
     }
 
     private static HttpResponseMessage JsonResponse<T>(HttpStatusCode statusCode, T value) =>

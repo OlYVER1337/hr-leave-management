@@ -1,3 +1,6 @@
+using System.Security.Claims;
+using HrService.Api.Authorization;
+
 namespace HrService.Api.Middleware;
 
 public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
@@ -5,7 +8,7 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext context)
     {
         if (context.User.FindFirst("token_use")?.Value == "agent" &&
-            !IsAllowed(context.Request.Method, context.Request.Path))
+            !IsAllowed(context.Request.Method, context.Request.Path, context.User))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             await context.Response.WriteAsJsonAsync(new
@@ -19,12 +22,24 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
         await next(context);
     }
 
-    private static bool IsAllowed(string method, PathString path)
+    private static bool IsAllowed(string method, PathString path, ClaimsPrincipal user)
     {
         if (HttpMethods.IsGet(method) && path == "/api/v1/agent-sessions/current")
             return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/holidays")
             return true;
+        if (HttpMethods.IsGet(method) && path == "/api/v1/leave-catalog")
+            return true;
+        if (HttpMethods.IsGet(method) && path == "/api/v1/leave-policies")
+            return true;
+        if (HttpMethods.IsGet(method) &&
+            path.StartsWithSegments("/api/v1/lookup/employees", out var employeeRemainder) &&
+            Guid.TryParse(employeeRemainder.Value?.Trim('/'), out var targetEmployeeId) &&
+            targetEmployeeId != Guid.Empty &&
+            AuthorizationClaimReader.GetEmployeeId(user) == targetEmployeeId)
+        {
+            return true;
+        }
         if (HttpMethods.IsGet(method) &&
             path.StartsWithSegments("/api/v1/leave-types", out var leaveTypeRemainder) &&
             int.TryParse(

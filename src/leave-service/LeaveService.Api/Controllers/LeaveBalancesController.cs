@@ -21,14 +21,18 @@ public sealed class LeaveBalancesController(
     {
         var employeeIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? User.FindFirstValue("sub");
-        var authorization = Request.Headers["Authorization"].ToString();
-        if (!Guid.TryParse(employeeIdValue, out var employeeId) ||
-            string.IsNullOrWhiteSpace(authorization))
+        if (!Guid.TryParse(employeeIdValue, out var employeeId))
         {
             return Unauthorized();
         }
 
-        var result = await leaveBalanceService.SynchronizeMineWithMissingPoliciesAsync(
+        var authorization = Request.Headers["Authorization"].ToString();
+        if (string.IsNullOrWhiteSpace(authorization))
+        {
+            return Unauthorized();
+        }
+
+        var result = await leaveBalanceService.GetMineWithMissingPoliciesAsync(
             employeeId,
             year,
             authorization,
