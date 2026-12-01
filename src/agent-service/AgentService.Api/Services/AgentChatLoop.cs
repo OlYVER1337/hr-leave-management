@@ -11,7 +11,6 @@ public sealed class AgentChatLoop(
     IChatClient chatClient,
     ILeaveRequestOrchestrator leaveRequestOrchestrator,
     IAgentMcpSessionFactory mcpSessionFactory,
-    IAgentLeaveRequestOrchestrator leaveRequestOrchestrator,
     AgentExecutionService executionService,
     AgentHostOptions options,
     TimeProvider timeProvider,
@@ -65,7 +64,8 @@ public sealed class AgentChatLoop(
         }
 
         var leaveRequestResponse = await leaveRequestOrchestrator.TryHandleAsync(
-            request,
+            request.Messages,
+            authorization,
             cancellationToken);
         if (leaveRequestResponse is not null)
         {
