@@ -228,6 +228,20 @@ public sealed class AgentDownstreamClient(
             return Error("no_working_days", "Khoảng thời gian không có ngày làm việc.");
         }
 
+        var (requests, requestsError) = await GetMyRequestsAsync(authorization, cancellationToken);
+        if (requestsError is not null)
+        {
+            return requestsError;
+        }
+
+        if ((requests ?? []).Any(item =>
+                item.Status is 0 or 1 &&
+                item.StartDate <= endDate &&
+                item.EndDate >= startDate))
+        {
+            return Error("overlapping_request", "Khoảng thời gian trùng với một đơn đang chờ hoặc đã được duyệt.");
+        }
+
         if (leaveType.DeductsBalance)
         {
             foreach (var (year, requestedDays) in daysByYear)
@@ -259,20 +273,6 @@ public sealed class AgentDownstreamClient(
                         $"Số dư hiện tại không đủ cho {requestedDays} ngày làm việc trong năm {year}.");
                 }
             }
-        }
-
-        var (requests, requestsError) = await GetMyRequestsAsync(authorization, cancellationToken);
-        if (requestsError is not null)
-        {
-            return requestsError;
-        }
-
-        if ((requests ?? []).Any(item =>
-                item.Status is 0 or 1 &&
-                item.StartDate <= endDate &&
-                item.EndDate >= startDate))
-        {
-            return Error("overlapping_request", "Khoảng thời gian trùng với một đơn đang chờ hoặc đã được duyệt.");
         }
 
         var pendingRequest = new CreatePendingLeaveActionRequest(
