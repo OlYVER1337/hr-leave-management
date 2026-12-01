@@ -8,10 +8,10 @@ namespace AgentService.Api.Services;
 public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 {
     [McpServerTool(Name = "get_my_balances")]
-    [Description("Đọc số dư phép năm của nhân viên đang đăng nhập. Không được suy đoán số dư.")]
+    [Description("Đọc số dư phép của nhân viên đang đăng nhập. Bỏ qua year nếu người dùng hỏi năm nay hoặc không nêu năm; hệ thống sẽ dùng năm hiện tại.")]
     public Task<string> GetMyBalances(
-        [Description("Năm cần tra cứu, dạng 4 chữ số")] int year,
-        CancellationToken cancellationToken) =>
+        [Description("Năm cụ thể cần tra cứu; để trống để dùng năm hiện tại")] int? year = null,
+        CancellationToken cancellationToken = default) =>
         downstreamClient.GetMyBalancesAsync(year, cancellationToken);
 
     [McpServerTool(Name = "propose_create_leave_request")]

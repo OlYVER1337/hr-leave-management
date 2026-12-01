@@ -22,19 +22,14 @@ services:
     image: mcr.microsoft.com/dotnet/sdk:10.0
     profiles:
       - test
-
     working_dir: /workspace
-
     volumes:
       - ./src/leave-service:/workspace
-
     depends_on:
       sqlserver:
         condition: service_healthy
-
     environment:
       HR_TEST_SQL_CONNECTION_STRING: "Server=sqlserver,1433;Database=${HR_TEST_DB_NAME:-LeaveService_Test};User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
-
     command:
       - dotnet
       - test
@@ -43,6 +38,7 @@ services:
       - FullyQualifiedName~LeavePersistenceIntegrationTests
       - --logger
       - "console;verbosity=detailed"
+
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
@@ -53,7 +49,9 @@ services:
     volumes:
       - sqldata:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      test:
+        - CMD-SHELL
+        - '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" || exit 1'
       interval: 10s
       timeout: 5s
       retries: 12
@@ -103,7 +101,7 @@ services:
       DemoData__Employee__Code: ${DEMO_EMPLOYEE_CODE:-}
       ConnectionStrings__Default: Server=sqlserver;Database=HR_DB;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True
     ports:
-      - "127.0.0.1:8081:8080"   # Chỉ truy cập HR API trực tiếp từ máy host để debug.
+      - "127.0.0.1:8081:8080"
 
   leave-service:
     <<: *dotnet-service
@@ -125,12 +123,27 @@ services:
     ports:
       - "8082:8080"
 
+  # Ollama chạy trong Docker, lưu model ở volume riêng.
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollamadata:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   agent-service:
     <<: *dotnet-service
     depends_on:
       hr-service:
         condition: service_healthy
       leave-service:
+        condition: service_healthy
+      ollama:
         condition: service_healthy
     build:
       context: ./src/agent-service
@@ -144,11 +157,9 @@ services:
       Services__Leave: http://leave-service:8080
       Agent__MaxIterations: ${AGENT_MAX_ITERATIONS:-8}
       Agent__McpEndpoint: http://localhost:8080/mcp
-      Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      Ollama__BaseUrl: http://ollama:11434
       Ollama__Model: ${AGENT_MODEL:-qwen2.5:7b-instruct}
       Web__Origin: http://localhost:3000
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8083:8080"
 
@@ -170,3 +181,4 @@ services:
 volumes:
   sqldata:
   redisdata:
+  ollamadata:

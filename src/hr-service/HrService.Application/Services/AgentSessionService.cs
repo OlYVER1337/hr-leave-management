@@ -22,8 +22,11 @@ public sealed class AgentSessionService(
         var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
             employeeId,
             cancellationToken);
-        if (!authorization.HasScope("leaves.read", "Self"))
-            throw new ForbiddenException("The assistant requires leaves.read with Self scope.");
+        if (!authorization.HasScope("leaves.read", "Self") &&
+            !authorization.HasScope("leaves.read", "All"))
+        {
+            throw new ForbiddenException("The assistant requires leaves.read with Self or All scope.");
+        }
 
         var now = timeProvider.GetUtcNow();
         var sid = Guid.NewGuid();

@@ -10,14 +10,17 @@ namespace AgentService.Api.Services;
 public sealed class AgentDownstreamClient(
     IHttpContextAccessor httpContextAccessor,
     IHttpClientFactory httpClientFactory,
+    TimeProvider timeProvider,
     ILogger<AgentDownstreamClient> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
 
-    public async Task<string> GetMyBalancesAsync(int year, CancellationToken cancellationToken)
+    public async Task<string> GetMyBalancesAsync(int? year, CancellationToken cancellationToken)
     {
-        if (year is < 2000 or > 2100)
+        var requestedYear = year ??
+            timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
+        if (requestedYear is < 2000 or > 2100)
         {
             return Error("invalid_year", "Năm cần tra cứu phải nằm trong khoảng 2000–2100.");
         }
@@ -29,7 +32,7 @@ public sealed class AgentDownstreamClient(
 
         using var request = CreateRequest(
             HttpMethod.Get,
-            $"/api/v1/leave-balances/mine?year={year}",
+            $"/api/v1/leave-balances/mine?year={requestedYear}",
             authorization);
         var (balances, error) = await SendJsonAsync<AgentLeaveBalance[]>(
             AgentHttpClients.Leave,
@@ -41,7 +44,7 @@ public sealed class AgentDownstreamClient(
         }
 
         var result = (balances ?? [])
-            .Where(item => item.Year == year)
+            .Where(item => item.Year == requestedYear)
             .OrderBy(item => item.LeaveTypeId)
             .Select(item => new
             {
@@ -52,7 +55,9 @@ public sealed class AgentDownstreamClient(
                 item.Pending,
                 item.Available
             });
-        return JsonSerializer.Serialize(new { status = "ok", year, balances = result }, JsonOptions);
+        return JsonSerializer.Serialize(
+            new { status = "ok", year = requestedYear, balances = result },
+            JsonOptions);
     }
 
     public async Task<string> ProposeCreateLeaveActionAsync(
@@ -67,7 +72,8 @@ public sealed class AgentDownstreamClient(
             !DateOnly.TryParseExact(endDateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var endDate) ||
             endDate < startDate ||
             endDate.DayNumber - startDate.DayNumber + 1 > 366 ||
-            startDate < DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(BusinessOffset).DateTime) ||
+            startDate < DateOnly.FromDateTime(
+                timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime) ||
             string.IsNullOrWhiteSpace(reason) ||
             reason.Trim().Length > 1000)
         {

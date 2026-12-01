@@ -22,6 +22,8 @@ services:
   agent-service:
     ports: !override
       - "127.0.0.1:18083:8080"
+    environment:
+      Web__Origin: http://localhost:13000
 
   web:
     ports: !override

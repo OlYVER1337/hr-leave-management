@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
@@ -8,12 +9,20 @@ public sealed class AgentChatLoop(
     IChatClient chatClient,
     IAgentMcpSessionFactory mcpSessionFactory,
     AgentHostOptions options,
+    TimeProvider timeProvider,
     ILogger<AgentChatLoop> logger)
 {
+    private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
+
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
+        "Nếu người dùng hỏi năm nay hoặc năm hiện tại, gọi get_my_balances không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
+        "Ngày tương đối phải được tính từ ngày hiện tại được cung cấp bên dưới, không suy đoán từ kiến thức hoặc ví dụ cũ. " +
+        "Ngày mai, ngày mốt và ngày kia phải được đổi thành ngày yyyy-MM-dd chính xác trước khi gọi công cụ. " +
+        "Nếu người dùng nhập ngày thiếu số 0 ở đầu nhưng vẫn xác định rõ, hãy chuẩn hóa về yyyy-MM-dd thay vì từ chối. " +
         "Khi cần tạo đơn nghỉ, chỉ gọi propose_create_leave_request; công cụ này tạo đề xuất chờ xác nhận, không tạo đơn. " +
+        "Nếu thiếu loại nghỉ, ngày bắt đầu, ngày kết thúc hoặc lý do thì hỏi phần còn thiếu, không tự đoán. " +
         "Không nói đơn đã được tạo trước khi người dùng xác nhận. Leave Service sẽ kiểm tra lại toàn bộ nghiệp vụ khi thực thi.";
 
     public async Task<AgentChatResponse> RunAsync(
@@ -47,7 +56,7 @@ public sealed class AgentChatLoop(
 
         var messages = new List<ChatMessage>
         {
-            new(ChatRole.System, SystemPrompt)
+            new(ChatRole.System, BuildSystemPrompt())
         };
         messages.AddRange(request.Messages.Select(message =>
             new ChatMessage(
@@ -175,6 +184,25 @@ public sealed class AgentChatLoop(
         JsonElement element => element.GetRawText(),
         _ => JsonSerializer.Serialize(result)
     };
+
+    private string BuildSystemPrompt()
+    {
+        var today = DateOnly.FromDateTime(
+            timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
+        var tomorrow = today.AddDays(1);
+        var dayAfterTomorrow = today.AddDays(2);
+        return string.Concat(
+            SystemPrompt,
+            " Ngày hiện tại theo giờ Việt Nam (UTC+07:00) là ",
+            today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            "; năm hiện tại là ",
+            today.Year.ToString(CultureInfo.InvariantCulture),
+            "; ngày mai là ",
+            tomorrow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            "; ngày mốt/ngày kia là ",
+            dayAfterTomorrow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ".");
+    }
 
     private static AgentPendingActionCard? TryReadPendingAction(string result)
     {

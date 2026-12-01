@@ -103,6 +103,39 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_ProvidesCurrentVietnameseDateAndRelativeDatesToModel()
+    {
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
+            {
+                var systemPrompt = Assert.Single(messages, message => message.Role == ChatRole.System).Text;
+                Assert.Contains("2026-12-01", systemPrompt);
+                Assert.Contains("năm hiện tại là 2026", systemPrompt);
+                Assert.Contains("ngày mai là 2026-12-02", systemPrompt);
+                Assert.Contains("ngày mốt/ngày kia là 2026-12-03", systemPrompt);
+                return Task.FromResult(new ChatResponse(
+                    new ChatMessage(ChatRole.Assistant, "Tôi sẽ dùng ngày hiện tại đã cung cấp.")));
+            });
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(),
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Ngày mai là ngày nào?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+    }
+
+    [Fact]
     public async Task RunAsync_StopsAtConfiguredIterationLimit()
     {
         var balanceTool = AIFunctionFactory.Create(
@@ -132,8 +165,14 @@ public sealed class AgentChatLoopTests
     private static AgentChatLoop CreateLoop(
         IChatClient chatClient,
         IAgentMcpSessionFactory sessionFactory,
-        AgentHostOptions options) =>
-        new(chatClient, sessionFactory, options, NullLogger<AgentChatLoop>.Instance);
+        AgentHostOptions options,
+        TimeProvider? timeProvider = null) =>
+        new(
+            chatClient,
+            sessionFactory,
+            options,
+            timeProvider ?? TimeProvider.System,
+            NullLogger<AgentChatLoop>.Instance);
 
     private static Mock<IChatClient> CreateChatClient(ChatResponse response)
     {
@@ -173,5 +212,10 @@ public sealed class AgentChatLoopTests
         public IReadOnlyList<AIFunction> Tools { get; } = tools;
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

@@ -10,8 +10,11 @@ namespace HrService.Tests;
 
 public sealed class AgentServiceTests
 {
-    [Fact]
-    public async Task CreateSession_IssuesShortLivedTokenAndAuditsWithoutCredentials()
+    [Theory]
+    [InlineData("Self")]
+    [InlineData("All")]
+    public async Task CreateSession_IssuesShortLivedTokenAndAuditsWhenReadScopeIncludesOwnData(
+        string readScope)
     {
         var employee = new Employee
         {
@@ -45,7 +48,7 @@ public sealed class AgentServiceTests
         var service = new AgentSessionService(
             repository.Object,
             tokenGenerator.Object,
-            CreateAuthorizationService(("leaves.read", "Self")),
+            CreateAuthorizationService(("leaves.read", readScope)),
             new AgentOptions { TokenMinutes = 15 },
             new FixedTimeProvider(new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero)));
 
@@ -61,6 +64,35 @@ public sealed class AgentServiceTests
             It.IsAny<AgentSession>(),
             It.IsAny<AuthzAuditLog>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateSession_RejectsReadScopeThatDoesNotIncludeOwnData()
+    {
+        var employee = new Employee
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Test Employee",
+            Email = "employee@example.test",
+            IsActive = true
+        };
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetActiveEmployeeAsync(employee.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = new AgentSessionService(
+            repository.Object,
+            new Mock<IJwtTokenGenerator>().Object,
+            CreateAuthorizationService(("leaves.read", "Team")),
+            new AgentOptions { TokenMinutes = 15 },
+            new FixedTimeProvider(new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+
+        await Assert.ThrowsAsync<ForbiddenException>(
+            () => service.CreateAsync(employee.Id, "test-correlation"));
+
+        repository.Verify(item => item.AddSessionAsync(
+            It.IsAny<AgentSession>(),
+            It.IsAny<AuthzAuditLog>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

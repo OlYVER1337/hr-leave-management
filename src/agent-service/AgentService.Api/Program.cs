@@ -56,6 +56,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton(agentOptions);
+builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddSingleton<IChatClient>(_ => new OllamaApiClient(ollamaBaseUrl, ollamaModel));
 builder.Services.AddHttpClient(AgentHttpClients.Hr, client =>
 {
