@@ -79,7 +79,6 @@ export function AgentChatWidget() {
     return () => window.removeEventListener('auth:session-expired', clearAgentSession);
   }, []);
 
-  if (DEMO_MODE) return null;
 
   async function getAgentToken(): Promise<string> {
     const current = sessionRef.current;
@@ -224,6 +223,13 @@ export function AgentChatWidget() {
             </div>
           </div>
 
+          {DEMO_MODE ? (
+            <div className="agent-chat-demo-notice" role="status">
+              <strong>Trợ lý chưa được bật</strong>
+              <p>Ứng dụng đang ở chế độ Demo. Đặt <code>VITE_DEMO_MODE=false</code>, sau đó khởi động lại hoặc build lại frontend để kết nối Agent API.</p>
+            </div>
+          ) : (
+          <>
           <div className="agent-chat-transcript" ref={transcriptRef} aria-live="polite">
             {entries.length === 0 && (
               <div className="agent-chat-suggestions">
@@ -322,6 +328,8 @@ export function AgentChatWidget() {
               </button>
             </div>
           </form>
+          </>
+          )}
         </section>
       )}
 
