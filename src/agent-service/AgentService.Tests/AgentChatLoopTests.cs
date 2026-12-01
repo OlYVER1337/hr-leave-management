@@ -17,10 +17,11 @@ public sealed class AgentChatLoopTests
         var expected = new AgentChatResponse(
             "completed",
             "Để tạo đề xuất nghỉ phép, vui lòng bổ sung: ngày bắt đầu.");
-        var orchestrator = new Mock<IAgentLeaveRequestOrchestrator>();
+        var orchestrator = new Mock<ILeaveRequestOrchestrator>();
         orchestrator
             .Setup(service => service.TryHandleAsync(
-                It.IsAny<AgentChatRequest>(),
+                It.IsAny<IReadOnlyList<AgentChatMessage>>(),
+                It.IsAny<string>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(expected);
         var chatClient = new Mock<IChatClient>();
@@ -376,26 +377,17 @@ public sealed class AgentChatLoopTests
         AgentHostOptions options,
         TimeProvider? timeProvider = null,
         AgentExecutionService? executionService = null,
-        IAgentLeaveRequestOrchestrator? leaveRequestOrchestrator = null) =>
+        ILeaveRequestOrchestrator? leaveRequestOrchestrator = null) =>
         new(
             chatClient,
-            new FakeLeaveRequestOrchestrator(),
+            leaveRequestOrchestrator ?? new FakeLeaveRequestOrchestrator(),
             sessionFactory,
-            leaveRequestOrchestrator ?? new NoOpLeaveRequestOrchestrator(),
             executionService ?? new AgentExecutionService(
                 new NotFoundHttpClientFactory(),
                 NullLogger<AgentExecutionService>.Instance),
             options,
             timeProvider ?? TimeProvider.System,
             NullLogger<AgentChatLoop>.Instance);
-
-    private sealed class NoOpLeaveRequestOrchestrator : IAgentLeaveRequestOrchestrator
-    {
-        public Task<AgentChatResponse?> TryHandleAsync(
-            AgentChatRequest request,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<AgentChatResponse?>(null);
-    }
 
     private static Mock<IChatClient> CreateChatClient(ChatResponse response)
     {
