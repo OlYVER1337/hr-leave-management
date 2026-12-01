@@ -9,6 +9,7 @@ import { useAuth } from '../contexts';
 import { DEMO_MODE } from '../services/config';
 import { getApiErrorMessage } from '../services/apiClient';
 import { Avatar } from './ui';
+import { AgentChatWidget } from './AgentChatWidget';
 import { BUSINESS_TIME_ZONE } from '../utils/businessTime';
 import { hasAnyPermission, hasApprovalAccess, hasPermission, type PermissionRequirement } from '../utils/authorization';
 
@@ -114,7 +115,7 @@ export function AppShell() {
             <span className="topbar-date">{new Intl.DateTimeFormat('vi-VN', { timeZone: BUSINESS_TIME_ZONE, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
             <button className="icon-button notification-button" aria-label="Thông báo chưa khả dụng" title="Thông báo chưa khả dụng" disabled><Bell size={19} /></button>
             <div className="topbar-profile-wrap">
-              <button className="topbar-profile" onClick={() => setProfileOpen((value) => !value)}><Avatar name={user?.fullName ?? 'Người dùng'} size="sm" /><span>{user?.fullName.split(' ').slice(-1)[0]}</span><ChevronDown size={14} /></button>
+              <button className="topbar-profile" onClick={() => setProfileOpen((value) => !value)}><Avatar name={user?.fullName.split(' ').slice(-1)[0] ?? 'Người dùng'} size="sm" /><span>{user?.fullName.split(' ').slice(-1)[0]}</span><ChevronDown size={14} /></button>
               {profileOpen && <div className="profile-menu"><button onClick={() => { setProfileOpen(false); navigate('/profile'); }}><UserRound size={16} /> Hồ sơ của tôi</button>{canManagePolicies && <button onClick={() => { setProfileOpen(false); navigate('/policies'); }}><Settings2 size={16} /> Chính sách nghỉ phép</button>}<button onClick={handleSignOut}><LogOut size={16} /> Đăng xuất</button></div>}
             </div>
           </div>
@@ -126,6 +127,7 @@ export function AppShell() {
         </main>
         <footer className="app-footer"><span>Bộ công cụ nhân sự Peopleflow</span><span>An toàn · Lấy con người làm trung tâm · Dành cho đội nhóm</span></footer>
       </div>
+      <AgentChatWidget />
     </div>
   );
 }
