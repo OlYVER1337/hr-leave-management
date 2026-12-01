@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   executeAgentAction: vi.fn(),
 }));
 
+vi.mock('../services/config', () => ({ DEMO_MODE: false }));
+
 vi.mock('../services/agentService', () => ({
   createAgentSession: mocks.createAgentSession,
   sendAgentChat: mocks.sendAgentChat,
