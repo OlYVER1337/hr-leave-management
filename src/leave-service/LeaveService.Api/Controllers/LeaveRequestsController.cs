@@ -146,10 +146,28 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             return Unauthorized();
         }
 
+        Guid? clientRequestId = null;
+        if (User.FindFirstValue("token_use") == "agent")
+        {
+            if (!Guid.TryParse(Request.Headers["Idempotency-Key"], out var idempotencyKey) ||
+                idempotencyKey == Guid.Empty)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Idempotency key required",
+                    Detail = "Agent requests require an Idempotency-Key GUID."
+                });
+            }
+
+            clientRequestId = idempotencyKey;
+        }
+
         var created = await leaveRequestService.CreateAsync(
             employeeId.Value,
             authorization,
             request,
+            clientRequestId,
             cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }

@@ -252,6 +252,62 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
         Assert.Equal(3m, balance.Entitled);
     }
 
+    [LeaveSqlFact]
+    public async Task CreateAsync_ReplayingClientRequestIdConcurrentlyCreatesOnlyOneRequest()
+    {
+        var employeeId = Guid.NewGuid();
+        var clientRequestId = Guid.NewGuid();
+        var createdAtUtc = DateTime.UtcNow;
+
+        async Task<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)> CreateAsync(
+            string reason = "Confirmed agent request",
+            DateOnly? startDate = null)
+        {
+            var request = new LeaveRequest
+            {
+                EmployeeId = employeeId,
+                ClientRequestId = clientRequestId,
+                DepartmentId = 3,
+                LeaveTypeId = 2,
+                StartDate = startDate ?? new DateOnly(2027, 11, 10),
+                EndDate = new DateOnly(2027, 11, 10),
+                TotalDays = 1m,
+                Reason = reason,
+                CreatedAtUtc = createdAtUtc
+            };
+
+            await using var context = _fixture.CreateContext();
+            return await new LeaveRequestRepository(context).CreateAsync(
+                request,
+                [new AnnualLeaveAllocation(2027, 1m, 12m)],
+                new LeaveRequestHistory
+                {
+                    LeaveRequestId = request.Id,
+                    ActorId = employeeId,
+                    Action = "Created",
+                    ToStatus = LeaveRequestStatus.Pending,
+                    CreatedAtUtc = createdAtUtc
+                });
+        }
+
+        var results = await Task.WhenAll(CreateAsync(), CreateAsync());
+        Assert.Equal(results[0].Request.Id, results[1].Request.Id);
+        Assert.Equal(1m, Assert.Single(results[0].Balances).Pending);
+
+        await using (var verifyContext = _fixture.CreateContext())
+        {
+            Assert.Equal(1, await verifyContext.LeaveRequests.CountAsync(
+                item => item.EmployeeId == employeeId && item.ClientRequestId == clientRequestId));
+            Assert.Equal(1, await verifyContext.LeaveRequestHistories.CountAsync(
+                item => item.LeaveRequest!.EmployeeId == employeeId));
+            Assert.Equal(1m, (await verifyContext.LeaveBalances.SingleAsync(
+                item => item.EmployeeId == employeeId && item.LeaveTypeId == 2 && item.Year == 2027)).Pending);
+        }
+
+        await Assert.ThrowsAsync<LeaveConflictException>(() =>
+            CreateAsync("Different payload", new DateOnly(2027, 11, 11)));
+    }
+
     // Nhiều request đồng thời cùng sử dụng balance mới không được làm tổng Pending vượt Entitled.
     [LeaveSqlFact]
     public async Task CreateAsync_ConcurrentRequestsCannotOverdrawNewBalance()

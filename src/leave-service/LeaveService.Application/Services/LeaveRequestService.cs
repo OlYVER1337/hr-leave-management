@@ -2,6 +2,7 @@ using LeaveService.Application.Abstractions;
 using LeaveService.Application.Common;
 using LeaveService.Application.Dtos;
 using LeaveService.Domain.Entities;
+using System.Text.Json;
 
 namespace LeaveService.Application.Services;
 
@@ -14,15 +15,33 @@ public sealed class LeaveRequestService(
     private const int MaximumRangeDays = 366;
     private const int MaximumCalendarRangeDays = 62;
 
+    public Task<LeaveRequestResponse> CreateAsync(
+        Guid employeeId,
+        string authorization,
+        CreateLeaveRequest request,
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(employeeId, authorization, request, null, cancellationToken);
+
     public async Task<LeaveRequestResponse> CreateAsync(
         Guid employeeId,
         string authorization,
         CreateLeaveRequest request,
+        Guid? clientRequestId,
         CancellationToken cancellationToken = default)
     {
+        if (clientRequestId == Guid.Empty)
+            throw Invalid("idempotencyKey", "Idempotency key must be a non-empty GUID.");
+
         var createdAt = timeProvider.GetUtcNow();
         var createdAtBusinessDate = DateOnly.FromDateTime(createdAt.ToOffset(BusinessOffset).DateTime);
         ValidateRequest(request, createdAtBusinessDate);
+        if (clientRequestId.HasValue)
+            await ValidateConfirmedAgentActionAsync(
+                clientRequestId.Value,
+                authorization,
+                request,
+                cancellationToken);
+
         var employee = await hrClient.GetEmployeeAsync(
             employeeId,
             authorization,
@@ -79,6 +98,7 @@ public sealed class LeaveRequestService(
         var entity = new LeaveRequest
         {
             EmployeeId = employee.Id,
+            ClientRequestId = clientRequestId,
             ApproverId = employee.ManagerId,
             DepartmentId = employee.DepartmentId,
             LeaveTypeId = leaveType.Id,
@@ -105,6 +125,48 @@ public sealed class LeaveRequestService(
             cancellationToken);
         return ToResponse(created, balances);
     }
+
+    private async Task ValidateConfirmedAgentActionAsync(
+        Guid actionId,
+        string authorization,
+        CreateLeaveRequest request,
+        CancellationToken cancellationToken)
+    {
+        var action = await hrClient.GetConfirmedAgentActionAsync(
+            actionId,
+            authorization,
+            cancellationToken);
+        ConfirmedLeaveActionPayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<ConfirmedLeaveActionPayload>(
+                action.Payload,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        catch (JsonException exception)
+        {
+            throw new DependencyUnavailableException("HR service", exception);
+        }
+
+        if (action.Id != actionId ||
+            !string.Equals(action.ActionType, "LEAVE_CREATE", StringComparison.Ordinal) ||
+            payload is null ||
+            string.IsNullOrWhiteSpace(payload.Reason) ||
+            payload.LeaveTypeId != request.LeaveTypeId ||
+            payload.StartDate != request.StartDate ||
+            payload.EndDate != request.EndDate ||
+            !string.Equals(payload.Reason.Trim(), request.Reason.Trim(), StringComparison.Ordinal))
+        {
+            throw new LeaveForbiddenException(
+                "The leave request does not match a confirmed agent action.");
+        }
+    }
+
+    private sealed record ConfirmedLeaveActionPayload(
+        int LeaveTypeId,
+        DateOnly StartDate,
+        DateOnly EndDate,
+        string Reason);
 
     public async Task<IReadOnlyList<LeaveRequestResponse>> GetMineAsync(
         Guid employeeId,

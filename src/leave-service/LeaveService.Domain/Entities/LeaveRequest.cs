@@ -3,6 +3,7 @@ namespace LeaveService.Domain.Entities;
 public sealed class LeaveRequest
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? ClientRequestId { get; set; }
     public Guid EmployeeId { get; set; }
     public Guid? ApproverId { get; set; }
     public int DepartmentId { get; set; }

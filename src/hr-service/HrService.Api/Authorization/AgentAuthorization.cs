@@ -1,0 +1,96 @@
+using System.Security.Claims;
+using HrService.Application.Dtos;
+using HrService.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+
+namespace HrService.Api.Authorization;
+
+public static class AgentAuthenticationDefaults
+{
+    public const string HumanScheme = "HumanBearer";
+    public const string Scheme = "AgentBearer";
+
+    public static string SelectScheme(HttpContext context)
+    {
+        var value = context.Request.Headers.Authorization.ToString();
+        if (!value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return HumanScheme;
+
+        var token = value["Bearer ".Length..].Trim();
+        var handler = new JwtSecurityTokenHandler();
+        if (!handler.CanReadToken(token))
+            return HumanScheme;
+
+        try
+        {
+            return handler.ReadJwtToken(token).Audiences.Contains("agent", StringComparer.Ordinal)
+                ? Scheme
+                : HumanScheme;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or SecurityTokenException)
+        {
+            return HumanScheme;
+        }
+    }
+}
+
+public static class AgentPolicies
+{
+    public const string Session = "agent:session";
+    public const string CreateLeave = "agent:leave-create";
+}
+
+public sealed class AgentSessionRequirement : IAuthorizationRequirement;
+
+public sealed class AgentSessionAuthorizationHandler(
+    AgentSessionService agentSessionService)
+    : AuthorizationHandler<AgentSessionRequirement>
+{
+    protected override async Task HandleRequirementAsync(
+        AuthorizationHandlerContext context,
+        AgentSessionRequirement requirement)
+    {
+        var employeeIdValue = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.User.FindFirstValue("sub");
+        var sidValue = context.User.FindFirstValue("sid");
+        if (context.User.FindFirstValue("token_use") != "agent" ||
+            !Guid.TryParse(employeeIdValue, out var employeeId) ||
+            !Guid.TryParse(sidValue, out var sid))
+        {
+            return;
+        }
+
+        var current = await agentSessionService.IsCurrentAsync(
+            employeeId,
+            sid,
+            AuthorizationClaimReader.Read(context.User));
+        if (current)
+            context.Succeed(requirement);
+    }
+}
+
+public static class AgentAuthorizationExtensions
+{
+    public static IServiceCollection AddAgentAuthorization(this IServiceCollection services)
+    {
+        services.AddScoped<IAuthorizationHandler, AgentSessionAuthorizationHandler>();
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(AgentPolicies.Session, policy =>
+                policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(new AgentSessionRequirement()));
+            options.AddPolicy(AgentPolicies.CreateLeave, policy =>
+                policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(
+                        new AgentSessionRequirement(),
+                        new PermissionRequirement("leaves.create", "Self")));
+        });
+        return services;
+    }
+}

@@ -20,6 +20,32 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             IsolationLevel.Serializable,
             cancellationToken);
 
+        if (request.ClientRequestId.HasValue)
+        {
+            var existing = await context.LeaveRequests
+                .AsNoTracking()
+                .Include(item => item.YearAllocations)
+                .SingleOrDefaultAsync(
+                    item => item.EmployeeId == request.EmployeeId &&
+                            item.ClientRequestId == request.ClientRequestId,
+                    cancellationToken);
+            if (existing is not null)
+            {
+                if (existing.LeaveTypeId != request.LeaveTypeId ||
+                    existing.StartDate != request.StartDate ||
+                    existing.EndDate != request.EndDate ||
+                    !string.Equals(existing.Reason, request.Reason, StringComparison.Ordinal))
+                {
+                    throw new LeaveConflictException(
+                        "Idempotency key was already used for a different leave request.");
+                }
+
+                var existingWithBalances = await WithBalancesAsync([existing], cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return existingWithBalances.Single();
+            }
+        }
+
         var overlaps = await context.LeaveRequests.AnyAsync(
             item => item.EmployeeId == request.EmployeeId &&
                     (item.Status == LeaveRequestStatus.Pending ||

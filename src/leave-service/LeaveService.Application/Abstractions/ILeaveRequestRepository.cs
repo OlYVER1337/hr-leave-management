@@ -164,4 +164,8 @@ public interface ILeaveHrClient
         string authorization,
         CancellationToken cancellationToken = default);
 
+    Task<HrConfirmedAgentAction> GetConfirmedAgentActionAsync(
+        Guid actionId,
+        string authorization,
+        CancellationToken cancellationToken = default);
 }

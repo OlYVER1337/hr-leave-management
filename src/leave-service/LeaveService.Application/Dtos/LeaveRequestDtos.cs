@@ -9,6 +9,11 @@ public sealed record CreateLeaveRequest(
     DateOnly EndDate,
     string Reason);
 
+public sealed record HrConfirmedAgentAction(
+    Guid Id,
+    string ActionType,
+    string Payload);
+
 public sealed record LeaveDecisionRequest(string? Note);
 
 public sealed record LeaveDecisionCommand(string Decision, string? Note);

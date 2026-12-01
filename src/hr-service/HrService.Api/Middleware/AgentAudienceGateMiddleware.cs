@@ -1,0 +1,53 @@
+namespace HrService.Api.Middleware;
+
+public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        if (context.User.FindFirst("token_use")?.Value == "agent" &&
+            !IsAllowed(context.Request.Method, context.Request.Path))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                title = "Agent token is not allowed for this endpoint.",
+                status = StatusCodes.Status403Forbidden
+            }, context.RequestAborted);
+            return;
+        }
+
+        await next(context);
+    }
+
+    private static bool IsAllowed(string method, PathString path)
+    {
+        if (HttpMethods.IsGet(method) && path == "/api/v1/agent-sessions/current")
+            return true;
+        if (HttpMethods.IsGet(method) && path == "/api/v1/holidays")
+            return true;
+        if (HttpMethods.IsGet(method) &&
+            path.StartsWithSegments("/api/v1/leave-types", out var leaveTypeRemainder) &&
+            int.TryParse(
+                leaveTypeRemainder.Value?.Trim('/'),
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var leaveTypeId) &&
+            leaveTypeId > 0)
+        {
+            return true;
+        }
+        if (HttpMethods.IsPost(method) && path == "/api/v1/agent-actions")
+            return true;
+
+        if (!path.StartsWithSegments("/api/v1/agent-actions", out var remainder))
+            return false;
+
+        var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments is not { Length: 2 } || !Guid.TryParse(segments[0], out _))
+            return false;
+
+        return (HttpMethods.IsGet(method) && segments[1] is "confirmed" or "idempotency") ||
+               (HttpMethods.IsPost(method) &&
+                segments[1] is "confirm" or "cancel" or "result");
+    }
+}

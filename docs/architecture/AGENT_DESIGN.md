@@ -1,7 +1,7 @@
 # Thiết kế tích hợp Agent — lát cắt 1: tạo đơn nghỉ
 
-**Trạng thái:** thiết kế, chưa triển khai.
-**Phạm vi:** ngoài brief bắt buộc. Chỉ triển khai khi các hạng mục bắt buộc đã hoàn thành và người hướng dẫn đồng ý.
+**Trạng thái:** đang triển khai; HR, Leave và Agent host đã có phần backend. Giao diện chat/xác nhận và kiểm thử end-to-end còn lại.
+**Phạm vi:** tính năng ngoài brief bắt buộc; đã được chấp thuận để triển khai.
 
 ---
 
@@ -164,6 +164,7 @@ Ràng buộc: `Payload` và `Summary` không chứa mật khẩu hoặc token (t
 
 - Đọc số dư của chính mình.
 - Đọc đơn của chính mình.
+- Đọc loại nghỉ được chọn và lịch ngày lễ (chỉ dữ liệu danh mục, dùng cho kiểm tra trước).
 - `POST leave-requests` (có `Idempotency-Key`).
 - `POST /agent-sessions`, `POST /agent-actions`, `POST /agent-actions/{id}/confirm`.
 
@@ -189,15 +190,26 @@ Ràng buộc: `Payload` và `Summary` không chứa mật khẩu hoặc token (t
 | Backend | .NET 10, ASP.NET Core Web API, EF Core, SQL Server | Đã có |
 | Xác thực | JWT (agent token có `aud`, `sid`) | Mở rộng cơ chế có sẵn |
 | Cache | Redis | Chỉ cache đọc, không dùng cho agent |
-| MCP server | SDK `ModelContextProtocol` (.NET), `Stateless = true`, Streamable HTTP | Cần xác minh phiên bản trên NuGet |
-| Client LLM | `Microsoft.Extensions.AI` | Giao diện chung cho chat và gọi tool |
+| MCP server | `ModelContextProtocol.AspNetCore` 2.4.0, `Stateless = true`, Streamable HTTP | Đã triển khai trong Agent host |
+| Client LLM | `Microsoft.Extensions.AI` 10.11.0 | Đồng bộ với phiên bản abstraction MCP SDK tham chiếu |
 | Vòng lặp agent | Viết tay trong host | Không dùng Semantic Kernel / Agent Framework |
-| Nhà cung cấp LLM | Mô hình có tool-calling qua API | Cần chọn; khóa API qua biến môi trường |
+| Nhà cung cấp LLM | OllamaSharp 5.5.2, Ollama local, `qwen2.5:7b-instruct` | Có thể đổi model/base URL bằng cấu hình |
 | Frontend | React, TypeScript, Vite | Đã có; không thêm thư viện UI |
 | Kiểm thử | xUnit, `TimeProvider` (clock giả), Vitest | LLM giả cho test vòng lặp |
 | Triển khai | Docker Compose (stack `hrbench` để test) | Đã có |
 
-Kiểm tra phiên bản trước khi cài: `dotnet package search ModelContextProtocol --take 3`, `dotnet package search Microsoft.Extensions.AI --take 3`.
+Agent host dùng chung `Jwt__SigningKey` và `Jwt__Issuer` với HR/Leave; phải đặt signing key qua môi trường, không lưu khóa trong appsettings. Trong Docker Compose, Agent API mở tại `http://localhost:8083`; Ollama chạy trên máy host và được cấu hình qua `OLLAMA_BASE_URL`/`AGENT_MODEL`. Khi chạy local, `Agent:McpEndpoint` mặc định theo launch profile tại `http://localhost:5049/mcp`.
+
+### Trạng thái triển khai hiện tại
+
+- HR lưu AgentSession/PendingAgentAction; xác nhận/cancel là cập nhật SQL có điều kiện. Agent token được kiểm tra audience, session và quyền hiện hành.
+- Leave giới hạn agent token vào các route tự phục vụ; tạo đơn kiểm tra action đã xác nhận và dùng `Idempotency-Key` để chống tạo trùng.
+- Agent host xác minh token và session với HR, chuyển tiếp token chỉ trong header HTTP tới MCP/HR/Leave; token không được đưa vào messages hoặc kết quả gửi cho LLM.
+- MCP có hai tool: đọc số dư và đề xuất đơn nghỉ. Đề xuất kiểm tra loại nghỉ, ngày làm việc/ngày lễ, số dư và trùng lịch trước khi tạo PendingAction; Leave vẫn kiểm tra lại khi thực thi.
+- Vòng lặp host giữ nguyên assistant tool calls, thêm một kết quả cho mỗi `call_id`, dừng ngay khi đề xuất chờ xác nhận và giới hạn số vòng.
+- Endpoint execute chỉ đọc action đã xác nhận, gửi đơn tới Leave với idempotency key và chỉ đánh dấu `Succeeded` khi Leave trả HTTP 201.
+- Web chưa được nối vào Agent API; chưa có UI xác nhận/cancel, luồng logout/revoke và E2E hoàn chỉnh.
+- Chạy Ollama local: `ollama pull qwen2.5:7b-instruct`; chạy stack bằng `docker compose up --build`. SQL/Redis/Docker availability vẫn cần kiểm tra trên máy triển khai.
 
 ## 13. Kiểm thử bắt buộc
 
@@ -235,8 +247,8 @@ Kiểm tra phiên bản trước khi cài: `dotnet package search ModelContextPr
 
 1. **HR:** migration, `POST agent-sessions`, `POST agent-actions`, `POST agent-actions/{id}/confirm`; test 1–4, 11.
 2. **Leave:** kiểm tra `aud`, allowlist, `ClientRequestId`; test 5–6.
-3. **MCP server:** hai tool, `Stateless`, không lưu token; test 7–8, 12.
-4. **Host (vòng lặp):** test 9–10.
+3. **MCP server:** hai tool, `Stateless`, không lưu token; backend đã triển khai, cần bổ sung kiểm thử tích hợp HTTP/token.
+4. **Host (vòng lặp):** backend đã triển khai; unit test kiểm tra dừng sau `awaiting_confirmation`, tool result theo `call_id` và giới hạn iteration.
 5. **Web:** khung chat, thẻ xác nhận; test 13–14.
 6. **Tích hợp:** kịch bản end-to-end (hỏi số dư → đề xuất → xác nhận → đơn xuất hiện); lưu log test theo SHA; cập nhật `HANDOFF.md`, `README.md`.
 

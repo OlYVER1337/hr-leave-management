@@ -12,6 +12,7 @@ public sealed class ConflictException(string message) : AppException("Conflict",
 public sealed class UnauthorizedException(string message) : AppException("Unauthorized", message, 401);
 public sealed class ForbiddenException(string message = "You do not have permission to perform this action.")
     : AppException("Forbidden", message, 403);
+public sealed class GoneException(string message) : AppException("Gone", message, 410);
 public sealed class RequestValidationException(IReadOnlyDictionary<string, string[]> errors)
     : AppException("Validation failed", "Invalid request data", 422)
 {

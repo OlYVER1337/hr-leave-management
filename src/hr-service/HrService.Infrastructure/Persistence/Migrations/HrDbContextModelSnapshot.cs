@@ -22,6 +22,30 @@ namespace HrService.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("HrService.Domain.Entities.AgentSession", b =>
+                {
+                    b.Property<Guid>("Sid")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Sid");
+
+                    b.HasIndex("EmployeeId", "ExpiresAtUtc", "RevokedAtUtc");
+
+                    b.ToTable("AgentSessions", (string)null);
+                });
+
             modelBuilder.Entity("HrService.Domain.Entities.AuthzAuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -182,15 +206,15 @@ namespace HrService.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<DateOnly>("EffectiveFrom")
-                        .HasColumnType("date");
-
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<decimal>("DaysPerYear")
                         .HasPrecision(5, 1)
                         .HasColumnType("decimal(5,1)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
 
                     b.Property<int>("LeaveTypeId")
                         .HasColumnType("int");
@@ -244,6 +268,57 @@ namespace HrService.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("LeaveTypes");
+                });
+
+            modelBuilder.Entity("HrService.Domain.Entities.PendingAgentAction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActionType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTime?>("ConfirmedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("ResultCode")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SessionSid")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionSid");
+
+                    b.HasIndex("EmployeeId", "Status", "ExpiresAtUtc");
+
+                    b.ToTable("PendingAgentActions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PendingAgentActions_ActionType", "[ActionType] = N'LEAVE_CREATE'");
+                        });
                 });
 
             modelBuilder.Entity("HrService.Domain.Entities.Permission", b =>
@@ -463,6 +538,17 @@ namespace HrService.Infrastructure.Persistence.Migrations
                     b.ToTable("UserRoles", (string)null);
                 });
 
+            modelBuilder.Entity("HrService.Domain.Entities.AgentSession", b =>
+                {
+                    b.HasOne("HrService.Domain.Entities.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
             modelBuilder.Entity("HrService.Domain.Entities.AuthzAuditLog", b =>
                 {
                     b.HasOne("HrService.Domain.Entities.Employee", null)
@@ -504,6 +590,21 @@ namespace HrService.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("LeaveType");
+                });
+
+            modelBuilder.Entity("HrService.Domain.Entities.PendingAgentAction", b =>
+                {
+                    b.HasOne("HrService.Domain.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HrService.Domain.Entities.AgentSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionSid")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("HrService.Domain.Entities.PermissionScopeRule", b =>
