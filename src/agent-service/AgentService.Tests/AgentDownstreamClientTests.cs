@@ -199,6 +199,47 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("2026-12-04", proposal.RootElement.GetProperty("endDate").GetString());
     }
 
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_ReportsOverlappingRequestBeforeInsufficientBalance()
+    {
+        var handler = new TestHandler((request, _) =>
+        {
+            var response = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/holidays" => JsonResponse("[]"),
+                // Số dư đã hết vì đơn đầu tiên đang giữ phép ở trạng thái chờ duyệt.
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":7,"available":5}]"""),
+                "/api/v1/leave-requests/mine" => CreateExistingRequestResponse(),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            };
+            return Task.FromResult(response);
+        });
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "phép năm",
+            "2026-12-02",
+            "2026-12-10",
+            "Nghỉ ốm",
+            CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("overlapping_request", json.RootElement.GetProperty("code").GetString());
+        Assert.Null(handler.PendingActionBody);
+    }
+
+    private static HttpResponseMessage CreateExistingRequestResponse()
+    {
+        var response = JsonResponse(
+            """[{"startDate":"2026-12-02","endDate":"2026-12-10","status":0}]""");
+        response.Headers.Add("X-Total-Count", "1");
+        return response;
+    }
+
     private static TestHandler CreateProposalHandler()
     {
         var actionId = Guid.Parse("a845302a-4822-4c8b-9a52-df3f95f1709c");
