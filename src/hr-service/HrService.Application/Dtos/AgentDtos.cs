@@ -35,11 +35,6 @@ public sealed record PendingAgentActionResponse(
     string Status,
     DateTime ExpiresAtUtc);
 
-public sealed record ConfirmedAgentActionResponse(
-    Guid Id,
-    string ActionType,
-    string Payload);
-
 public sealed record AgentActionExecutionClaimResponse(
     Guid Id,
     string ActionType,
