@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — lát cắt 1: tạo đơn nghỉ
 
-**Trạng thái:** Bộ 4 tool, luồng LLM điều phối, giới hạn dữ liệu calendar Self, xác nhận bằng nút và claim thực thi đã được triển khai trên nhánh fix/agent-leave-conversation-flow. Các test hồi quy đã được bổ sung/cập nhật nhưng chưa chạy trên SHA hiện tại; chưa xác nhận build hoặc kiểm thử tích hợp.
+**Trạng thái:** Bộ 5 tool, gồm tra cứu lịch ngày làm việc độc lập, tra cứu số dư và chuẩn bị đề xuất nghỉ, đã được triển khai trên nhánh fix/agent-leave-conversation-flow. Các test hồi quy cho luồng lịch và ngày quá khứ đã được bổ sung; cần chạy lại test và build trên HEAD hiện tại trước khi xác nhận hoàn tất.
 **Phạm vi:** lát cắt tạo đơn nghỉ và tra cứu số dư. Không triển khai RAG trong đồ án; không sao chép các thành phần demo có danh tính giả lập hoặc thao tác ghi trực tiếp.
 
 ---
