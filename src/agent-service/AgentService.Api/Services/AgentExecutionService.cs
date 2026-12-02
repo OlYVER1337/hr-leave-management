@@ -29,12 +29,25 @@ public sealed class AgentExecutionService(
 
         if (claim is null)
         {
-            var isInProgress = claimStatus == HttpStatusCode.Conflict;
+            // Lỗi tạm thời khi claim có thể xảy ra sau khi HR đã chuyển action sang Executing
+            // nhưng phản hồi bị mất; coi là unknown để retry cùng action sau lease.
             return AgentExecutionResult.Failure(
                 (int)(claimStatus ?? HttpStatusCode.ServiceUnavailable),
-                isInProgress ? "leave_result_unknown" : "action_not_executable",
-                isInProgress
-                    ? "Đề xuất đang được xử lý ở một yêu cầu khác. Hãy kiểm tra lại trạng thái trước khi thao tác tiếp."
+                claimStatus == HttpStatusCode.Conflict ||
+                claimStatus == HttpStatusCode.RequestTimeout ||
+                claimStatus == HttpStatusCode.GatewayTimeout ||
+                claimStatus == HttpStatusCode.ServiceUnavailable ||
+                claimStatus == HttpStatusCode.BadGateway ||
+                claimStatus == (HttpStatusCode)429
+                    ? "leave_result_unknown"
+                    : "action_not_executable",
+                claimStatus == HttpStatusCode.Conflict ||
+                claimStatus == HttpStatusCode.RequestTimeout ||
+                claimStatus == HttpStatusCode.GatewayTimeout ||
+                claimStatus == HttpStatusCode.ServiceUnavailable ||
+                claimStatus == HttpStatusCode.BadGateway ||
+                claimStatus == (HttpStatusCode)429
+                    ? "Chưa xác định được trạng thái nhận xử lý. Có thể thử đối soát lại bằng chính đề xuất này."
                     : claimError ?? "Đề xuất chưa được xác nhận hoặc không còn khả dụng.");
         }
 
