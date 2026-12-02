@@ -129,6 +129,34 @@ public sealed class AgentChatLoopTests
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
 
+    [Theory]
+    [InlineData("03/12 đến 10/12")]
+    [InlineData("từ ngày 03/12/2026 đến ngày 10/12/2026")]
+    [InlineData("6 ngày")]
+    public async Task RunAsync_AllowsDateOrDurationFollowUpInLeaveContext(string userMessage)
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn vui lòng cung cấp ngày bắt đầu và ngày kết thúc cho đơn nghỉ.")));
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("assistant", "Bạn vui lòng cung cấp ngày bắt đầu và ngày kết thúc cho đơn nghỉ."),
+                new AgentChatMessage("user", userMessage)
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Single(chatClient.Invocations);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
+    }
+
     [Fact]
     public async Task RunAsync_UsesBalanceToolForCurrentYearQuestionWithoutPassingYear()
     {
