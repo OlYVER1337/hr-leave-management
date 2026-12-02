@@ -20,16 +20,17 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "check_my_leave_window")]
     [Description(
-        "Kiểm tra khoảng nghỉ của chính nhân viên đang đăng nhập. " +
-        "Gọi sau khi đã xác định được ngày bắt đầu và ngày kết thúc, trước khi chuẩn bị đề xuất. " +
-        "Trả về số ngày làm việc theo từng năm, ngày làm việc quay lại và các đơn đang chờ/đã duyệt bị trùng. " +
-        "Giữ nguyên cách diễn đạt ngày người dùng đã nói; backend tự chuẩn hóa ngày, lấy ngày lễ và kiểm tra lịch. " +
+        "Kiểm tra khoảng nghỉ của chính nhân viên đang đăng nhập trước khi chuẩn bị đề xuất. " +
+        "Bắt buộc truyền startDate và chọn đúng một trong workingDays (khi người dùng nêu số ngày nghỉ) hoặc endDate (khi người dùng nêu ngày kết thúc). " +
+        "Backend tự tính ngày kết thúc theo ngày làm việc và ngày lễ HR nếu nhận workingDays; nếu nhận endDate thì backend kiểm tra khoảng ngày đã nêu. " +
+        "Trả về endDate đã chuẩn hóa, số ngày làm việc theo từng năm, ngày làm việc quay lại và các đơn đang chờ/đã duyệt bị trùng. " +
         "Công cụ chỉ đọc dữ liệu, không tạo hoặc thay đổi đơn nghỉ.")]
     public Task<string> CheckMyLeaveWindow(
         [Description("Ngày bắt đầu theo đúng cách người dùng diễn đạt, ví dụ ngày mai, 02/12 hoặc 2026-12-02.")] string startDate,
-        [Description("Ngày kết thúc theo đúng cách người dùng diễn đạt, ví dụ ngày kia, thứ sáu tuần này hoặc 2026-12-04.")] string endDate,
+        [Description("Số ngày làm việc người dùng muốn nghỉ; chỉ truyền khi người dùng nêu thời lượng thay vì ngày kết thúc.")] int? workingDays = null,
+        [Description("Ngày kết thúc theo đúng cách người dùng diễn đạt; chỉ truyền khi người dùng nêu ngày kết thúc thay vì số ngày nghỉ.")] string? endDate = null,
         CancellationToken cancellationToken = default) =>
-        downstreamClient.CheckMyLeaveWindowAsync(startDate, endDate, cancellationToken);
+        downstreamClient.CheckMyLeaveWindowAsync(startDate, workingDays, endDate, cancellationToken);
 
     [McpServerTool(Name = "propose_create_leave_request")]
     [Description(
