@@ -18,6 +18,18 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.GetMyBalancesSummaryAsync(year, cancellationToken);
 
+    [McpServerTool(Name = "check_working_day_calendar")]
+    [Description(
+        "Tra cứu ngày làm việc theo lịch HR cho một ngày hoặc khoảng ngày cụ thể, kể cả ngày trong quá khứ. " +
+        "Chỉ dùng khi người dùng hỏi ngày nào là ngày làm việc/ngày nghỉ hoặc muốn kiểm tra lịch; không dùng để kiểm tra điều kiện tạo đơn. " +
+        "Bắt buộc truyền ngày bắt đầu và ngày kết thúc riêng biệt, mỗi trường chỉ chứa một ngày. " +
+        "Công cụ chỉ đọc ngày lễ HR, ngày làm việc và đơn nghỉ trùng; không tạo hoặc thay đổi đơn nghỉ.")]
+    public Task<string> CheckWorkingDayCalendar(
+        [Description("Một ngày bắt đầu duy nhất, ví dụ 1/12 hoặc 01/12/2026. Cho phép ngày đã qua.")] string startDate,
+        [Description("Một ngày kết thúc duy nhất, ví dụ 30/12 hoặc 30/12/2026; có thể trùng ngày bắt đầu.")] string endDate,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.CheckWorkingDayCalendarAsync(startDate, endDate, cancellationToken);
+
     [McpServerTool(Name = "check_my_leave_window")]
     [Description(
         "Kiểm tra khoảng nghỉ của chính nhân viên đang đăng nhập trước khi chuẩn bị đề xuất. " +
