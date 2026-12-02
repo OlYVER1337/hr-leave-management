@@ -524,9 +524,10 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_ConfirmsThroughHrAndDoesNotCallTheModelWhenNoProposalExists()
+    public async Task RunAsync_DoesNotExecuteConfirmationTypedInChat()
     {
-        var chatClient = new Mock<IChatClient>();
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn vui lòng bấm nút “Xác nhận tạo đơn” trên thẻ đề xuất để thực hiện.")));
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(),
@@ -542,9 +543,9 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Contains("Không có đề xuất", result.Text);
+        Assert.Contains("bấm nút", result.Text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("đã được tạo thành công", result.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(chatClient.Invocations);
+        Assert.Single(chatClient.Invocations);
     }
 
     [Theory]
@@ -667,7 +668,6 @@ public sealed class AgentChatLoopTests
         IAgentMcpSessionFactory sessionFactory,
         AgentHostOptions options,
         TimeProvider? timeProvider = null,
-        AgentExecutionService? executionService = null,
         AgentDownstreamClient? downstreamClient = null) =>
         new(
             chatClient,
@@ -675,9 +675,6 @@ public sealed class AgentChatLoopTests
             downstreamClient ?? CreateDownstreamClient(
                 new NotFoundHttpClientFactory(),
                 timeProvider ?? TimeProvider.System),
-            executionService ?? new AgentExecutionService(
-                new NotFoundHttpClientFactory(),
-                NullLogger<AgentExecutionService>.Instance),
             options,
             timeProvider ?? TimeProvider.System,
             NullLogger<AgentChatLoop>.Instance);
