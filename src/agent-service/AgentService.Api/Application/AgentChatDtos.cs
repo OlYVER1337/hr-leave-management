@@ -7,16 +7,13 @@ public sealed record AgentChatMessage(string Role, string Content);
 public sealed record AgentChatResponse(
     string Status,
     string Text,
-    AgentPendingActionCard? PendingAction = null,
-    AgentChatActionOutcome? ActionOutcome = null);
+    AgentPendingActionCard? PendingAction = null);
 
 public sealed record AgentPendingActionCard(
     Guid Id,
     string Summary,
     DateTime ExpiresAtUtc,
     string Status);
-
-public sealed record AgentChatActionOutcome(Guid ActionId, string Status);
 
 public sealed record AgentExecuteResponse(Guid ActionId, Guid? LeaveRequestId, string Status);
 
