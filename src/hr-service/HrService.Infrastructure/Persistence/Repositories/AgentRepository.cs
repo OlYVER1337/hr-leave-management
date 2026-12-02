@@ -230,6 +230,64 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
             : ConfirmAgentActionResult.AlreadyUsed;
     }
 
+    public async Task<PendingAgentAction?> ClaimActionExecutionAsync(
+        Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        DateTime utcNow,
+        DateTime staleExecutionBeforeUtc,
+        CancellationToken cancellationToken = default)
+    {
+        // Chỉ một request đồng thời được chuyển Confirmed/OutcomeUnknown sang Executing.
+        // Claim Executing cũ chỉ được lấy lại sau khi lease hết hạn; mọi lần gửi Leave đều
+        // dùng cùng Idempotency-Key nên có thể đối soát an toàn sau timeout/crash.
+        var updated = await context.PendingAgentActions
+            .Where(action =>
+                action.Id == actionId &&
+                action.EmployeeId == employeeId &&
+                action.SessionSid == sid &&
+                (action.Status == AgentActionStatus.Confirmed ||
+                 action.Status == AgentActionStatus.OutcomeUnknown ||
+                 (action.Status == AgentActionStatus.Executing &&
+                  action.ExecutionStartedAtUtc.HasValue &&
+                  action.ExecutionStartedAtUtc.Value <= staleExecutionBeforeUtc)))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(action => action.Status, AgentActionStatus.Executing)
+                    .SetProperty(action => action.ExecutionStartedAtUtc, utcNow)
+                    .SetProperty(action => action.ResultCode, (int?)null)
+                    .SetProperty(action => action.LeaveRequestId, (Guid?)null),
+                cancellationToken);
+
+        if (updated != 1)
+        {
+            return null;
+        }
+
+        return await context.PendingAgentActions
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                action => action.Id == actionId &&
+                          action.EmployeeId == employeeId &&
+                          action.SessionSid == sid &&
+                          action.Status == AgentActionStatus.Executing &&
+                          action.ExecutionStartedAtUtc == utcNow,
+                cancellationToken);
+    }
+
+    public Task<PendingAgentAction?> GetActionAsync(
+        Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        CancellationToken cancellationToken = default) =>
+        context.PendingAgentActions
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                action => action.Id == actionId &&
+                          action.EmployeeId == employeeId &&
+                          action.SessionSid == sid,
+                cancellationToken);
+
     public Task<PendingAgentAction?> GetConfirmedActionAsync(
         Guid actionId,
         Guid employeeId,
@@ -267,17 +325,22 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
         int resultCode,
         CancellationToken cancellationToken = default)
     {
-        var targetStatus = succeeded ? AgentActionStatus.Succeeded : AgentActionStatus.Failed;
+        var targetStatus = outcomeUnknown
+            ? AgentActionStatus.OutcomeUnknown
+            : succeeded
+                ? AgentActionStatus.Succeeded
+                : AgentActionStatus.Failed;
         var updated = await context.PendingAgentActions
             .Where(action =>
                 action.Id == actionId &&
                 action.EmployeeId == employeeId &&
                 action.SessionSid == sid &&
-                action.Status == AgentActionStatus.Confirmed)
+                action.Status == AgentActionStatus.Executing)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(action => action.Status, targetStatus)
-                    .SetProperty(action => action.ResultCode, resultCode),
+                    .SetProperty(action => action.ResultCode, resultCode)
+                    .SetProperty(action => action.LeaveRequestId, leaveRequestId),
                 cancellationToken);
         return updated == 1;
     }
