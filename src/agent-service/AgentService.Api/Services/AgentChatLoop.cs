@@ -122,7 +122,7 @@ public sealed class AgentChatLoop(
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư, ngày làm việc hoặc tình trạng đơn trùng. Không tự khẳng định lịch nghỉ lễ hay lịch nghỉ cá nhân nói chung khi không có dữ liệu từ công cụ; công cụ hiện chỉ kiểm tra ngày làm việc và đơn trùng trong khoảng ngày cụ thể. Nếu người dùng hỏi ngày làm việc nhưng chưa nêu ngày hoặc khoảng ngày, hãy hỏi đúng ngày cần kiểm tra. Nếu người dùng hỏi danh sách lịch nghỉ chung mà không cung cấp khoảng ngày, phải nói rõ chưa có chức năng tra cứu danh sách tổng quát và hỏi khoảng ngày cần kiểm tra. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. Loại nghỉ không lương (UNPAID) không có hạn mức quota ngày/năm cố định và không trừ vào số dư phép; điều đó không có nghĩa được tự nghỉ không cần phê duyệt, thời gian nghỉ vẫn theo quy định và quy trình phê duyệt của công ty. " +
-        "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam. Với khoảng ngày dạng số, phải tách riêng từng ngày: ví dụ 'từ ngày 3/12 đến ngày 10/12' thì truyền startDate='3/12' và endDate='10/12'; không truyền cả câu hoặc cả khoảng ngày vào một trường. Nếu người dùng không nêu năm, dùng năm hiện tại đã cung cấp trong hướng dẫn hệ thống; không yêu cầu nhập lại chỉ vì thiếu năm. " +
+        "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam. Nếu người dùng chỉ muốn kiểm tra một ngày cụ thể có phải ngày làm việc/ngày nghỉ theo lịch HR, gọi check_my_leave_window với cùng ngày cho startDate và endDate; không gọi propose_create_leave_request trong luồng tra cứu ngày làm việc. Kết quả chỉ xác nhận số ngày làm việc theo dữ liệu HR và đơn nghỉ bị trùng, không tự suy diễn ngày nghỉ lễ công ty nếu công cụ không trả dữ liệu hỗ trợ. Với khoảng ngày dạng số, phải tách riêng từng ngày: ví dụ 'từ ngày 3/12 đến ngày 10/12' thì truyền startDate='3/12' và endDate='10/12'; không truyền cả câu hoặc cả khoảng ngày vào một trường. Nếu người dùng không nêu năm, dùng năm hiện tại đã cung cấp trong hướng dẫn hệ thống; không yêu cầu nhập lại chỉ vì thiếu năm. " +
         "Mỗi trường startDate/endDate chỉ chứa một biểu thức ngày đơn lẻ như '3/12', 'ngày 03/12/2026' hoặc 'ngày mai'; backend sẽ chuẩn hóa và kiểm tra tính hợp lệ. Không tự tính ngày làm việc hoặc đoán ngày không được nêu. " +
         "Khi giải thích ngày trong hội thoại, chỉ dùng ngày cụ thể được cung cấp trong hướng dẫn hệ thống; không tự suy luận lịch. " +
         "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
@@ -893,6 +893,21 @@ public sealed class AgentChatLoop(
         if (string.IsNullOrWhiteSpace(normalized))
         {
             return false;
+        }
+
+        var hasSpecificDate = DateMentionPattern.IsMatch(normalized) ||
+                              RelativeDatePhrases.Any(phrase =>
+                                  normalized.Contains(phrase, StringComparison.Ordinal));
+        var isSpecificWorkdayOrHolidayQuestion = hasSpecificDate &&
+            (normalized.Contains("ngay lam viec", StringComparison.Ordinal) ||
+             normalized.Contains("noel", StringComparison.Ordinal) ||
+             normalized.Contains("giang sinh", StringComparison.Ordinal) ||
+             normalized.Contains("nghi le", StringComparison.Ordinal) ||
+             normalized.Contains("lich nghi", StringComparison.Ordinal) ||
+             normalized.Contains("lich phep", StringComparison.Ordinal));
+        if (isSpecificWorkdayOrHolidayQuestion)
+        {
+            return true;
         }
 
         if (SupportedIntentPhrases.Any(phrase =>
