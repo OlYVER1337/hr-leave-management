@@ -75,12 +75,28 @@ public sealed class AgentSessionService(
             now,
             cancellationToken);
         if (session is null)
+        {
+            // Deactivate employee sẽ làm session không còn hợp lệ; đánh dấu thu hồi
+            // vật lý để token cũ không còn để lại trạng thái active trong DB.
+            if (await repository.GetActiveEmployeeAsync(employeeId, cancellationToken) is null)
+            {
+                await repository.RevokeSessionsAsync(employeeId, now, cancellationToken);
+            }
+
             return false;
+        }
 
         var currentAuthorization = await authorizationService.GetEffectiveAuthorizationAsync(
             employeeId,
             cancellationToken);
-        return HasSameGrants(tokenAuthorization, currentAuthorization);
+        if (HasSameGrants(tokenAuthorization, currentAuthorization))
+        {
+            return true;
+        }
+
+        // Quyền hiệu lực thay đổi thì thu hồi tất cả phiên Agent của tài khoản.
+        await repository.RevokeSessionsAsync(employeeId, now, cancellationToken);
+        return false;
     }
 
     public Task RevokeAllAsync(Guid employeeId, CancellationToken cancellationToken = default) =>
