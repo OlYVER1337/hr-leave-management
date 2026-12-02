@@ -79,6 +79,56 @@ public sealed class AgentChatLoopTests
         Assert.Null(sessionFactory.Authorization);
     }
 
+    [Theory]
+    [InlineData("demo 1 web hellowword bằng php")]
+    [InlineData("1+1 = ?")]
+    [InlineData("Viết giúp tôi một đoạn code Python")]
+    public async Task RunAsync_RejectsRequestsOutsideLeaveManagementScope(string userMessage)
+    {
+        var chatClient = new Mock<IChatClient>();
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("chỉ hỗ trợ nghiệp vụ nghỉ phép", result.Text);
+        Assert.Empty(chatClient.Invocations);
+        Assert.Null(sessionFactory.Authorization);
+    }
+
+    [Fact]
+    public async Task RunAsync_AllowsShortFollowUpWhenPreviousAssistantMessageIsAboutLeave()
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn vui lòng cung cấp ngày bắt đầu và ngày kết thúc cho đơn nghỉ.")));
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("assistant", "Đơn nghỉ trước đó đã bị từ chối. Bạn có muốn tạo lại đơn không?"),
+                new AgentChatMessage("user", "tạo lại")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("ngày bắt đầu", result.Text);
+        Assert.Single(chatClient.Invocations);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
+    }
+
     [Fact]
     public async Task RunAsync_UsesBalanceToolForCurrentYearQuestionWithoutPassingYear()
     {
@@ -586,7 +636,7 @@ public sealed class AgentChatLoopTests
             new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Ngày mai là ngày nào?")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn nghỉ phép vào ngày mai. Ngày mai là ngày nào?")]),
             "Bearer agent-token",
             CancellationToken.None);
 
