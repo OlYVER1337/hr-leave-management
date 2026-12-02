@@ -72,7 +72,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         var requests = await leaveRequestService.GetCalendarAsync(
             employeeId.Value,
             Request.Headers.Authorization.ToString(),
-            LeaveAccess.FromClaims(User),
+            User.FindFirstValue("token_use") == "agent"
+                ? new LeaveAccess([new LeavePermissionGrant("leaves.read", ["Self"])])
+                : LeaveAccess.FromClaims(User),
             from,
             to,
             cancellationToken);
