@@ -49,7 +49,7 @@ public sealed class AgentChatLoop(
         "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
         "Nếu người dùng chỉ hỏi cách tạo đơn, hãy giải thích ngắn gọn các thông tin cần chuẩn bị (loại nghỉ, khoảng ngày và lý do); nếu họ cung cấp thông tin để lập đơn thì tiếp tục quy trình, không hỏi thừa xác nhận bắt đầu. " +
         "Khi người dùng muốn tạo đơn, tổng hợp loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ tất cả tin nhắn; thông tin mới được nêu rõ sẽ thay thế thông tin cũ tương ứng. " +
-        "Phải có loại nghỉ do người dùng chọn rõ ràng; tuyệt đối không suy ra loại nghỉ từ lý do (ví dụ lý do bị ốm không tự biến phép năm thành nghỉ ốm). " +
+        "Suy luận loại nghỉ từ toàn bộ ngữ cảnh hội thoại và lý do: ví dụ người dùng nói nghỉ vì ốm/bị sốt thì chọn loại nghỉ ốm (SICK), còn nói nghỉ phép năm thì chọn phép năm (ANNUAL). Không hỏi lại loại nghỉ nếu ngữ cảnh đủ rõ. Nếu lý do không xác định được loại nghỉ, hãy hỏi lại; không được tự gán loại nghỉ khi mơ hồ. " +
         "Nếu thiếu hoặc mơ hồ bất kỳ trường nào, hãy hỏi tự nhiên đúng phần còn thiếu, không hỏi lại dữ liệu đã rõ và không gọi công cụ chuẩn bị đề xuất. " +
         "Khi đủ cả bốn trường rõ ràng, gọi công cụ chuẩn bị đề xuất đúng một lần. Gửi cụm ngày người dùng nói (ví dụ ngày mai, 2/12, thứ sáu tuần này) để backend tự chuẩn hóa; không tự tính ngày hoặc ngày làm việc. " +
         "Không cần tra cứu danh mục loại nghỉ riêng trước khi chuẩn bị; backend sẽ đối chiếu tên loại nghỉ với danh mục HR. " +
