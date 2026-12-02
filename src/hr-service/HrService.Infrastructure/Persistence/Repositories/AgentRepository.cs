@@ -223,35 +223,6 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
                           action.SessionSid == sid,
                 cancellationToken);
 
-    public Task<PendingAgentAction?> GetConfirmedActionAsync(
-        Guid actionId,
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default) =>
-        context.PendingAgentActions
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                action => action.Id == actionId &&
-                          action.EmployeeId == employeeId &&
-                          action.SessionSid == sid &&
-                          action.Status == AgentActionStatus.Confirmed,
-                cancellationToken);
-
-    public Task<PendingAgentAction?> GetReplayableActionAsync(
-        Guid actionId,
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default) =>
-        context.PendingAgentActions
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                action => action.Id == actionId &&
-                          action.EmployeeId == employeeId &&
-                          action.SessionSid == sid &&
-                          (action.Status == AgentActionStatus.Confirmed ||
-                           (action.Status == AgentActionStatus.Succeeded && action.ResultCode == 201)),
-                cancellationToken);
-
     public async Task<bool> SetActionResultAsync(
         Guid actionId,
         Guid employeeId,
