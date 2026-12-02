@@ -64,6 +64,21 @@ public sealed class PendingAgentActionsController(
             cancellationToken));
     }
 
+    [HttpGet("{id:guid}/idempotency")]
+    public async Task<ActionResult<AgentActionIdempotencyResponse>> GetExecutingActionForIdempotency(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        return Ok(await actionService.GetExecutingLeaveActionAsync(
+            id,
+            employeeId,
+            sid,
+            cancellationToken));
+    }
+
     [HttpPost("{id:guid}/result")]
     public async Task<IActionResult> SetResult(
         Guid id,
