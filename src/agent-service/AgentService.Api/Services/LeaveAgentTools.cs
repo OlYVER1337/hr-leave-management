@@ -23,6 +23,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "Tra cứu ngày làm việc theo lịch HR cho một ngày hoặc khoảng ngày cụ thể, kể cả ngày trong quá khứ. " +
         "Chỉ dùng khi người dùng hỏi ngày nào là ngày làm việc/ngày nghỉ hoặc muốn kiểm tra lịch; không dùng để kiểm tra điều kiện tạo đơn. " +
         "Bắt buộc truyền ngày bắt đầu và ngày kết thúc riêng biệt, mỗi trường chỉ chứa một ngày. " +
+        "Kết quả vẫn hợp lệ khi khoảng ngày có 0 ngày làm việc: trả workingDays=0 cùng các ngày không làm việc và đơn nghỉ trùng nếu có. " +
         "Công cụ chỉ đọc ngày lễ HR, ngày làm việc và đơn nghỉ trùng; không tạo hoặc thay đổi đơn nghỉ.")]
     public Task<string> CheckWorkingDayCalendar(
         [Description("Một ngày bắt đầu duy nhất, ví dụ 1/12 hoặc 01/12/2026. Cho phép ngày đã qua.")] string startDate,
