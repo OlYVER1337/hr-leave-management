@@ -1,11 +1,8 @@
 using System.Collections.Generic;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using AgentService.Api.Services;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -704,61 +701,13 @@ public sealed class AgentChatLoopTests
         IChatClient chatClient,
         IAgentMcpSessionFactory sessionFactory,
         AgentHostOptions options,
-        TimeProvider? timeProvider = null,
-        AgentDownstreamClient? downstreamClient = null) =>
+        TimeProvider? timeProvider = null) =>
         new(
             chatClient,
             sessionFactory,
-            downstreamClient ?? CreateDownstreamClient(
-                new NotFoundHttpClientFactory(),
-                timeProvider ?? TimeProvider.System),
             options,
             timeProvider ?? TimeProvider.System,
             NullLogger<AgentChatLoop>.Instance);
-
-    private static AgentDownstreamClient CreateDownstreamClient(
-        IHttpClientFactory httpClientFactory,
-        TimeProvider timeProvider)
-    {
-        var context = new DefaultHttpContext();
-        context.Request.Headers.Authorization = "Bearer agent-token";
-        return new AgentDownstreamClient(
-            new HttpContextAccessor { HttpContext = context },
-            httpClientFactory,
-            timeProvider,
-            NullLogger<AgentDownstreamClient>.Instance);
-    }
-
-    private static AgentDownstreamClient CreateBalanceDownstreamClient(TimeProvider timeProvider)
-    {
-        const string activeLeaveTypesJson =
-            """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true}]""";
-        var httpClientFactory = new DelegateHttpClientFactory(request =>
-        {
-            if (request.RequestUri!.AbsolutePath == "/api/v1/leave-balances/mine")
-            {
-                var year = int.Parse(
-                    request.RequestUri.Query.Split('=', StringSplitOptions.RemoveEmptyEntries).Last(),
-                    System.Globalization.CultureInfo.InvariantCulture);
-                var json = $"[{{\"leaveTypeId\":1,\"year\":{year},\"entitled\":15,\"used\":2,\"pending\":3,\"available\":10}}]";
-                return JsonResponse(json);
-            }
-
-            return request.RequestUri.AbsolutePath == "/api/v1/leave-types"
-                ? JsonResponse(activeLeaveTypesJson)
-                : JsonResponse("{}", HttpStatusCode.NotFound);
-        });
-
-        return CreateDownstreamClient(httpClientFactory, timeProvider);
-    }
-
-    private static HttpResponseMessage JsonResponse(
-        string json,
-        HttpStatusCode statusCode = HttpStatusCode.OK) =>
-        new(statusCode)
-        {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
-        };
 
     private static Mock<IChatClient> CreateChatClient(ChatResponse response)
     {
