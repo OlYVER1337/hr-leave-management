@@ -181,6 +181,13 @@ public sealed class AgentChatLoop(
                 "Chỉ với lý do việc cá nhân/việc riêng thì chưa đủ căn cứ để xác định loại nghỉ. Việc áp dụng phép năm hay nghỉ không lương phụ thuộc chính sách công ty và xác nhận của HR; mình không tự gán loại nghỉ. Bạn hãy xác nhận loại nghỉ theo quy định HR trước khi tạo đơn.");
         }
 
+        if (IsAmbiguousDatePeriodFollowUp(latestUserMessage, request.Messages))
+        {
+            return new AgentChatResponse(
+                "completed",
+                "Bạn muốn kiểm tra đầu tháng nào? Vui lòng nêu rõ tháng/năm và khoảng ngày cụ thể (ví dụ: 01/12/2026 đến 05/12/2026).");
+        }
+
         // Chặn yêu cầu ngoài nghiệp vụ trước khi gọi Gemini hoặc kết nối MCP.
         if (!IsSupportedIntent(latestUserMessage, request.Messages))
         {
@@ -932,11 +939,36 @@ public sealed class AgentChatLoop(
         var normalized = NormalizeIntentText(assistantMessage);
         return LeaveContextPhrases.Any(phrase =>
                    normalized.Contains(phrase, StringComparison.Ordinal)) ||
+               normalized.Contains("khoang ngay", StringComparison.Ordinal) ||
+               normalized.Contains("ngay cu the can kiem tra", StringComparison.Ordinal) ||
+               normalized.Contains("ngay hoac khoang ngay", StringComparison.Ordinal) ||
+               normalized.Contains("khoang thoi gian nao", StringComparison.Ordinal) ||
                (normalized.Contains("ngay bat dau", StringComparison.Ordinal) &&
                 normalized.Contains("ngay ket thuc", StringComparison.Ordinal) &&
                 (normalized.Contains("nghi", StringComparison.Ordinal) ||
                  normalized.Contains("tao don", StringComparison.Ordinal) ||
                  normalized.Contains("thoi luong", StringComparison.Ordinal)));
+    }
+
+    private static bool IsAmbiguousDatePeriodFollowUp(
+        string message,
+        IReadOnlyList<AgentChatMessage> conversation)
+    {
+        var normalized = NormalizeIntentText(message)
+            .Trim(' ', '.', ',', ';', '!', '?', ':');
+        var isVaguePeriod = Regex.IsMatch(
+            normalized,
+            @"^(?:dau|giua|cuoi) thang(?: (?:nay|sau|truoc|\d{1,2}(?:/\d{4})?))?$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!isVaguePeriod)
+        {
+            return false;
+        }
+
+        var previousAssistantMessage = conversation.LastOrDefault(item =>
+            string.Equals(item.Role, "assistant", StringComparison.OrdinalIgnoreCase));
+        return previousAssistantMessage is not null &&
+               HasLeaveContext(previousAssistantMessage.Content);
     }
 
     private static bool IsContextualLeaveFollowUp(string normalized)
