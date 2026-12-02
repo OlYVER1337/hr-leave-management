@@ -435,7 +435,11 @@ public sealed class UserRoleServiceTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
-        var service = CreateService(repository, unitOfWork, RoleManagerActorGrants());
+        var agentRepository = new Mock<IAgentRepository>();
+        agentRepository.Setup(item => item.RevokeSessionsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var service = CreateService(repository, unitOfWork, RoleManagerActorGrants(), agentRepository);
 
         await service.RevokeAsync(actorId, targetId, "Manager");
 
@@ -443,6 +447,10 @@ public sealed class UserRoleServiceTests
         Assert.Equal(actorId, assignment.RevokedByEmployeeId);
         Assert.Equal(Role.Employee, employee.Role);
         Assert.Equal("USER_ROLE_REVOKED", audit?.Action);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            targetId,
+            Now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(actorId, audit?.ActorEmployeeId);
         Assert.Equal(targetId, audit?.TargetEmployeeId);
         Assert.NotNull(audit?.BeforeJson);
