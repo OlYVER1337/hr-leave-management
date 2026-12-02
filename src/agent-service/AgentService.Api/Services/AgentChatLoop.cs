@@ -250,7 +250,7 @@ public sealed class AgentChatLoop(
 
                     var toolErrorMessage = TryReadToolErrorMessage(resultText);
                     if (toolErrorMessage is not null &&
-                        call.Name != "propose_create_leave_request")
+                        call.Name is not ("propose_create_leave_request" or "check_my_leave_window"))
                     {
                         return new AgentChatResponse(
                             "completed",
