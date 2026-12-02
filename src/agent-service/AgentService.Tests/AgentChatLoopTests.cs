@@ -465,10 +465,11 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_ReturnsToolErrorsWithoutAnotherModelTurn()
+    public async Task RunAsync_ReturnsCalendarToolErrorsToModelForNaturalExplanation()
     {
+        IReadOnlyList<ChatMessage>? secondTurnMessages = null;
         var toolErrorPayload =
-            """{"status":"error","code":"invalid_request","message":"Ngày chưa hợp lệ."}""";
+            """{"status":"error","code":"invalid_date_range","message":"Khoảng nghỉ không hợp lệ."}""";
         var mcpResult = JsonSerializer.Serialize(new
         {
             content = new[] { new { type = "text", text = toolErrorPayload } },
@@ -478,23 +479,49 @@ public sealed class AgentChatLoopTests
             (string startDate, string endDate) =>
                 JsonDocument.Parse(mcpResult).RootElement.Clone(),
             "check_my_leave_window");
-        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
-            "leave-type-call",
-            "check_my_leave_window",
-            new Dictionary<string, object?> { ["startDate"] = "ngày mai", ["endDate"] = "ngày kia" })));
+        var chatClient = new Mock<IChatClient>();
+        var responseCount = 0;
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
+            {
+                responseCount++;
+                if (responseCount == 1)
+                {
+                    return Task.FromResult(new ChatResponse(CreateToolCall(
+                        "calendar-call",
+                        "check_my_leave_window",
+                        new Dictionary<string, object?>
+                        {
+                            ["startDate"] = "ngày mai",
+                            ["endDate"] = "ngày kia"
+                        })));
+                }
+
+                secondTurnMessages = messages.ToArray();
+                return Task.FromResult(new ChatResponse(
+                    new ChatMessage(ChatRole.Assistant, "Khoảng nghỉ chưa hợp lệ nên tôi chưa chuẩn bị đề xuất.")));
+            });
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(windowTool),
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Tìm loại nghỉ ốm")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn nghỉ ốm ngày mai đến ngày kia.")]),
             "Bearer agent-token",
             CancellationToken.None);
 
-        Assert.Equal("Ngày chưa hợp lệ.", result.Text);
-        Assert.Single(chatClient.Invocations);
-        Assert.Null(result.PendingAction);
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("chưa hợp lệ", result.Text);
+        Assert.Equal(2, responseCount);
+        Assert.Contains(
+            secondTurnMessages!,
+            message => message.Role == ChatRole.Tool &&
+                       message.Contents.OfType<FunctionResultContent>().Any());
     }
 
     [Fact]
