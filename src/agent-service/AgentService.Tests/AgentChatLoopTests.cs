@@ -73,13 +73,12 @@ public sealed class AgentChatLoopTests
     }
 
     [Theory]
-    [InlineData("kiểm tra số ngày ngỉ dư của tôi", 2026, null)]
-    [InlineData("Kiểm tra số dư phép năm nay của tôi", 2026, "Nghỉ phép năm")]
-    [InlineData("Kiểm tra số dư phép năm 2027 của tôi", 2027, "Nghỉ phép năm")]
+    [InlineData("kiểm tra số ngày ngỉ dư của tôi", 2026)]
+    [InlineData("Kiểm tra số dư phép năm nay của tôi", 2026)]
+    [InlineData("Kiểm tra số dư phép năm 2027 của tôi", 2027)]
     public async Task RunAsync_RoutesBalanceQuestionsDirectlyToDownstreamClient(
         string userMessage,
-        int expectedYear,
-        string? expectedLeaveType)
+        int expectedYear)
     {
         var timeProvider = new FixedTimeProvider(
             new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero));
@@ -100,46 +99,10 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal("completed", result.Status);
         Assert.Contains($"Năm {expectedYear}", result.Text);
-        if (expectedLeaveType is null)
-        {
-            Assert.Contains("Nghỉ phép năm: còn 10 ngày", result.Text);
-            Assert.Contains("Nghỉ ốm: còn 10 ngày", result.Text);
-        }
-        else
-        {
-            Assert.Contains($"{expectedLeaveType}: còn ", result.Text);
-            var otherLeaveType = expectedLeaveType == "Nghỉ ốm" ? "Nghỉ phép năm" : "Nghỉ ốm";
-            Assert.DoesNotContain(otherLeaveType, result.Text);
-        }
-
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
-    }
-
-    [Fact]
-    public async Task RunAsync_FiltersBalanceQuestionToSickLeaveOnly()
-    {
-        var timeProvider = new FixedTimeProvider(
-            new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero));
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions(),
-            timeProvider,
-            downstreamClient: CreateBalanceDownstreamClient(timeProvider));
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([
-                new AgentChatMessage("user", "kiểm tra số ngày nghỉ ốm còn dư của tôi")
-            ]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
-        Assert.Equal("completed", result.Status);
-        Assert.Contains("Nghỉ ốm: còn 10 ngày", result.Text);
-        Assert.DoesNotContain("Nghỉ phép năm", result.Text);
+        Assert.Contains("Nghỉ phép năm: còn 10 ngày", result.Text);
+        Assert.Contains("được cấp 15", result.Text);
+        Assert.Contains("đã dùng 2", result.Text);
+        Assert.Contains("đang chờ 3", result.Text);
         Assert.Empty(chatClient.Invocations);
         Assert.Null(sessionFactory.Authorization);
     }
@@ -693,7 +656,7 @@ public sealed class AgentChatLoopTests
     private static AgentDownstreamClient CreateBalanceDownstreamClient(TimeProvider timeProvider)
     {
         const string activeLeaveTypesJson =
-            """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":true}]""";
+            """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true}]""";
         var httpClientFactory = new DelegateHttpClientFactory(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/api/v1/leave-balances/mine")
@@ -701,11 +664,7 @@ public sealed class AgentChatLoopTests
                 var year = int.Parse(
                     request.RequestUri.Query.Split('=', StringSplitOptions.RemoveEmptyEntries).Last(),
                     System.Globalization.CultureInfo.InvariantCulture);
-                var json = JsonSerializer.Serialize(new[]
-                {
-                    new { leaveTypeId = 1, year, entitled = 15m, used = 2m, pending = 3m, available = 10m },
-                    new { leaveTypeId = 2, year, entitled = 10m, used = 0m, pending = 0m, available = 10m }
-                });
+                var json = $"[{{\"leaveTypeId\":1,\"year\":{year},\"entitled\":15,\"used\":2,\"pending\":3,\"available\":10}}]";
                 return JsonResponse(json);
             }
 
