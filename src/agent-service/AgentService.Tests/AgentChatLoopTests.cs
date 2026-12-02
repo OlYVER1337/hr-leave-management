@@ -387,6 +387,36 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_FormatsBalanceResultsReturnedAsMicrosoftExtensionsAiTextContent()
+    {
+        const string balancePayload =
+            """{"status":"ok","year":2026,"balances":[{"leaveType":"Nghỉ phép năm","entitled":15,"used":1,"pending":2,"available":12}]}""";
+        var balanceTool = AIFunctionFactory.Create(
+            (int? year) => new TextContent(balancePayload),
+            "get_my_balances");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "balance-call",
+            "get_my_balances",
+            new Dictionary<string, object?> { ["year"] = 2026 })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(balanceTool),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm 2026")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Năm 2026", result.Text);
+        Assert.Contains("Nghỉ phép năm: còn 12 ngày", result.Text);
+        Assert.Contains("được cấp 15", result.Text);
+        Assert.Contains("đã dùng 1", result.Text);
+        Assert.Contains("đang chờ 2", result.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_FormatsBalanceResultsFromStructuredMcpContentWithCaseInsensitiveFields()
     {
         var mcpResult = new
