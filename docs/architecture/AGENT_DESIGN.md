@@ -224,10 +224,11 @@ Ràng buộc: `Payload` và `Summary` không chứa mật khẩu hoặc token (t
 
 Agent host dùng chung `Jwt__SigningKey` và `Jwt__Issuer` với HR/Leave; phải đặt signing key qua môi trường, không lưu khóa trong appsettings. Trong Docker Compose, Agent API mở tại `http://localhost:8083`, Ollama chạy trong service `ollama`, và model chọn bằng `AGENT_MODEL`; `OLLAMA_KEEP_ALIVE=-1` giữ model trong bộ nhớ để tránh cold start lặp lại. Agent chờ tối đa 4 phút cho Ollama và web chờ tối đa 3 phút cho chat; yêu cầu đầu tiên sau khi container khởi động vẫn có thể chậm do nạp model. Khi chạy local, `Agent:McpEndpoint` mặc định theo launch profile tại `http://localhost:5049/mcp`.
 
-### Trạng thái triển khai hiện tại
+### Hiện trạng code trước khi chuyển đổi sang Cách A
 
 - HR lưu AgentSession/PendingAgentAction; xác nhận/cancel là cập nhật SQL có điều kiện. Agent token được kiểm tra audience, session và quyền hiện hành.
 - Xác nhận bằng chat được HR giới hạn theo employee + sid; chỉ xác nhận nguyên tử khi có duy nhất một đề xuất còn hạn.
+- Đây là hiện trạng của code trước khi triển khai thiết kế mục tiêu: cần bỏ đường chat confirm/confirm-pending và chuyển quyết định tạo proposal từ orchestrator C# trước LLM sang tool call do LLM lựa chọn.
 - Leave giới hạn agent token vào các route tự phục vụ; tạo đơn kiểm tra action đã xác nhận và dùng `Idempotency-Key` để chống tạo trùng.
 - Agent host xác minh token và session với HR, chuyển tiếp token chỉ trong header HTTP tới MCP/HR/Leave; token không được đưa vào messages hoặc kết quả gửi cho LLM.
 - MCP chỉ cấp tool đọc số dư, tra cứu loại nghỉ và tính toán cho LLM. Bộ điều phối C# trích xuất yêu cầu nghỉ, xác minh loại nghỉ, ngày làm việc/ngày lễ, số dư và trùng lịch trước khi tạo PendingAction; Leave vẫn kiểm tra lại khi thực thi.
