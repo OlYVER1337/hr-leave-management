@@ -147,7 +147,8 @@ public sealed class AgentDownstreamClientTests
 
         var result = await service.CheckMyLeaveWindowAsync(
             "ngày mai",
-            "thứ sáu tuần này",
+            workingDays: null,
+            endDateText: "thứ sáu tuần này",
             CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
@@ -158,6 +159,36 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("2026-12-07", json.RootElement.GetProperty("returnDate").GetString());
         Assert.Single(json.RootElement.GetProperty("overlapping").EnumerateArray());
         Assert.Equal("Pending", json.RootElement.GetProperty("overlapping")[0].GetProperty("status").GetString());
+        Assert.Contains("/api/v1/leave-requests/calendar?from=2026-12-02&to=2026-12-04", handler.LastPathAndQuery);
+    }
+
+    [Fact]
+    public async Task CheckMyLeaveWindowAsync_CalculatesEndDateFromWorkingDaysAndHolidays()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse(
+                    """[{"id":1,"holidayDate":"2026-12-03","name":"Ngày nghỉ lễ"}]"""),
+                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckMyLeaveWindowAsync(
+            "ngày mai",
+            workingDays: 2,
+            endDateText: null,
+            CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("2026-12-02", json.RootElement.GetProperty("startDate").GetString());
+        // 03/12 là ngày lễ nên hai ngày làm việc kết thúc vào 04/12.
+        Assert.Equal("2026-12-04", json.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal(2m, json.RootElement.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("2026-12-07", json.RootElement.GetProperty("returnDate").GetString());
         Assert.Contains("/api/v1/leave-requests/calendar?from=2026-12-02&to=2026-12-04", handler.LastPathAndQuery);
     }
 
