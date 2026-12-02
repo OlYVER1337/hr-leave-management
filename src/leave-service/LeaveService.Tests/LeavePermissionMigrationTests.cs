@@ -89,6 +89,18 @@ public sealed class LeavePermissionMigrationTests
         Assert.False(access.CanDecideAll);
     }
 
+    // Agent calendar không được kế thừa scope Team/All từ token; chỉ giới hạn dữ liệu của chính người dùng.
+    [Fact]
+    public void AgentCalendarSelfOnly_DoesNotExposeTeamOrAllScopes()
+    {
+        var access = LeaveAccess.AgentCalendarSelfOnly;
+
+        Assert.True(access.CanRead);
+        Assert.True(access.CanReadSelf);
+        Assert.False(access.CanReadTeam);
+        Assert.False(access.CanReadAll);
+    }
+
     // Claim sai cấu trúc hoặc thiếu version không được coi là quyền hợp lệ.
     [Fact]
     public void LeaveAccess_RejectsInvalidOrUnversionedPermissionClaims()
