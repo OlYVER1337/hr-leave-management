@@ -179,6 +179,121 @@ public sealed class AgentServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task ClaimExecution_AtomicallyClaimsConfirmedAction()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                fixedNow.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.ClaimActionExecutionAsync(
+                actionId,
+                employeeId,
+                sid,
+                fixedNow.UtcDateTime,
+                fixedNow.UtcDateTime.AddMinutes(-2),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PendingAgentAction
+            {
+                Id = actionId,
+                EmployeeId = employeeId,
+                SessionSid = sid,
+                ActionType = "LEAVE_CREATE",
+                Payload = "{\"LeaveTypeId\":1}",
+                Status = AgentActionStatus.Executing,
+                ExecutionStartedAtUtc = fixedNow.UtcDateTime
+            });
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.create", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(fixedNow));
+
+        var result = await service.ClaimExecutionAsync(actionId, employeeId, sid);
+
+        Assert.Equal(actionId, result.Id);
+        Assert.Equal("claimed", result.Status);
+        Assert.Equal("{\"LeaveTypeId\":1}", result.Payload);
+        repository.Verify(item => item.ClaimActionExecutionAsync(
+            actionId,
+            employeeId,
+            sid,
+            fixedNow.UtcDateTime,
+            fixedNow.UtcDateTime.AddMinutes(-2),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClaimExecution_ReturnsInProgressWithoutClaimingTwice()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                fixedNow.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.ClaimActionExecutionAsync(
+                actionId,
+                employeeId,
+                sid,
+                fixedNow.UtcDateTime,
+                fixedNow.UtcDateTime.AddMinutes(-2),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PendingAgentAction?)null);
+        repository.Setup(item => item.GetActionAsync(
+                actionId,
+                employeeId,
+                sid,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PendingAgentAction
+            {
+                Id = actionId,
+                EmployeeId = employeeId,
+                SessionSid = sid,
+                ActionType = "LEAVE_CREATE",
+                Status = AgentActionStatus.Executing
+            });
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.create", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(fixedNow));
+
+        var result = await service.ClaimExecutionAsync(actionId, employeeId, sid);
+
+        Assert.Equal("in_progress", result.Status);
+        Assert.Empty(result.Payload);
+        repository.Verify(item => item.ClaimActionExecutionAsync(
+            actionId,
+            employeeId,
+            sid,
+            fixedNow.UtcDateTime,
+            fixedNow.UtcDateTime.AddMinutes(-2),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(ConfirmAgentActionResult.Expired, 410)]
     [InlineData(ConfirmAgentActionResult.NotFound, 404)]
