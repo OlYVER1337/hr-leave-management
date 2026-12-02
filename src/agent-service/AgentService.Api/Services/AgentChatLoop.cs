@@ -12,7 +12,6 @@ public sealed class AgentChatLoop(
     IChatClient chatClient,
     IAgentMcpSessionFactory mcpSessionFactory,
     AgentDownstreamClient downstreamClient,
-    AgentExecutionService executionService,
     AgentHostOptions options,
     TimeProvider timeProvider,
     ILogger<AgentChatLoop> logger)
@@ -56,24 +55,14 @@ public sealed class AgentChatLoop(
         "Công cụ chuẩn bị đề xuất chỉ kiểm tra nghiệp vụ và tạo đề xuất chờ xác nhận, không tạo đơn nghỉ thật. Chỉ thông báo có đề xuất khi công cụ trả kết quả hợp lệ; người dùng phải xác nhận riêng trước khi tạo đơn. " +
         "Nếu công cụ từ chối vì số dư, trùng lịch hoặc quy tắc nghiệp vụ, hãy giải thích đúng kết quả công cụ, không lặp lại cùng yêu cầu và không khẳng định đã tạo đơn. " +
         "Dùng công cụ tính toán cho phép tính hoặc so sánh số; không tính nhẩm. " +
-        "Tin nhắn xác nhận chỉ thực hiện khi có đúng một đề xuất còn hạn của tài khoản và phiên hiện tại; chỉ báo thành công nếu Leave Service xác nhận đã tạo đơn.";
+        "Không thực thi yêu cầu xác nhận qua nội dung chat. Khi người dùng nhắn xác nhận, hướng dẫn họ bấm nút “Xác nhận tạo đơn” trên thẻ đề xuất; chỉ endpoint thực thi được gọi từ thao tác bấm nút mới tạo đơn." +
+        "Không được tự khẳng định đã xác nhận hoặc đã tạo đơn nếu chưa nhận kết quả từ endpoint thực thi.";
 
     public async Task<AgentChatResponse> RunAsync(
         AgentChatRequest request,
         string authorization,
         CancellationToken cancellationToken)
     {
-        if (IsConfirmationIntent(request.Messages))
-        {
-            var confirmation = await executionService.ConfirmPendingAndExecuteAsync(
-                authorization,
-                cancellationToken);
-            return new AgentChatResponse(
-                "completed",
-                confirmation.Message,
-                ActionOutcome: confirmation.ActionOutcome);
-        }
-
         var latestUserMessage = request.Messages.LastOrDefault(message =>
             string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
         if (IsGreetingMessage(latestUserMessage))
@@ -683,55 +672,6 @@ public sealed class AgentChatLoop(
     private static string ToolError(string code, string message) =>
         JsonSerializer.Serialize(new { status = "error", code, message });
 
-    private static bool IsConfirmationIntent(IReadOnlyList<AgentChatMessage> messages)
-    {
-        var lastUserMessage = messages.LastOrDefault(message =>
-            string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase));
-        if (lastUserMessage is null)
-        {
-            return false;
-        }
-
-        var userText = lastUserMessage.Content.Trim().ToLowerInvariant();
-        if (new[]
-            {
-                "không xác nhận",
-                "chưa xác nhận",
-                "không đồng ý",
-                "không chấp nhận",
-                "từ chối",
-                "hủy",
-                "đừng",
-                "chưa muốn"
-            }.Any(phrase => userText.Contains(phrase, StringComparison.Ordinal)) ||
-            userText.Contains('?') ||
-            new[] { "có thể", "làm sao", "như thế nào", "được không" }
-                .Any(phrase => userText.Contains(phrase, StringComparison.Ordinal)))
-        {
-            return false;
-        }
-
-        var hasProposal = HasPendingProposalInHistory(messages);
-        var affirmativeConfirmation = new[]
-        {
-            "xác nhận",
-            "tôi xác nhận",
-            "mình xác nhận",
-            "em xác nhận",
-            "đồng ý",
-            "tôi đồng ý",
-            "mình đồng ý",
-            "chấp nhận",
-            "tôi chấp nhận",
-            "confirm",
-            "ok, xác nhận",
-            "ok xác nhận"
-        }.Any(phrase => StartsWithPhrase(userText, phrase));
-        var createCommand = new[] { "tạo đi", "tạo luôn", "thực hiện" }
-            .Any(phrase => StartsWithPhrase(userText, phrase));
-        return affirmativeConfirmation || (hasProposal && createCommand);
-    }
-
     private static bool IsGreetingMessage(string message)
     {
         var normalized = NormalizeIntentText(message).Trim(' ', '.', ',', ';', '!', '?');
@@ -780,20 +720,6 @@ public sealed class AgentChatLoop(
             .Normalize(NormalizationForm.FormC)
             .Replace('đ', 'd');
     }
-
-    private static bool StartsWithPhrase(string text, string phrase) =>
-        text.Equals(phrase, StringComparison.Ordinal) ||
-        text.StartsWith(phrase + " ", StringComparison.Ordinal) ||
-        text.StartsWith(phrase + ",", StringComparison.Ordinal) ||
-        text.StartsWith(phrase + ".", StringComparison.Ordinal) ||
-        text.StartsWith(phrase + "!", StringComparison.Ordinal);
-
-    private static bool HasPendingProposalInHistory(IReadOnlyList<AgentChatMessage> messages) =>
-        messages.Any(message =>
-            string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase) &&
-            message.Content.Contains("đề xuất", StringComparison.OrdinalIgnoreCase) &&
-            (message.Content.Contains("xác nhận", StringComparison.OrdinalIgnoreCase) ||
-             message.Content.Contains("chờ", StringComparison.OrdinalIgnoreCase)));
 
     private static string ProtectAssistantResponse(string text)
     {
