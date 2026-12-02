@@ -19,13 +19,13 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "propose_create_leave_request")]
     [Description(
-        "Chuẩn bị đề xuất nghỉ phép sau khi người dùng đã nêu rõ loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do. " +
-        "Chỉ gọi khi cả bốn thông tin đã rõ trong toàn bộ hội thoại; không suy ra loại nghỉ từ lý do. " +
+        "Chuẩn bị đề xuất nghỉ phép khi đã xác định được loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ toàn bộ hội thoại. " +
+        "Suy luận loại nghỉ từ ngữ cảnh/lý do khi đủ rõ (ví dụ nghỉ vì ốm là nghỉ ốm); hỏi lại chỉ khi loại nghỉ còn mơ hồ. " +
         "Giữ nguyên cụm ngày tương đối hoặc ngày trong tuần người dùng nói để backend tự chuẩn hóa. " +
         "Backend sẽ kiểm tra danh mục loại nghỉ, quyền, số dư, ngày làm việc và đơn trùng. " +
         "Công cụ chỉ tạo đề xuất chờ xác nhận, KHÔNG tạo đơn nghỉ thật. Người dùng phải xác nhận riêng.")]
     public Task<string> ProposeCreateLeaveRequest(
-        [Description("Tên loại nghỉ mà người dùng đã chọn rõ, ví dụ nghỉ phép năm, nghỉ ốm hoặc nghỉ không lương; không suy luận từ lý do.")] string leaveTypeName,
+        [Description("Tên loại nghỉ được suy luận hoặc nêu rõ từ hội thoại, ví dụ nghỉ phép năm, nghỉ ốm hoặc nghỉ không lương.")] string leaveTypeName,
         [Description("Ngày bắt đầu theo đúng cách người dùng diễn đạt, ví dụ ngày mai, 2/12 hoặc 2026-12-02.")] string startDate,
         [Description("Ngày kết thúc theo đúng cách người dùng diễn đạt, ví dụ thứ sáu tuần này, 10/12 hoặc 2026-12-10.")] string endDate,
         [Description("Lý do nghỉ do người dùng cung cấp.")] string reason,
