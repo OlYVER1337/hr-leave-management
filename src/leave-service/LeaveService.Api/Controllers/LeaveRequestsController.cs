@@ -73,7 +73,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             employeeId.Value,
             Request.Headers.Authorization.ToString(),
             User.FindFirstValue("token_use") == "agent"
-                ? new LeaveAccess([new LeavePermissionGrant("leaves.read", ["Self"])])
+                ? LeaveAccess.AgentCalendarSelfOnly
                 : LeaveAccess.FromClaims(User),
             from,
             to,
