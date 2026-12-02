@@ -303,7 +303,7 @@ public sealed class AgentChatLoopTests
             {
                 receivedStartDate = startDate;
                 receivedEndDate = endDate;
-                return """{"status":"ok","startDate":"2026-12-25","endDate":"2026-12-25","workingDays":1,"overlapping":[]}""";
+                return """{"status":"ok","startDate":"2026-12-25","endDate":"2026-12-25","workingDays":1,"workingDaysByYear":{"2026":1},"nonWorkingDays":[],"overlapping":[]}""";
             },
             "check_working_day_calendar");
         var chatClient = new Mock<IChatClient>();
@@ -331,12 +331,7 @@ public sealed class AgentChatLoopTests
                         })));
                 }
 
-                Assert.Contains(
-                    messages,
-                    item => item.Role == ChatRole.Tool &&
-                            item.Contents.OfType<FunctionResultContent>().Any());
-                return Task.FromResult(new ChatResponse(
-                    new ChatMessage(ChatRole.Assistant, "Ngày này là ngày làm việc theo lịch HR.")));
+                throw new InvalidOperationException("Calendar result must be formatted without another model turn.");
             });
         var sessionFactory = new FakeMcpSessionFactory(calendarTool);
         var loop = CreateLoop(chatClient.Object, sessionFactory, new AgentHostOptions());
@@ -347,10 +342,10 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Equal("Ngày này là ngày làm việc theo lịch HR.", result.Text);
+        Assert.Equal("Theo lịch HR, ngày 25/12/2026 là ngày làm việc.", result.Text);
         Assert.Equal("25/12/2026", receivedStartDate);
         Assert.Equal("25/12/2026", receivedEndDate);
-        Assert.Equal(2, responseCount);
+        Assert.Equal(1, responseCount);
     }
 
     [Theory]
@@ -365,7 +360,7 @@ public sealed class AgentChatLoopTests
             {
                 receivedStartDate = startDate;
                 receivedEndDate = endDate;
-                return """{"status":"ok","startDate":"2026-12-24","endDate":"2026-12-24","workingDays":0,"overlapping":[{"status":"Pending"}]}""";
+                return """{"status":"ok","startDate":"2026-12-24","endDate":"2026-12-24","workingDays":0,"workingDaysByYear":{},"nonWorkingDays":[{"date":"2026-12-24","reason":"HRHoliday"}],"overlapping":[{"startDate":"2026-12-20","endDate":"2026-12-24","status":"Pending"}]}""";
             },
             "check_working_day_calendar");
         var chatClient = new Mock<IChatClient>();
@@ -393,14 +388,7 @@ public sealed class AgentChatLoopTests
                         })));
                 }
 
-                Assert.Contains(
-                    messages,
-                    item => item.Role == ChatRole.Tool &&
-                            item.Contents.OfType<FunctionResultContent>().Any());
-                return Task.FromResult(new ChatResponse(
-                    new ChatMessage(
-                        ChatRole.Assistant,
-                        "Theo lịch HR, ngày 24/12/2026 không phải ngày làm việc; đơn nghỉ trùng ngày vẫn đang chờ duyệt.")));
+                throw new InvalidOperationException("Calendar result must be formatted without another model turn.");
             });
         var sessionFactory = new FakeMcpSessionFactory(calendarTool);
         var loop = CreateLoop(chatClient.Object, sessionFactory, new AgentHostOptions());
@@ -417,11 +405,12 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Contains("không phải ngày làm việc", result.Text);
-        Assert.Contains("đang chờ duyệt", result.Text);
+        Assert.Contains("ngày 24/12/2026 không phải ngày làm việc (ngày nghỉ lễ theo lịch HR)", result.Text);
+        Assert.Contains("đơn nghỉ đang chờ duyệt", result.Text);
+        Assert.Contains("chưa đồng nghĩa với việc đã được chấp thuận", result.Text);
         Assert.Equal("24/12", receivedStartDate);
         Assert.Equal("24/12", receivedEndDate);
-        Assert.Equal(2, responseCount);
+        Assert.Equal(1, responseCount);
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
 
