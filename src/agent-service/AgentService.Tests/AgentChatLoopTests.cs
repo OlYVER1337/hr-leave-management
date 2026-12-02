@@ -540,7 +540,10 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("ngày mốt/ngày kia là 2026-12-03", systemPrompt);
                 Assert.Contains("thứ sáu 2026-12-04", systemPrompt);
                 Assert.DoesNotContain("get_my_balances", systemPrompt, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain("propose_create_leave_request", systemPrompt, StringComparison.OrdinalIgnoreCase);
+                var calendarCheckIndex = systemPrompt.IndexOf("check_my_leave_window", StringComparison.OrdinalIgnoreCase);
+                var proposalIndex = systemPrompt.IndexOf("propose_create_leave_request", StringComparison.OrdinalIgnoreCase);
+                Assert.True(calendarCheckIndex >= 0, "System prompt phải hướng dẫn kiểm tra lịch trước.");
+                Assert.True(proposalIndex > calendarCheckIndex, "System prompt phải hướng dẫn kiểm tra lịch trước khi tạo đề xuất.");
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Tôi sẽ dùng ngày hiện tại đã cung cấp.")));
             });
