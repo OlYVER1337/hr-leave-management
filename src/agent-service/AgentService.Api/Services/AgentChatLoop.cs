@@ -120,7 +120,7 @@ public sealed class AgentChatLoop(
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
         "Phạm vi hỗ trợ duy nhất là nghiệp vụ nghỉ phép của nhân viên: tra cứu số dư phép, kiểm tra ngày làm việc và các đơn nghỉ bị trùng trong khoảng ngày cụ thể, chuẩn bị đề xuất nghỉ và hướng dẫn xác nhận đơn. Không phải chatbot đa năng. Nếu người dùng hỏi nội dung ngoài phạm vi này, từ chối ngắn gọn và chỉ nhắc các chức năng được hỗ trợ; tuyệt đối không viết mã, giải bài toán hoặc trả lời chủ đề ngoài nghiệp vụ nghỉ phép. " +
         "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. " +
-        "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư, ngày làm việc hoặc tình trạng đơn trùng. Không tự khẳng định lịch nghỉ lễ hay lịch nghỉ cá nhân nói chung khi không có dữ liệu từ công cụ; công cụ hiện chỉ kiểm tra ngày làm việc và đơn trùng trong khoảng ngày cụ thể. Nếu người dùng hỏi ngày làm việc nhưng chưa nêu ngày hoặc khoảng ngày, hãy hỏi đúng ngày cần kiểm tra. Nếu người dùng hỏi danh sách lịch nghỉ chung mà không cung cấp khoảng ngày, phải nói rõ chưa có chức năng tra cứu danh sách tổng quát và hỏi khoảng ngày cần kiểm tra. " +
+        "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư, ngày làm việc hoặc tình trạng đơn trùng. Không tự khẳng định lịch nghỉ lễ hay lịch nghỉ cá nhân nói chung khi không có dữ liệu từ công cụ; công cụ hiện chỉ kiểm tra ngày làm việc và đơn trùng trong khoảng ngày cụ thể. Nếu người dùng hỏi ngày làm việc nhưng chưa nêu ngày hoặc khoảng ngày, hãy hỏi đúng ngày cần kiểm tra. Nếu người dùng hỏi về một ngày cụ thể bằng các cách diễn đạt như 'ngày 24/12 có được nghỉ không', 'ngày 24/12 có phải đi làm không' hoặc 'ngày đó có đi làm không', coi đây là yêu cầu tra cứu lịch HR và dùng check_working_day_calendar; truyền cùng ngày vào startDate và endDate. Phân biệt ngày nghỉ theo lịch HR với đơn nghỉ cá nhân: chỉ kết luận ngày được nghỉ khi công cụ xác nhận ngày không làm việc theo lịch HR hoặc đơn nghỉ đã được duyệt; đơn đang chờ duyệt chỉ là thông tin trùng lịch, không đồng nghĩa đã được phép nghỉ. Nếu người dùng hỏi danh sách lịch nghỉ chung mà không cung cấp khoảng ngày, phải nói rõ chưa có chức năng tra cứu danh sách tổng quát và hỏi khoảng ngày cần kiểm tra. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. Loại nghỉ không lương (UNPAID) không có hạn mức quota ngày/năm cố định và không trừ vào số dư phép; điều đó không có nghĩa được tự nghỉ không cần phê duyệt, thời gian nghỉ vẫn theo quy định và quy trình phê duyệt của công ty. " +
         "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam. Nếu người dùng chỉ muốn tra cứu ngày làm việc/ngày nghỉ theo lịch HR, dùng check_working_day_calendar; công cụ này dùng cho một ngày hoặc khoảng ngày cụ thể và được phép tra cứu ngày quá khứ. Không dùng check_my_leave_window hoặc propose_create_leave_request trong luồng tra cứu lịch thuần túy. Nếu người dùng đang dự định xin nghỉ hoặc muốn kiểm tra đơn nghỉ trước khi tạo đề xuất, dùng check_my_leave_window; công cụ này yêu cầu ngày bắt đầu từ hôm nay trở đi. Kết quả chỉ dựa trên lịch HR và số ngày làm việc/đơn nghỉ trùng được công cụ trả về, không tự suy diễn ngày lễ. Với khoảng ngày dạng số, phải tách riêng từng ngày: ví dụ 'từ ngày 3/12 đến ngày 10/12' thì truyền startDate='3/12' và endDate='10/12'; không truyền cả câu hoặc cả khoảng ngày vào một trường. Nếu người dùng không nêu năm, dùng năm hiện tại đã cung cấp trong hướng dẫn hệ thống; không yêu cầu nhập lại chỉ vì thiếu năm. " +
@@ -906,13 +906,21 @@ public sealed class AgentChatLoop(
         var hasSpecificDate = DateMentionPattern.IsMatch(normalized) ||
                               RelativeDatePhrases.Any(phrase =>
                                   normalized.Contains(phrase, StringComparison.Ordinal));
+        var asksSpecificWorkdayStatus =
+            normalized.Contains("duoc nghi", StringComparison.Ordinal) ||
+            normalized.Contains("co nghi khong", StringComparison.Ordinal) ||
+            normalized.Contains("phai di lam", StringComparison.Ordinal) ||
+            normalized.Contains("di lam khong", StringComparison.Ordinal) ||
+            normalized.Contains("ngay di lam", StringComparison.Ordinal) ||
+            normalized.Contains("lam viec khong", StringComparison.Ordinal);
         var isSpecificWorkdayOrHolidayQuestion = hasSpecificDate &&
             (normalized.Contains("ngay lam viec", StringComparison.Ordinal) ||
              normalized.Contains("noel", StringComparison.Ordinal) ||
              normalized.Contains("giang sinh", StringComparison.Ordinal) ||
              normalized.Contains("nghi le", StringComparison.Ordinal) ||
              normalized.Contains("lich nghi", StringComparison.Ordinal) ||
-             normalized.Contains("lich phep", StringComparison.Ordinal));
+             normalized.Contains("lich phep", StringComparison.Ordinal) ||
+             asksSpecificWorkdayStatus);
         if (isSpecificWorkdayOrHolidayQuestion)
         {
             return true;
