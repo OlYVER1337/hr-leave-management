@@ -373,16 +373,12 @@ public sealed class AgentExecutionService(
         DateOnly EndDate,
         string Reason);
 
-    private sealed record AgentActionResultRequest(bool Succeeded, int ResultCode);
+    private sealed record AgentActionResultRequest(bool Succeeded, int ResultCode, bool OutcomeUnknown, Guid? LeaveRequestId);
 
     private sealed record LeaveRequestSendResult(
         HttpResponseMessage? Response,
         int FailureStatusCode);
 }
-
-public sealed record AgentChatActionExecution(
-    string Message,
-    AgentChatActionOutcome? ActionOutcome);
 
 public sealed record AgentExecutionResult(
     int StatusCode,
