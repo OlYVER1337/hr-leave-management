@@ -137,6 +137,48 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_AllowsModelToInferSickLeaveFromIllnessReason()
+    {
+        var proposalCalls = 0;
+        var proposal = AIFunctionFactory.Create(
+            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            {
+                proposalCalls++;
+                Assert.Equal("Nghỉ ốm", leaveTypeName);
+                Assert.Equal("ngày mai", startDate);
+                Assert.Equal("ngày kia", endDate);
+                Assert.Equal("bị ốm", reason);
+                return """
+                    {"status":"awaiting_confirmation","id":"674faee8-c0c8-41d6-bc75-f427458c983d","summary":"Nghỉ ốm từ ngày mai đến ngày kia","expiresAtUtc":"2026-12-01T10:00:00Z","actionStatus":"Pending"}
+                    """;
+            },
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "proposal-call",
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeName"] = "Nghỉ ốm",
+                ["startDate"] = "ngày mai",
+                ["endDate"] = "ngày kia",
+                ["reason"] = "bị ốm"
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Xin nghỉ 2 ngày từ mai vì ốm.")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("awaiting_confirmation", result.Status);
+        Assert.Equal(1, proposalCalls);
+        Assert.NotNull(result.PendingAction);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsPendingCardWhenModelChoosesToPrepareCompleteLeaveRequest()
     {
         var proposalCalls = 0;
