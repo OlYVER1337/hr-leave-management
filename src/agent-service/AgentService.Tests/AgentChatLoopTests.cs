@@ -755,39 +755,5 @@ public sealed class AgentChatLoopTests
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
-    private sealed class DelegateHttpClientFactory(
-        Func<HttpRequestMessage, HttpResponseMessage> createResponse) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) =>
-            new(new DelegateHttpMessageHandler(createResponse))
-            {
-                BaseAddress = new Uri("http://services.test")
-            };
-    }
 
-    private sealed class DelegateHttpMessageHandler(
-        Func<HttpRequestMessage, HttpResponseMessage> createResponse) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(createResponse(request));
-    }
-
-    private sealed class NotFoundHttpClientFactory : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) =>
-            new(new NotFoundHandler())
-            {
-                BaseAddress = new Uri("http://services.test")
-            };
-    }
-
-    private sealed class NotFoundHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-    }
 }
