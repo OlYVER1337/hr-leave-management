@@ -277,6 +277,31 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task CheckMyLeaveWindowAsync_StillRejectsDateRangeWithNoWorkingDays()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse(
+                    """[{"id":1,"holidayDate":"2026-12-24","name":"Ngày nghỉ lễ"}]"""),
+                _ => throw new InvalidOperationException(
+                    "Không được truy vấn đơn nghỉ nếu khoảng nghỉ không có ngày làm việc.")
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckMyLeaveWindowAsync(
+            "24/12/2026",
+            workingDays: null,
+            endDateText: "24/12/2026",
+            cancellationToken: CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("no_working_days", json.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task CheckMyLeaveWindowAsync_StillRejectsPastDatesBeforeCreatingLeaveProposal()
     {
         var handler = new TestHandler((_, _) => throw new InvalidOperationException(
