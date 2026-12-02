@@ -17,6 +17,10 @@ public sealed class LeaveAccess
 
     public static LeaveAccess Empty { get; } = new([]);
 
+    // Calendar của Agent luôn chỉ đọc đơn của người đang đăng nhập, kể cả token có scope All.
+    public static LeaveAccess AgentCalendarSelfOnly { get; } =
+        new([new LeavePermissionGrant("leaves.read", ["Self"])]);
+
     public bool CanReadSelf => HasScope("leaves.read", "Self");
     public bool CanReadTeam => HasScope("leaves.read", "Team");
     public bool CanReadAll => HasScope("leaves.read", "All");
