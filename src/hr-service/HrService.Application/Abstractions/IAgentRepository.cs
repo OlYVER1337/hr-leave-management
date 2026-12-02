@@ -65,18 +65,6 @@ public interface IAgentRepository
         Guid sid,
         CancellationToken cancellationToken = default);
 
-    Task<PendingAgentAction?> GetConfirmedActionAsync(
-        Guid actionId,
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default);
-
-    Task<PendingAgentAction?> GetReplayableActionAsync(
-        Guid actionId,
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default);
-
     Task<bool> SetActionResultAsync(
         Guid actionId,
         Guid employeeId,
