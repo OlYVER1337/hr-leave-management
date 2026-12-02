@@ -66,7 +66,8 @@ public sealed class AgentAudienceGateMiddleware(
     private static bool IsAllowed(string method, PathString path) =>
         (HttpMethods.IsGet(method) &&
          (path.Equals("/api/v1/leave-balances/mine", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/mine", StringComparison.OrdinalIgnoreCase))) ||
+          path.Equals("/api/v1/leave-requests/mine", StringComparison.OrdinalIgnoreCase) ||
+          path.Equals("/api/v1/leave-requests/calendar", StringComparison.OrdinalIgnoreCase))) ||
         (HttpMethods.IsPost(method) &&
          path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase));
 
