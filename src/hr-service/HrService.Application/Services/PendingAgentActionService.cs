@@ -97,37 +97,6 @@ public sealed class PendingAgentActionService(
         }
     }
 
-    public async Task<Guid> ConfirmSinglePendingAsync(
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default)
-    {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
-            throw new UnauthorizedException("The agent session is expired or revoked.");
-
-        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
-            employeeId,
-            cancellationToken);
-        if (!authorization.HasScope("leaves.create", "Self"))
-            throw new ForbiddenException("The assistant requires leaves.create with Self scope.");
-
-        var (result, actionId) = await repository.ConfirmSinglePendingActionAsync(
-            employeeId,
-            sid,
-            now,
-            cancellationToken);
-        return result switch
-        {
-            ConfirmAgentActionResult.Confirmed when actionId is not null => actionId.Value,
-            ConfirmAgentActionResult.Expired => throw new GoneException("The pending action has expired."),
-            ConfirmAgentActionResult.NotFound => throw new NotFoundException("No pending leave action was found."),
-            ConfirmAgentActionResult.AmbiguousPending =>
-                throw new ConflictException("Multiple pending leave actions were found."),
-            _ => throw new ConflictException("The pending action has already been used.")
-        };
-    }
-
     public async Task CancelAsync(
         Guid actionId,
         Guid employeeId,
