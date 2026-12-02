@@ -282,6 +282,11 @@ public sealed class AgentChatLoop(
     private static string ToResultText(object? result) => result switch
     {
         string text => ExtractMcpToolText(text),
+        TextContent textContent => ExtractMcpToolText(textContent.Text),
+        IEnumerable<AIContent> contentItems => ExtractMcpToolText(
+            string.Join(
+                Environment.NewLine,
+                contentItems.OfType<TextContent>().Select(content => content.Text))),
         JsonElement element when element.ValueKind == JsonValueKind.String =>
             ExtractMcpToolText(element.GetString() ?? string.Empty),
         JsonElement element => ExtractMcpToolText(element),
