@@ -395,6 +395,24 @@ public sealed class AgentChatLoop(
                             ProtectAssistantResponse(balanceMessage));
                     }
 
+                    if (call.Name == "check_working_day_calendar")
+                    {
+                        if (!TryFormatCalendarResult(resultText, out var calendarMessage))
+                        {
+                            logger.LogWarning(
+                                "The calendar tool returned an unsupported payload shape: {PayloadShape}.",
+                                DescribePayloadShape(resultText));
+                            throw new AgentChatLoopException(
+                                "invalid_calendar_response",
+                                "Không thể xác minh lịch làm việc cho khoảng ngày này. Vui lòng thử lại.",
+                                StatusCodes.Status502BadGateway);
+                        }
+
+                        return new AgentChatResponse(
+                            "completed",
+                            ProtectAssistantResponse(calendarMessage));
+                    }
+
                 }
 
                 messages.Add(new ChatMessage(
@@ -656,6 +674,134 @@ public sealed class AgentChatLoop(
             return false;
         }
     }
+
+    private static bool TryFormatCalendarResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase) ||
+                !TryGetDateOnlyProperty(root, "startDate", out var startDate) ||
+                !TryGetDateOnlyProperty(root, "endDate", out var endDate) ||
+                !TryGetDecimalProperty(root, "workingDays", out var workingDays))
+            {
+                return false;
+            }
+
+            var isSingleDay = startDate == endDate;
+            var period = isSingleDay
+                ? FormatCalendarDate(startDate)
+                : $"từ {FormatCalendarDate(startDate)} đến {FormatCalendarDate(endDate)}";
+
+            var sentences = new List<string>();
+            if (workingDays == 0)
+            {
+                var reasons = new HashSet<string>(StringComparer.Ordinal);
+                if (TryGetPropertyIgnoreCase(root, "nonWorkingDays", out var nonWorkingDays) &&
+                    nonWorkingDays.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var nonWorkingDay in nonWorkingDays.EnumerateArray())
+                    {
+                        if (nonWorkingDay.ValueKind == JsonValueKind.Object &&
+                            TryGetPropertyIgnoreCase(nonWorkingDay, "reason", out var reason) &&
+                            reason.ValueKind == JsonValueKind.String)
+                        {
+                            var description = reason.GetString() switch
+                            {
+                                "HRHoliday" => "ngày nghỉ lễ theo lịch HR",
+                                "Weekend" => "ngày cuối tuần",
+                                _ => null
+                            };
+                            if (description is not null)
+                            {
+                                reasons.Add(description);
+                            }
+                        }
+                    }
+                }
+
+                var reasonText = reasons.Count switch
+                {
+                    1 => $" ({reasons.Single()})",
+                    > 1 => $" ({string.Join(" và ", reasons.OrderBy(value => value, StringComparer.Ordinal))})",
+                    _ => " theo lịch HR"
+                };
+                sentences.Add(isSingleDay
+                    ? $"Theo lịch HR, ngày {period} không phải ngày làm việc{reasonText}."
+                    : $"Theo lịch HR, khoảng {period} không có ngày làm việc{reasonText}.");
+            }
+            else
+            {
+                sentences.Add(
+                    $"Theo lịch HR, khoảng {period} có {FormatBalance(workingDays)} ngày làm việc.");
+            }
+
+            if (TryGetPropertyIgnoreCase(root, "overlapping", out var overlapping) &&
+                overlapping.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in overlapping.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object ||
+                        !TryGetDateOnlyProperty(item, "startDate", out var overlapStart) ||
+                        !TryGetDateOnlyProperty(item, "endDate", out var overlapEnd) ||
+                        !TryGetPropertyIgnoreCase(item, "status", out var overlapStatus) ||
+                        overlapStatus.ValueKind != JsonValueKind.String)
+                    {
+                        return false;
+                    }
+
+                    var overlapPeriod = overlapStart == overlapEnd
+                        ? FormatCalendarDate(overlapStart)
+                        : $"từ {FormatCalendarDate(overlapStart)} đến {FormatCalendarDate(overlapEnd)}";
+                    var statusText = overlapStatus.GetString() switch
+                    {
+                        "Pending" => "có đơn nghỉ đang chờ duyệt",
+                        "Approved" => "có đơn nghỉ đã được duyệt",
+                        _ => null
+                    };
+                    if (statusText is null)
+                    {
+                        return false;
+                    }
+
+                    sentences.Add(overlapStatus.GetString() == "Pending"
+                        ? $"{statusText} trùng khoảng ngày {overlapPeriod}; đơn đang chờ duyệt chưa đồng nghĩa với việc đã được chấp thuận."
+                        : $"{statusText} trùng khoảng ngày {overlapPeriod}.");
+                }
+            }
+
+            responseText = string.Join(" ", sentences);
+            return responseText.Length > 0;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryGetDateOnlyProperty(
+        JsonElement element,
+        string propertyName,
+        out DateOnly value)
+    {
+        value = default;
+        return TryGetPropertyIgnoreCase(element, propertyName, out var property) &&
+               property.ValueKind == JsonValueKind.String &&
+               DateOnly.TryParseExact(
+                   property.GetString(),
+                   "yyyy-MM-dd",
+                   CultureInfo.InvariantCulture,
+                   DateTimeStyles.None,
+                   out value);
+    }
+
+    private static string FormatCalendarDate(DateOnly date) =>
+        date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     private static bool TryGetLeaveTypeName(JsonElement balance, out string name)
     {
