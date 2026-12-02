@@ -49,20 +49,26 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 
 ReadOnly/Destructive là metadata để mô tả tác động của tool cho host/reviewer; metadata không thay thế authorization hoặc validation ở backend.
 
-| Tool | Metadata | Hành vi | Ghi dữ liệu |
-|---|---|---|---|
-| get_today() | ReadOnly = true, Destructive = false | Trả ngày hiện tại theo múi giờ Việt Nam (UTC+07), tên thứ và timezone. Bắt buộc gọi trước khi diễn giải “hôm nay”, “ngày mai”, “tuần sau” hoặc ngày thiếu năm; không dùng ngày hệ thống mà model tự suy luận. | Không |
-| add_working_days(startDate, days) | ReadOnly = true, Destructive = false | Dùng lịch ngày lễ authoritative từ HR và quy tắc cuối tuần để tính ngày kết thúc và ngày đi làm lại. startDate là ngày nghỉ đầu tiên; days là số ngày làm việc nghỉ, không tính thứ Bảy, Chủ nhật và ngày lễ. Trả endDate, workingDays và returnToWorkDate. | Không |
-| get_my_balances(year?) | ReadOnly = true, Destructive = false | Đọc số dư của nhân viên đang đăng nhập. Bỏ trống năm để dùng năm hiện tại. Không có dòng số dư trả status=no_data, khác với số dư thực tế bằng 0. | Không |
-| find_leave_type(name) | ReadOnly = true, Destructive = false | Tra cứu danh mục loại nghỉ authoritative từ HR. Kết quả nội bộ cung cấp ID và tên chuẩn để tool đề xuất tham chiếu; ID không hiển thị cho người dùng. Nếu không tìm thấy hoặc mơ hồ, hỏi người dùng chọn; không tự suy ra từ lý do. | Không |
-| calculate_numbers(operation, left, right) | ReadOnly = true, Destructive = false | Cộng, trừ, nhân, chia hoặc so sánh bằng decimal; không đánh giá biểu thức tùy ý. | Không |
-| propose_create_leave_request(leaveTypeId, startDate, endDate, reason) | ReadOnly = false, Destructive = false | Chỉ gọi khi đã rõ bốn trường. Dùng ID loại nghỉ do HR trả về; backend xác minh ngày, lịch, số dư, trùng lịch và quyền rồi chỉ tạo PendingAction (LEAVE_CREATE, Pending). Trả status=awaiting_confirmation để host dựng thẻ và dừng loop. | Có ghi PendingAction; **không tạo LeaveRequest** |
+| Tool | Tình trạng | Metadata | Hành vi | Ghi dữ liệu |
+|---|---|---|---|---|
+| get_today() | Bổ sung | ReadOnly = true, Destructive = false | Bọc TimeProvider hiện có, trả ngày hiện tại theo UTC+07 và thứ trong tuần. Không tạo nguồn thời gian hoặc dịch vụ lịch mới. Dùng khi LLM cần phân giải ngày tương đối; cùng nguồn thời gian với system prompt. | Không |
+| add_working_days(startDate, days?, endDate?) | Bổ sung | ReadOnly = true, Destructive = false | Dùng lịch ngày lễ authoritative từ HR và logic tính ngày làm việc hiện có. Chỉ chấp nhận một trong hai chế độ: days để tính ngày kết thúc từ startDate, hoặc endDate để đếm số ngày làm việc trong khoảng startDate–endDate. Trả endDate, workingDays và returnToWorkDate. Không để LLM tự đếm ngày. | Không |
+| get_my_balances(year?) | Giữ lại | ReadOnly = true, Destructive = false | Đọc số dư của nhân viên đang đăng nhập. Bỏ trống năm để dùng năm hiện tại. Không có dòng số dư trả status=no_data, khác với số dư thực tế bằng 0. | Không |
+| find_leave_type(name) | Giữ lại | ReadOnly = true, Destructive = false | Tra cứu tên loại nghỉ theo danh mục authoritative từ HR, hỗ trợ bí danh tiếng Việt. Trả tên chuẩn hoặc danh sách lựa chọn khi mơ hồ; không yêu cầu LLM truyền ID. Nếu không tìm thấy hoặc mơ hồ, hỏi người dùng chọn; không tự suy ra từ lý do. | Không |
+| propose_create_leave_request(leaveTypeName, startDate, endDate, reason) | Chuyển từ logic host hiện tại thành MCP tool | ReadOnly = false, Destructive = false | Chỉ gọi khi đã rõ bốn trường. Backend nhận tên loại nghỉ, tự đối chiếu danh mục HR để lấy ID thật; xác minh ngày, lịch, số dư, trùng lịch và quyền rồi chỉ tạo PendingAction (LEAVE_CREATE, Pending). Trả status=awaiting_confirmation để host dựng thẻ và dừng loop. | Có ghi PendingAction; **không tạo LeaveRequest** |
+
+**Không đưa các tool demo sau vào hệ thống:** `calculate_numbers` (không phục vụ trực tiếp nghiệp vụ HR Leave; phép tính ngày/số dư phải do service nghiệp vụ thực hiện), `create_leave_request` ghi trực tiếp (vi phạm xác nhận hai bước), `search_hr_policy`/RAG (ngoài phạm vi), và các tool CRUD tổng quát không gắn với chức năng đã có.
+
+**Nguyên tắc chọn tool:** ưu tiên bọc lại TimeProvider, HR calendar API và service hiện có; không nhân bản business logic, không thêm database/vector store và không cấp tool chỉ để minh họa khả năng MCP.
 
 **Quy tắc ngày và loại nghỉ**
 
-- Nếu người dùng nêu số ngày nghỉ: LLM lấy ngày gốc từ get_today khi cần, gọi add_working_days(startDate, days) để có ngày kết thúc; không tự cộng ngày hoặc tự bỏ ngày lễ.
-- Nếu người dùng nêu sẵn cả ngày bắt đầu và ngày kết thúc: Agent vẫn phải dùng tool lịch để xác định số ngày làm việc. Trước khi triển khai, input contract của add_working_days cần hỗ trợ chế độ nhận endDate để đếm ngày làm việc trong khoảng, hoặc một operation tương đương trong cùng tool; không để LLM tự đếm. Cả hai chế độ phải trả cùng cấu trúc kết quả chuẩn.
+- Nếu người dùng nêu số ngày nghỉ: LLM gọi get_today khi cần, sau đó add_working_days(startDate, days) để có ngày kết thúc; không tự cộng ngày hoặc tự bỏ ngày lễ.
+- Nếu người dùng nêu sẵn cả ngày bắt đầu và ngày kết thúc: LLM gọi add_working_days(startDate, endDate) để đếm ngày làm việc trong khoảng; không để LLM tự đếm. Hai chế độ trả cùng cấu trúc kết quả chuẩn.
+- add_working_days tái sử dụng lịch holidays authoritative và thuật toán tính ngày làm việc đang có trong AgentDownstreamClient/HR flow; chỉ tách ra thành method dùng chung để MCP tool gọi, không viết một thuật toán thứ hai.
+- get_today dùng TimeProvider UTC+07 đã đăng ký trong Agent host; không thêm nguồn giờ độc lập. System prompt và tool phải thống nhất cùng TimeProvider.
 - VietnameseDateParser chỉ parse/validate chuỗi ngày do LLM chuyển sang định dạng chuẩn. Validator kiểm tra ngày không trước hôm nay, endDate >= startDate, loại nghỉ tồn tại/đang hoạt động và số ngày làm việc khớp kết quả lịch HR.
+- find_leave_type trả tên chuẩn, không buộc LLM giữ ID nội bộ. propose_create_leave_request nhận leaveTypeName và backend tự đối chiếu danh mục HR authoritative để xác định ID thật.
 - Không truyền employeeId vào bất kỳ tool nào. Danh tính luôn lấy từ agent token đang đăng nhập.
 - Tool đề xuất có thể thay đổi trạng thái PendingAction, nhưng không có tool confirm hoặc create_leave_request cho LLM.
 
@@ -258,7 +264,7 @@ Các test dưới đây là điều kiện nghiệm thu cho Cách A. Chúng chư
 | 12 | Câu hỏi không liên quan nghỉ phép | Không gọi tool đề xuất hay tool ghi dữ liệu. | Host |
 | 13 | add_working_days gặp cuối tuần/ngày lễ HR | Kết quả bỏ thứ Bảy, Chủ nhật và ngày lễ; test bằng TimeProvider cố định. | MCP/Agent |
 | 14 | Ngày do model truyền sai định dạng, quá khứ, end trước start hoặc số ngày không khớp tool lịch | Validator từ chối; không tạo PendingAction. | Host |
-| 15 | Model yêu cầu leaveTypeId không tồn tại/đã inactive | Backend đối chiếu catalog HR authoritative và từ chối; không tin ID tự do từ model. | MCP/HR |
+| 15 | Model yêu cầu tên loại nghỉ không tồn tại/đã inactive | Backend đối chiếu catalog HR authoritative và từ chối; không tin tên tự do từ model nếu không khớp. | MCP/HR |
 | 16 | Có nhiều tool calls trong một assistant message | History có assistant message trước; mỗi call có đúng một role=tool kết quả với tool_call_id tương ứng. | Host |
 | 17 | Arguments JSON lỗi hoặc tool ném exception | Chuyển thành tool error có cấu trúc; loop không mất đồng bộ hoặc lộ exception nội bộ. | Host/MCP |
 | 18 | finish_reason=length | Dừng và trả lỗi phản hồi bị cắt; không coi nội dung một phần là câu trả lời hoàn tất. | Host |
@@ -285,7 +291,7 @@ Các test dưới đây là điều kiện nghiệm thu cho Cách A. Chúng chư
 
 ## 15. Thứ tự triển khai
 
-1. **Cập nhật thiết kế và contract tool:** thống nhất schema/description cho get_today, add_working_days, find_leave_type và propose_create_leave_request. Xử lý trường hợp người dùng đưa ngày kết thúc cụ thể mà không để LLM đếm ngày làm việc.
+1. **Cập nhật thiết kế và contract tool:** chỉ giữ 5 tool nghiệp vụ ở mục 4. get_today bọc TimeProvider hiện có; add_working_days tách dùng chung logic lịch/ngày làm việc hiện có; find_leave_type và propose nhận tên loại nghỉ, backend tự resolve ID. Không thêm calculate_numbers, create trực tiếp hoặc RAG.
 2. **MCP tools đọc lịch:** triển khai get_today và add_working_days qua API HR/Leave hiện có; ReadOnly = true; test ngày thường, cuối tuần, ngày lễ, ngày tương đối và date range.
 3. **Tool chuẩn bị đề xuất:** thay luồng C# orchestrator trước LLM bằng propose_create_leave_request; chỉ tạo PendingAction sau khi validator xác minh loại nghỉ, ngày, số ngày, số dư và trùng lịch. Tool không tạo LeaveRequest.
 4. **Agent Loop:** cung cấp đủ tool cho LLM; bảo đảm message history/call_id, tool errors, finish_reason, Agent:MaxIterations; dừng ngay khi proposal trả awaiting_confirmation.
