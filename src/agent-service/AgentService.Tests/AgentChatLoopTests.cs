@@ -366,6 +366,56 @@ public sealed class AgentChatLoopTests
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
 
+    [Fact]
+    public async Task RunAsync_AllowsDateRangeFollowUpAfterWorkdayPrompt()
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn vui lòng cho biết ngày hoặc khoảng ngày cụ thể cần kiểm tra nhé.")));
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("assistant", "Bạn vui lòng cho biết ngày hoặc khoảng ngày cụ thể cần kiểm tra nhé."),
+                new AgentChatMessage("user", "1/12 đến 30/12")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Single(chatClient.Invocations);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
+    }
+
+    [Fact]
+    public async Task RunAsync_AsksToClarifyVagueMonthPeriodInWorkdayContext()
+    {
+        var chatClient = new Mock<IChatClient>();
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("assistant", "Bạn vui lòng cho biết ngày hoặc khoảng ngày cụ thể cần kiểm tra nhé."),
+                new AgentChatMessage("user", "đầu tháng")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("đầu tháng nào", result.Text);
+        Assert.Empty(chatClient.Invocations);
+        Assert.Null(sessionFactory.Authorization);
+    }
+
     [Theory]
     [InlineData("Kiểm tra số dư phép năm nay của tôi")]
     [InlineData("số dư nghri phép")]
