@@ -8,8 +8,7 @@ public enum ConfirmAgentActionResult
     Cancelled,
     Expired,
     NotFound,
-    AlreadyUsed,
-    AmbiguousPending
+    AlreadyUsed
 }
 
 public interface IAgentRepository
