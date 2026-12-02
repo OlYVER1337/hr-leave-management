@@ -186,7 +186,7 @@ public sealed class AgentChatLoop(
         {
             return new AgentChatResponse(
                 "completed",
-                "Bạn muốn kiểm tra đầu tháng nào? Vui lòng nêu rõ tháng/năm và khoảng ngày cụ thể (ví dụ: 01/12/2026 đến 05/12/2026).");
+                "Bạn muốn kiểm tra khoảng thời gian cụ thể nào? Vui lòng nêu rõ tháng/năm, ngày bắt đầu và ngày kết thúc (ví dụ: 01/12/2026 đến 05/12/2026).");
         }
 
         // Chặn yêu cầu ngoài nghiệp vụ trước khi gọi Gemini hoặc kết nối MCP.
