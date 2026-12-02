@@ -103,10 +103,15 @@ public sealed class UserRoleServiceTests
         unitOfWork.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
+        var agentRepository = new Mock<IAgentRepository>();
+        agentRepository.Setup(item => item.RevokeSessionsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         var service = CreateService(
             repository,
             unitOfWork,
-            [..RoleManagerActorGrants(), ..ManagerGrants]);
+            [..RoleManagerActorGrants(), ..ManagerGrants],
+            agentRepository);
 
         var result = await service.GrantAsync(
             actorId,
@@ -115,7 +120,7 @@ public sealed class UserRoleServiceTests
 
         Assert.Equal("Manager", result.RoleCode);
         agentRepository.Verify(item => item.RevokeSessionsAsync(
-            employeeId,
+            targetId,
             Now.UtcDateTime,
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(targetId, addedAssignment?.EmployeeId);
