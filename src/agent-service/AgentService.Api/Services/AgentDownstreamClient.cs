@@ -258,47 +258,6 @@ public sealed class AgentDownstreamClient(
         }
     }
 
-    public async Task<string> FindLeaveTypeAsync(
-        string name,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return Error("invalid_query", "Hãy cung cấp tên hoặc mã loại nghỉ cần tra cứu.");
-        }
-
-        if (!TryGetAuthorization(out var authorization))
-        {
-            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
-        }
-
-        var (activeTypes, error) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
-        if (error is not null)
-        {
-            return error;
-        }
-
-        var matches = FindMatchingLeaveTypes(activeTypes ?? [], name);
-        if (matches.Length == 1)
-        {
-            return JsonSerializer.Serialize(
-                new { status = "found", leaveType = matches[0].Name },
-                JsonOptions);
-        }
-
-        return JsonSerializer.Serialize(
-            new
-            {
-                status = matches.Length > 1 ? "ambiguous" : "not_found",
-                message = matches.Length > 1
-                    ? "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại."
-                    : "Không tìm thấy loại nghỉ phù hợp; hãy hỏi người dùng chọn trong danh sách.",
-                matches = (matches.Length > 0 ? matches : activeTypes ?? [])
-                    .Select(item => item.Name)
-            },
-            JsonOptions);
-    }
-
     public async Task<string> ProposeCreateLeaveActionAsync(
         string leaveTypeName,
         string startDateText,
@@ -454,26 +413,6 @@ public sealed class AgentDownstreamClient(
             expiresAtUtc = action.ExpiresAtUtc,
             actionStatus = action.Status
         }, JsonOptions);
-    }
-
-    public Task<string> ProposeCreateLeaveActionByCodeAsync(
-        string leaveTypeCode,
-        DateOnly startDate,
-        DateOnly endDate,
-        string reason,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(leaveTypeCode))
-        {
-            return Task.FromResult(Error("leave_type_not_found", "Không tìm thấy loại nghỉ phù hợp."));
-        }
-
-        return ProposeCreateLeaveActionAsync(
-            leaveTypeCode.Trim(),
-            startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            reason,
-            cancellationToken);
     }
 
     private async Task<(LeaveWindowCheck? Value, string? Error)> CheckMyLeaveWindowCoreAsync(
