@@ -1,55 +1,32 @@
-using System.Text.Json;
+using System.Reflection;
 using AgentService.Api.Services;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using ModelContextProtocol.Server;
+using Xunit;
 
 namespace AgentService.Tests;
 
 public sealed class LeaveAgentToolsTests
 {
     [Fact]
-    public void CalculateNumbers_ReturnsExactDecimalResult()
+    public void ExposesOnlyTheFourApprovedLeaveTools()
     {
-        var tools = CreateTools();
+        var toolNames = typeof(LeaveAgentTools)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
 
-        var result = tools.CalculateNumbers("add", 12.5m, 2.5m);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(15m, json.RootElement.GetProperty("result").GetDecimal());
-    }
-
-    [Fact]
-    public void CalculateNumbers_ComparesWithoutRelyingOnModelArithmetic()
-    {
-        var tools = CreateTools();
-
-        var result = tools.CalculateNumbers("compare", 0m, 0m);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("equal", json.RootElement.GetProperty("comparison").GetString());
-    }
-
-    [Fact]
-    public void CalculateNumbers_ReturnsStructuredErrorsForInvalidOperations()
-    {
-        var tools = CreateTools();
-
-        using var divideResult = JsonDocument.Parse(tools.CalculateNumbers("divide", 1m, 0m));
-        using var unknownResult = JsonDocument.Parse(tools.CalculateNumbers("power", 2m, 3m));
-
-        Assert.Equal("division_by_zero", divideResult.RootElement.GetProperty("code").GetString());
-        Assert.Equal("unsupported_operation", unknownResult.RootElement.GetProperty("code").GetString());
-    }
-
-    private static LeaveAgentTools CreateTools()
-    {
-        var downstreamClient = new AgentDownstreamClient(
-            new HttpContextAccessor(),
-            Mock.Of<IHttpClientFactory>(),
-            TimeProvider.System,
-            NullLogger<AgentDownstreamClient>.Instance);
-        return new LeaveAgentTools(downstreamClient);
+        Assert.Equal(
+            new[]
+            {
+                "check_my_leave_window",
+                "get_my_balances",
+                "get_today",
+                "propose_create_leave_request"
+            },
+            toolNames);
+        Assert.DoesNotContain("find_leave_type", toolNames);
+        Assert.DoesNotContain("calculate_numbers", toolNames);
     }
 }
