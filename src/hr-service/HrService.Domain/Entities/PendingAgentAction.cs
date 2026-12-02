@@ -11,6 +11,8 @@ public sealed class PendingAgentAction
     public AgentActionStatus Status { get; set; } = AgentActionStatus.Pending;
     public DateTime ExpiresAtUtc { get; set; }
     public DateTime? ConfirmedAtUtc { get; set; }
+    public DateTime? ExecutionStartedAtUtc { get; set; }
+    public Guid? LeaveRequestId { get; set; }
     public int? ResultCode { get; set; }
 }
 
@@ -18,6 +20,8 @@ public enum AgentActionStatus
 {
     Pending,
     Confirmed,
+    Executing,
+    OutcomeUnknown,
     Cancelled,
     Expired,
     Succeeded,
