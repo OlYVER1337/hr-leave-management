@@ -79,39 +79,40 @@ public sealed class AgentChatLoopTests
         Assert.Null(sessionFactory.Authorization);
     }
 
-    [Theory]
-    [InlineData("kiểm tra số ngày ngỉ dư của tôi", 2026)]
-    [InlineData("Kiểm tra số dư phép năm nay của tôi", 2026)]
-    [InlineData("Kiểm tra số dư phép năm 2027 của tôi", 2027)]
-    public async Task RunAsync_RoutesBalanceQuestionsDirectlyToDownstreamClient(
-        string userMessage,
-        int expectedYear)
+    [Fact]
+    public async Task RunAsync_UsesBalanceToolForCurrentYearQuestionWithoutPassingYear()
     {
-        var timeProvider = new FixedTimeProvider(
-            new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero));
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var downstreamClient = CreateBalanceDownstreamClient(timeProvider);
+        int? requestedYear = 2027;
+        const string payload =
+            """{"status":"ok","year":2026,"balances":[{"leaveType":"Nghỉ phép năm","year":2026,"entitled":15,"used":2,"pending":3,"available":10}]}""";
+        var balanceTool = AIFunctionFactory.Create(
+            (int? year) =>
+            {
+                requestedYear = year;
+                return payload;
+            },
+            "get_my_balances");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "balance-call",
+            "get_my_balances",
+            new Dictionary<string, object?> { ["year"] = null })));
+        var factory = new FakeMcpSessionFactory(balanceTool);
         var loop = CreateLoop(
             chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions(),
-            timeProvider,
-            downstreamClient: downstreamClient);
+            factory,
+            new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
             "Bearer agent-token",
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Contains($"Năm {expectedYear}", result.Text);
+        Assert.Contains("Năm 2026", result.Text);
         Assert.Contains("Nghỉ phép năm: còn 10 ngày", result.Text);
-        Assert.Contains("được cấp 15", result.Text);
-        Assert.Contains("đã dùng 2", result.Text);
-        Assert.Contains("đang chờ 3", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Null(requestedYear);
+        Assert.Equal("Bearer agent-token", factory.Authorization);
+        Assert.Single(chatClient.Invocations);
     }
 
     [Fact]
