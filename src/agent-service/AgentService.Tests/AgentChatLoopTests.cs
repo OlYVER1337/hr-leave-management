@@ -79,6 +79,74 @@ public sealed class AgentChatLoopTests
         Assert.Null(sessionFactory.Authorization);
     }
 
+
+    [Fact]
+    public async Task RunAsync_DoesNotInventGeneralLeaveCalendarStatusWithoutDate()
+    {
+        var chatClient = new Mock<IChatClient>();
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "có lịch nghỉ chưa")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("chưa có chức năng tra cứu danh sách lịch nghỉ lễ", result.Text);
+        Assert.Contains("khoảng ngày cụ thể", result.Text);
+        Assert.Empty(chatClient.Invocations);
+        Assert.Null(sessionFactory.Authorization);
+    }
+
+    [Fact]
+    public async Task RunAsync_DoesNotGuessLeaveTypeForPersonalErrands()
+    {
+        var chatClient = new Mock<IChatClient>();
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "nghỉ việc cá nhân thì xếp vào loại nghỉ gì")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("chưa đủ căn cứ", result.Text);
+        Assert.Contains("phụ thuộc chính sách công ty", result.Text);
+        Assert.DoesNotContain("là nghỉ không lương", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(chatClient.Invocations);
+        Assert.Null(sessionFactory.Authorization);
+    }
+
+    [Fact]
+    public async Task RunAsync_AllowsDateSpecificLeaveCalendarCheck()
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn muốn kiểm tra khoảng ngày này.")));
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra lịch nghỉ từ ngày 03/12 đến ngày 10/12")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal("Bạn muốn kiểm tra khoảng ngày này.", result.Text);
+        Assert.Single(chatClient.Invocations);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
+    }
+
     [Theory]
     [InlineData("demo 1 web hellowword bằng php")]
     [InlineData("1+1 = ?")]
@@ -157,8 +225,10 @@ public sealed class AgentChatLoopTests
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
 
-    [Fact]
-    public async Task RunAsync_UsesBalanceToolForCurrentYearQuestionWithoutPassingYear()
+    [Theory]
+    [InlineData("Kiểm tra số dư phép năm nay của tôi")]
+    [InlineData("số dư nghri phép")]
+    public async Task RunAsync_UsesBalanceToolForCurrentYearQuestionWithoutPassingYear(string userMessage)
     {
         int? requestedYear = 2027;
         const string payload =
@@ -181,7 +251,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép năm nay của tôi")]),
+            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
             "Bearer agent-token",
             CancellationToken.None);
 
