@@ -28,8 +28,6 @@ public sealed class CreatePendingLeaveActionRequest
     public string Reason { get; init; } = string.Empty;
 }
 
-public sealed record AgentPendingActionConfirmationResponse(Guid Id);
-
 public sealed record PendingAgentActionResponse(
     Guid Id,
     string ActionType,
