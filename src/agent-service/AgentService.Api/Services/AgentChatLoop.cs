@@ -39,7 +39,8 @@ public sealed class AgentChatLoop(
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
-        "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam; sau đó truyền nguyên cụm người dùng nói vào công cụ kiểm tra và đề xuất để backend tự chuẩn hóa. Không tự tính hoặc đoán ngày. " +
+        "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam. Với khoảng ngày dạng số, phải tách riêng từng ngày: ví dụ 'từ ngày 3/12 đến ngày 10/12' thì truyền startDate='3/12' và endDate='10/12'; không truyền cả câu hoặc cả khoảng ngày vào một trường. Nếu người dùng không nêu năm, dùng năm hiện tại đã cung cấp trong hướng dẫn hệ thống; không yêu cầu nhập lại chỉ vì thiếu năm. " +
+        "Mỗi trường startDate/endDate chỉ chứa một biểu thức ngày đơn lẻ như '3/12', 'ngày 03/12/2026' hoặc 'ngày mai'; backend sẽ chuẩn hóa và kiểm tra tính hợp lệ. Không tự tính ngày làm việc hoặc đoán ngày không được nêu. " +
         "Khi giải thích ngày trong hội thoại, chỉ dùng ngày cụ thể được cung cấp trong hướng dẫn hệ thống; không tự suy luận lịch. " +
         "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
         "Nếu người dùng chỉ hỏi cách tạo đơn, hãy giải thích ngắn gọn các thông tin cần chuẩn bị (loại nghỉ, khoảng ngày và lý do); nếu họ cung cấp thông tin để lập đơn thì tiếp tục quy trình, không hỏi thừa xác nhận bắt đầu. " +
