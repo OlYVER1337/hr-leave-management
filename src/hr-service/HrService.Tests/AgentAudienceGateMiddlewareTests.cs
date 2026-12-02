@@ -19,7 +19,8 @@ public sealed class AgentAudienceGateMiddlewareTests
     [InlineData("GET", "/api/v1/leave-types/12/other", false)]
     [InlineData("POST", "/api/v1/leave-types/12", false)]
     [InlineData("PUT", "/api/v1/leave-policies/12", false)]
-    [InlineData("POST", "/api/v1/agent-actions/confirm-pending", true)]
+    [InlineData("POST", "/api/v1/agent-actions/00000000-0000-0000-0000-000000000001/execution/claim", true)]
+    [InlineData("POST", "/api/v1/agent-actions/confirm-pending", false)]
     [InlineData("POST", "/api/v1/agent-actions/confirm-anything", false)]
     public async Task InvokeAsync_EnforcesTheAgentEndpointAllowlist(
         string method,
