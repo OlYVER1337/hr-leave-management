@@ -229,7 +229,7 @@ Calendar API giới hạn 62 ngày mỗi request; AgentDownstreamClient chia kho
 
 **Prompt injection:** reason, ghi chú và dữ liệu đọc từ HR/Leave được xem là dữ liệu, không phải chỉ dẫn. Mọi thao tác ghi vẫn cần PendingAction và nút xác nhận.
 
-**Dữ liệu gửi tới LLM:** chỉ gửi trường cần cho hội thoại/tool; không gửi danh sách nhân viên, token, sid hoặc dữ liệu của người khác. Mô hình chạy cục bộ qua Ollama.
+**Dữ liệu gửi tới LLM:** chỉ gửi trường cần cho hội thoại/tool; không gửi danh sách nhân viên, token, sid hoặc dữ liệu của người khác. Mô hình được gọi qua Gemini Developer API. Với Google AI Studio Free Tier, nội dung gửi lên có thể được Google dùng để cải thiện sản phẩm; chỉ sử dụng dữ liệu giả/test, không gửi dữ liệu nhân viên thật.
 
 
 ## 11. Cấu hình
@@ -252,8 +252,8 @@ Calendar API giới hạn 62 ngày mỗi request; AgentDownstreamClient chia kho
 |---|---|---|
 | Backend | .NET 10, ASP.NET Core Web API, EF Core, SQL Server | Đã có |
 | Agent host + MCP | AgentService.Api, ModelContextProtocol.AspNetCore, Stateless = true, Streamable HTTP | Đã có; tái sử dụng, không tạo Assistant API mới |
-| LLM client | OllamaSharp | Đã có |
-| LLM | Ollama, qwen2.5:7b-instruct (cấu hình qua AGENT_MODEL) | Đã tích hợp trong Compose |
+| LLM client | Google.GenAI qua Microsoft.Extensions.AI IChatClient | Đã tích hợp |
+| LLM | Gemini 3.1 Flash-Lite (cấu hình qua GEMINI_MODEL; API key qua GEMINI_API_KEY) | Đã tích hợp trong Compose |
 | Frontend | React, TypeScript, Vite | Đã có; không thêm thư viện UI |
 | Kiểm thử | xUnit, TimeProvider, Vitest | Đã có |
 | Triển khai | Docker Compose, stack hrbench | Đã có |
@@ -300,7 +300,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | 16 | Người dùng bấm xác nhận hai lần hoặc gửi execute lặp | Chỉ một LeaveRequest được tạo; request còn lại trả trạng thái phù hợp/idempotent. | HR/Leave/Web |
 | 17 | Cùng Idempotency-Key và cùng payload | Không tạo đơn thứ hai; trả đơn cũ. | Leave |
 | 18 | Cùng Idempotency-Key nhưng payload khác | Conflict; không tạo đơn thứ hai. | Leave |
-| 19 | Ollama không chạy hoặc timeout | Lỗi hệ thống có mã tham chiếu; không biến thành câu hỏi nhập liệu. | Host/API |
+| 19 | Gemini API không khả dụng hoặc timeout | Lỗi hệ thống có mã tham chiếu; không biến thành câu hỏi nhập liệu. | Host/API |
 | 20 | Arguments JSON lỗi hoặc tool ném exception | Trả tool error có cấu trúc; loop không mất đồng bộ hoặc lộ exception nội bộ. | Host/MCP |
 | 21 | finish_reason=length hoặc vượt Agent:MaxIterations | Dừng loop và báo rõ phản hồi bị cắt/vượt giới hạn. | Host |
 | 22 | Câu hỏi không liên quan nghỉ phép | Không gọi proposal hoặc tool ghi dữ liệu. | Host |
@@ -341,7 +341,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 **Còn phải thực hiện trước khi merge:**
 
 - Chạy dotnet test trên đúng SHA cho Agent, HR và Leave; chạy frontend unit tests và build.
-- Chạy migrations trên DB kiểm thử sạch và kiểm thử end-to-end bằng Ollama thật: balance → yêu cầu nghỉ theo thời lượng → proposal → bấm confirm → LeaveRequest.
+- Chạy migrations trên DB kiểm thử sạch và kiểm thử end-to-end bằng Gemini API: balance → yêu cầu nghỉ theo thời lượng → proposal → bấm confirm → LeaveRequest.
 - Kiểm tra timeout ở bước claim/Leave và retry cùng PendingAction.Id trong môi trường chạy.
 - Ghi lại SHA và kết quả thực tế; không merge chỉ dựa trên unit test được thêm.
 
