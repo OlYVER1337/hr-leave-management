@@ -42,6 +42,15 @@ public sealed record ConfirmedAgentActionResponse(
     string ActionType,
     string Payload);
 
+public sealed record AgentActionExecutionClaimResponse(
+    Guid Id,
+    string ActionType,
+    string Payload,
+    string Status,
+    Guid? LeaveRequestId);
+
 public sealed record AgentActionResultRequest(
     bool Succeeded,
-    [Range(100, 599)] int ResultCode);
+    [Range(100, 599)] int ResultCode,
+    bool OutcomeUnknown = false,
+    Guid? LeaveRequestId = null);
