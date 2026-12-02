@@ -176,17 +176,17 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.CheckMyLeaveWindowAsync(
-            "1/12",
+            "30/11",
             workingDays: null,
             endDateText: "30/12",
             cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("2026-12-01", json.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-11-30", json.RootElement.GetProperty("startDate").GetString());
         Assert.Equal("2026-12-30", json.RootElement.GetProperty("endDate").GetString());
         Assert.Contains(
-            "/api/v1/leave-requests/calendar?from=2026-12-01&to=2026-12-30",
+            "/api/v1/leave-requests/calendar?from=2026-11-30&to=2026-12-30",
             handler.LastPathAndQuery);
     }
 
@@ -199,8 +199,8 @@ public sealed class AgentDownstreamClientTests
 
         var result = await service.ProposeCreateLeaveActionAsync(
             "nghỉ phép năm",
+            "30/11",
             "1/12",
-            "2/12",
             "Kiểm thử ngày quá khứ",
             CancellationToken.None);
 
