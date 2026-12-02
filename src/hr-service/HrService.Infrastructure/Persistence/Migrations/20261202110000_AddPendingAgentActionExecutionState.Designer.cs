@@ -748,4 +748,3 @@ public sealed partial class AddPendingAgentActionExecutionState
 #pragma warning restore 612, 618
         }
     }
-}
