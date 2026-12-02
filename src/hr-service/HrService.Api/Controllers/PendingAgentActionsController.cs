@@ -26,7 +26,7 @@ public sealed class PendingAgentActionsController(
             sid,
             request,
             cancellationToken);
-        return CreatedAtAction(nameof(GetConfirmed), new { id = action.Id }, action);
+        return StatusCode(StatusCodes.Status201Created, action);
     }
 
     [HttpPost("{id:guid}/confirm")]
