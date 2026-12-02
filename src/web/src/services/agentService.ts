@@ -36,6 +36,34 @@ export interface AgentExecuteResponse {
   status: string;
 }
 
+export class AgentActionExecutionError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly outcomeUnknown: boolean,
+  ) {
+    super(message);
+    this.name = 'AgentActionExecutionError';
+  }
+}
+
+function toAgentActionError(error: unknown): AgentActionExecutionError {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { title?: string } | undefined;
+    const code = typeof data?.title === 'string' ? data.title : 'agent_action_request_failed';
+    const outcomeUnknown = !error.response ||
+      code === 'leave_result_unknown' ||
+      code === 'action_result_unavailable';
+    return new AgentActionExecutionError(getApiErrorMessage(error), code, outcomeUnknown);
+  }
+
+  return new AgentActionExecutionError(
+    error instanceof Error ? error.message : 'Không thể xác minh kết quả đề xuất.',
+    'agent_action_request_failed',
+    false,
+  );
+}
+
 const agentApi = axios.create({
   baseURL: AGENT_API_BASE_URL,
   timeout: 180000,
@@ -99,7 +127,7 @@ export async function confirmAgentAction(agentToken: string, actionId: string): 
       withAgentAuthorization(agentToken),
     );
   } catch (error) {
-    rethrowApiError(error);
+    throw toAgentActionError(error);
   }
 }
 
@@ -130,6 +158,6 @@ export async function executeAgentAction(
     }
     return data;
   } catch (error) {
-    rethrowApiError(error);
+    throw toAgentActionError(error);
   }
 }
