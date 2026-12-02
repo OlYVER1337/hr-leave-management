@@ -123,29 +123,12 @@ services:
     ports:
       - "8082:8080"
 
-  # Ollama chạy trong Docker, lưu model ở volume riêng.
-  ollama:
-    image: ollama/ollama:latest
-    restart: unless-stopped
-    environment:
-      OLLAMA_KEEP_ALIVE: "-1"
-    volumes:
-      - ollamadata:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-
   agent-service:
     <<: *dotnet-service
     depends_on:
       hr-service:
         condition: service_healthy
       leave-service:
-        condition: service_healthy
-      ollama:
         condition: service_healthy
     build:
       context: ./src/agent-service
@@ -159,8 +142,8 @@ services:
       Services__Leave: http://leave-service:8080
       Agent__MaxIterations: ${AGENT_MAX_ITERATIONS:-8}
       Agent__McpEndpoint: http://localhost:8080/mcp
-      Ollama__BaseUrl: http://ollama:11434
-      Ollama__Model: ${AGENT_MODEL:-qwen2.5:7b-instruct}
+      Gemini__ApiKey: ${GEMINI_API_KEY:?GEMINI_API_KEY phải được khai báo trong file .env}
+      Gemini__Model: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
       Web__Origin: http://localhost:3000
     ports:
       - "127.0.0.1:8083:8080"
@@ -183,4 +166,3 @@ services:
 volumes:
   sqldata:
   redisdata:
-  ollamadata:
