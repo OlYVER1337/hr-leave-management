@@ -1,14 +1,11 @@
 using HrService.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace HrService.Infrastructure.Persistence.Migrations;
 
-[DbContext(typeof(HrDbContext))]
-[Migration("20261202110000_AddPendingAgentActionExecutionState")]
-public sealed class AddPendingAgentActionExecutionState : Migration
+public sealed partial class AddPendingAgentActionExecutionState : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
