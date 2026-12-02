@@ -283,6 +283,12 @@ namespace HrService.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ConfirmedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("ExecutionStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("LeaveRequestId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
