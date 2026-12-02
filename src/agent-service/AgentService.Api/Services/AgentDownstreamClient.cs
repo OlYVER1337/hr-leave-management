@@ -132,15 +132,16 @@ public sealed class AgentDownstreamClient(
             return error;
         }
 
+        var checkedWindow = window!;
         return JsonSerializer.Serialize(new
         {
             status = "ok",
             startDate,
             endDate,
-            workingDays = window!.WorkingDaysByYear.Values.Sum(),
-            workingDaysByYear = window.WorkingDaysByYear,
-            returnDate = window.ReturnDate,
-            overlapping = window.Overlapping.Select(item => new
+            workingDays = checkedWindow.WorkingDaysByYear.Values.Sum(),
+            workingDaysByYear = checkedWindow.WorkingDaysByYear,
+            returnDate = checkedWindow.ReturnDate,
+            overlapping = checkedWindow.Overlapping.Select(item => new
             {
                 item.StartDate,
                 item.EndDate,
