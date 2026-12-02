@@ -24,10 +24,6 @@ export interface AgentChatResponse {
   status: 'completed' | 'awaiting_confirmation';
   text: string;
   pendingAction?: AgentPendingAction | null;
-  actionOutcome?: {
-    actionId: string;
-    status: 'succeeded' | 'failed' | 'unknown';
-  } | null;
 }
 
 export interface AgentExecuteResponse {
