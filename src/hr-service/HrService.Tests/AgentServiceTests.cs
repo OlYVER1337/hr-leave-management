@@ -264,6 +264,48 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
+    public async Task ConfirmAsync_AllowsRetryWhenActionWasAlreadyConfirmed()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                fixedNow.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.ConfirmPendingActionAsync(
+                actionId,
+                employeeId,
+                sid,
+                fixedNow.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ConfirmAgentActionResult.Confirmed);
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.create", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(fixedNow));
+
+        await service.ConfirmAsync(actionId, employeeId, sid);
+
+        repository.Verify(item => item.ConfirmPendingActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            fixedNow.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ClaimExecution_AtomicallyClaimsConfirmedAction()
     {
         var employeeId = Guid.NewGuid();
