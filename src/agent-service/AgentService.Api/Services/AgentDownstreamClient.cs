@@ -114,9 +114,11 @@ public sealed class AgentDownstreamClient(
                 "Không thể tìm ngày kết thúc trong giới hạn 366 ngày lịch.");
         }
 
-        if (endDate < startDate || endDate.DayNumber - startDate.DayNumber + 1 > 366)
+        if (endDate < startDate ||
+            endDate.Year is < 2000 or > 2100 ||
+            endDate.DayNumber - startDate.DayNumber + 1 > 366)
         {
-            return Error("invalid_date_range", "Khoảng nghỉ tối đa là 366 ngày lịch.");
+            return Error("invalid_date_range", "Khoảng nghỉ tối đa là 366 ngày lịch và phải nằm trong năm hỗ trợ.");
         }
 
         var (window, error) = await CheckMyLeaveWindowCoreAsync(
