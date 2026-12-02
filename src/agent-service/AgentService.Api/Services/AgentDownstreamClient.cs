@@ -54,27 +54,40 @@ public sealed class AgentDownstreamClient(
             timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
         var hasEndDate = !string.IsNullOrWhiteSpace(endDateText);
         if (!TryParseBusinessDate(startDateText, today, out var startDate) ||
-            startDate < today ||
-            startDate.Year is < 2000 or > 2100 ||
-            (workingDays.HasValue == hasEndDate) ||
-            (workingDays.HasValue && workingDays.Value is < 1 or > 366))
+            startDate.Year is < 2000 or > 2100)
+        {
+            return Error("invalid_start_date", "Ngày bắt đầu không hợp lệ hoặc nằm ngoài phạm vi năm được hỗ trợ.");
+        }
+
+        if (workingDays.HasValue == hasEndDate)
         {
             return Error(
                 "invalid_date_range",
-                "Cần ngày bắt đầu hợp lệ và đúng một trong hai thông tin: số ngày làm việc hoặc ngày kết thúc. Khoảng nghỉ tối đa 366 ngày.");
+                "Cần cung cấp đúng một trong hai thông tin: số ngày làm việc hoặc ngày kết thúc.");
+        }
+
+        if (workingDays.HasValue && workingDays.Value is < 1 or > 366)
+        {
+            return Error("invalid_working_day_count", "Số ngày làm việc phải nằm trong khoảng từ 1 đến 366.");
         }
 
         DateOnly endDate;
         if (hasEndDate)
         {
             if (!TryParseBusinessDate(endDateText!, today, out endDate) ||
-                endDate < startDate ||
-                endDate.Year is < 2000 or > 2100 ||
-                endDate.DayNumber - startDate.DayNumber + 1 > 366)
+                endDate.Year is < 2000 or > 2100)
             {
-                return Error(
-                    "invalid_date_range",
-                    "Ngày kết thúc phải từ ngày bắt đầu trở đi và khoảng nghỉ không vượt quá 366 ngày.");
+                return Error("invalid_end_date", "Ngày kết thúc không hợp lệ hoặc nằm ngoài phạm vi năm được hỗ trợ.");
+            }
+
+            if (endDate < startDate)
+            {
+                return Error("invalid_date_range", "Ngày kết thúc không được trước ngày bắt đầu.");
+            }
+
+            if (endDate.DayNumber - startDate.DayNumber + 1 > 366)
+            {
+                return Error("invalid_date_range", "Khoảng thời gian kiểm tra không được vượt quá 366 ngày.");
             }
         }
         else
