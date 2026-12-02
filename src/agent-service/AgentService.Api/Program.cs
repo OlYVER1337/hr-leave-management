@@ -7,9 +7,9 @@ using AgentService.Application;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.AI;
+using Google.GenAI;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
-using OllamaSharp;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,8 +22,8 @@ if (Encoding.UTF8.GetByteCount(signingKey) < 32)
 
 var hrServiceUrl = new Uri(RequiredConfiguration(builder.Configuration, "Services:Hr"));
 var leaveServiceUrl = new Uri(RequiredConfiguration(builder.Configuration, "Services:Leave"));
-var ollamaBaseUrl = new Uri(RequiredConfiguration(builder.Configuration, "Ollama:BaseUrl"));
-var ollamaModel = RequiredConfiguration(builder.Configuration, "Ollama:Model");
+var geminiApiKey = RequiredConfiguration(builder.Configuration, "Gemini:ApiKey");
+var geminiModel = RequiredConfiguration(builder.Configuration, "Gemini:Model");
 var mcpEndpoint = new Uri(RequiredConfiguration(builder.Configuration, "Agent:McpEndpoint"));
 var webOrigin = RequiredConfiguration(builder.Configuration, "Web:Origin");
 var agentOptions = builder.Configuration.GetSection(AgentHostOptions.SectionName).Get<AgentHostOptions>()
@@ -57,15 +57,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
-builder.Services.AddSingleton(_ => new HttpClient
-{
-    BaseAddress = ollamaBaseUrl,
-    Timeout = TimeSpan.FromMinutes(4)
-});
+// Dùng Gemini API qua adapter IChatClient để giữ nguyên AgentChatLoop và MCP tools.
+builder.Services.AddSingleton(_ => new Client(apiKey: geminiApiKey));
 builder.Services.AddSingleton<IChatClient>(serviceProvider =>
-    new OllamaApiClient(
-        serviceProvider.GetRequiredService<HttpClient>(),
-        ollamaModel));
+    serviceProvider.GetRequiredService<Client>().AsIChatClient(geminiModel));
 builder.Services.AddHttpClient(AgentHttpClients.Hr, client =>
 {
     client.BaseAddress = hrServiceUrl;
