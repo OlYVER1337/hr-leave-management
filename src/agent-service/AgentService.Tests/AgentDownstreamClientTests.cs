@@ -163,6 +163,31 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task CheckMyLeaveWindowAsync_ExtractsDatesFromVietnamesePhrases()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse("[]"),
+                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckMyLeaveWindowAsync(
+            "từ ngày 3/12",
+            workingDays: null,
+            endDateText: "đến ngày 10/12",
+            cancellationToken: CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("2026-12-03", json.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-10", json.RootElement.GetProperty("endDate").GetString());
+    }
+
+    [Fact]
     public async Task CheckMyLeaveWindowAsync_CalculatesEndDateFromWorkingDaysAndHolidays()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
@@ -201,6 +226,8 @@ public sealed class AgentDownstreamClientTests
     [InlineData("ngày hôm nay", "12/12", "2026-12-01", "2026-12-12")]
     [InlineData("ngày hôm nay", "12/12/2026", "2026-12-01", "2026-12-12")]
     [InlineData("2026-12-1", "2026-12-02", "2026-12-01", "2026-12-02")]
+    [InlineData("ngày 3/12", "ngày 10/12", "2026-12-03", "2026-12-10")]
+    [InlineData("bắt đầu từ ngày 03/12/2026", "kết thúc ngày 10/12/2026", "2026-12-03", "2026-12-10")]
     public async Task ProposeCreateLeaveActionAsync_NormalizesRelativeAndUnpaddedDates(
         string startDate,
         string endDate,
