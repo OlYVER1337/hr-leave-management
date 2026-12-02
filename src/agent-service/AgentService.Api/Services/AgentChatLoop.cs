@@ -37,6 +37,8 @@ public sealed class AgentChatLoop(
     [
         "so du phep",
         "kiem tra so du",
+        "du lieu quyen loi",
+        "quyen loi cua toi",
         "phep nam",
         "phep con",
         "co con phep",
@@ -44,6 +46,8 @@ public sealed class AgentChatLoop(
         "nghi om",
         "nghi khong luong",
         "xin nghi",
+        "xin nghi",
+        "muon nghi",
         "xin nghi phep",
         "muon nghi phep",
         "tao don nghi",
