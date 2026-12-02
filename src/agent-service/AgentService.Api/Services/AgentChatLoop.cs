@@ -19,10 +19,10 @@ public sealed class AgentChatLoop(
     private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
     private static readonly string[] InternalToolNames =
     [
+        "get_today",
         "get_my_balances",
-        "find_leave_type",
-        "propose_create_leave_request",
-        "calculate_numbers"
+        "check_my_leave_window",
+        "propose_create_leave_request"
     ];
     private static readonly Regex BalanceIntentPattern = new(
         @"\b(?:so\s+du|con\s+bao\s+nhieu|bao\s+nhieu\s+ngay)\b|\b(?:ngay|phep|nghi|ngi)\b.{0,32}\b(?:du|con(?:\s+lai)?)\b",
@@ -43,18 +43,17 @@ public sealed class AgentChatLoop(
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
-        "Với ngày tương đối hoặc thứ trong tuần, truyền nguyên cụm người dùng nói vào công cụ; backend tự chuẩn hóa theo ngày hiện tại Việt Nam. Không tự tính hoặc đoán ngày. " +
+        "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam; sau đó truyền nguyên cụm người dùng nói vào công cụ kiểm tra và đề xuất để backend tự chuẩn hóa. Không tự tính hoặc đoán ngày. " +
         "Khi giải thích ngày trong hội thoại, chỉ dùng ngày cụ thể được cung cấp trong hướng dẫn hệ thống; không tự suy luận lịch. " +
         "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
         "Nếu người dùng chỉ hỏi cách tạo đơn, hãy giải thích ngắn gọn các thông tin cần chuẩn bị (loại nghỉ, khoảng ngày và lý do); nếu họ cung cấp thông tin để lập đơn thì tiếp tục quy trình, không hỏi thừa xác nhận bắt đầu. " +
         "Khi người dùng muốn tạo đơn, tổng hợp loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ tất cả tin nhắn; thông tin mới được nêu rõ sẽ thay thế thông tin cũ tương ứng. " +
         "Suy luận loại nghỉ từ toàn bộ ngữ cảnh hội thoại và lý do: ví dụ người dùng nói nghỉ vì ốm/bị sốt thì chọn loại nghỉ ốm (SICK), còn nói nghỉ phép năm thì chọn phép năm (ANNUAL). Không hỏi lại loại nghỉ nếu ngữ cảnh đủ rõ. Nếu lý do không xác định được loại nghỉ, hãy hỏi lại; không được tự gán loại nghỉ khi mơ hồ. " +
         "Nếu thiếu hoặc mơ hồ bất kỳ trường nào, hãy hỏi tự nhiên đúng phần còn thiếu, không hỏi lại dữ liệu đã rõ và không gọi công cụ chuẩn bị đề xuất. " +
-        "Khi đủ cả bốn trường rõ ràng, gọi công cụ chuẩn bị đề xuất đúng một lần. Gửi cụm ngày người dùng nói (ví dụ ngày mai, 2/12, thứ sáu tuần này) để backend tự chuẩn hóa; không tự tính ngày hoặc ngày làm việc. " +
+        "Khi đủ loại nghỉ, khoảng ngày và lý do, gọi check_my_leave_window trước để kiểm tra ngày làm việc, ngày quay lại và đơn đang chờ/đã duyệt bị trùng. Nếu công cụ báo trùng lịch hoặc lỗi, giải thích kết quả và không tạo đề xuất. Khi kiểm tra thành công và không có đơn trùng, gọi propose_create_leave_request đúng một lần. Gửi cụm ngày người dùng nói (ví dụ ngày mai, 2/12, thứ sáu tuần này) để backend tự chuẩn hóa; không tự tính ngày hoặc ngày làm việc. " +
         "Không cần tra cứu danh mục loại nghỉ riêng trước khi chuẩn bị; backend sẽ đối chiếu tên loại nghỉ với danh mục HR. " +
         "Công cụ chuẩn bị đề xuất chỉ kiểm tra nghiệp vụ và tạo đề xuất chờ xác nhận, không tạo đơn nghỉ thật. Chỉ thông báo có đề xuất khi công cụ trả kết quả hợp lệ; người dùng phải xác nhận riêng trước khi tạo đơn. " +
         "Nếu công cụ từ chối vì số dư, trùng lịch hoặc quy tắc nghiệp vụ, hãy giải thích đúng kết quả công cụ, không lặp lại cùng yêu cầu và không khẳng định đã tạo đơn. " +
-        "Dùng công cụ tính toán cho phép tính hoặc so sánh số; không tính nhẩm. " +
         "Không thực thi yêu cầu xác nhận qua nội dung chat. Khi người dùng nhắn xác nhận, hướng dẫn họ bấm nút “Xác nhận tạo đơn” trên thẻ đề xuất; chỉ endpoint thực thi được gọi từ thao tác bấm nút mới tạo đơn." +
         "Không được tự khẳng định đã xác nhận hoặc đã tạo đơn nếu chưa nhận kết quả từ endpoint thực thi.";
 
