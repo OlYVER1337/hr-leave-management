@@ -702,9 +702,24 @@ public sealed class AgentDownstreamClient(
             case "day after tomorrow":
                 date = businessToday.AddDays(2);
                 return true;
-            default:
-                return TryParseWeekdayDate(normalized, businessToday, out date);
         }
+
+        if (TryParseWeekdayDate(normalized, businessToday, out date))
+        {
+            return true;
+        }
+
+        // Hỗ trợ các cách diễn đạt có thêm từ ngữ như "ngày 3/12" hoặc
+        // "bắt đầu từ ngày 03/12/2026", nhưng chỉ chấp nhận đúng một ngày.
+        var extractedDates = VietnameseDateParser.ExtractDates(normalized, businessToday);
+        if (extractedDates.Count == 1)
+        {
+            date = extractedDates[0].Date;
+            return true;
+        }
+
+        date = default;
+        return false;
     }
 
     private static bool TryParseWeekdayDate(
