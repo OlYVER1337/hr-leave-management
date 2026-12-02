@@ -737,8 +737,9 @@ public sealed class AgentChatLoop(
             }
             else
             {
-                sentences.Add(
-                    $"Theo lịch HR, khoảng {period} có {FormatBalance(workingDays)} ngày làm việc.");
+                sentences.Add(isSingleDay
+                    ? $"Theo lịch HR, ngày {period} là ngày làm việc."
+                    : $"Theo lịch HR, khoảng {period} có {FormatBalance(workingDays)} ngày làm việc.");
             }
 
             if (TryGetPropertyIgnoreCase(root, "overlapping", out var overlapping) &&
