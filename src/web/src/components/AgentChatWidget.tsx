@@ -188,6 +188,31 @@ export function AgentChatWidget() {
     }
   }
 
+  async function handleRetry(entry: ChatEntry) {
+    if (!entry.pendingAction || entry.actionState !== 'unknown' || actingEntryId) return;
+    setActingEntryId(entry.id);
+    setErrorMessage(null);
+    setEntries((current) => current.map((item) =>
+      item.id === entry.id ? { ...item, actionState: 'processing' } : item));
+
+    try {
+      const agentToken = await getAgentToken();
+      await executeAgentAction(agentToken, entry.pendingAction.id);
+      const resultText = 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.';
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
+        : item));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Chưa thể xác minh kết quả thực hiện.';
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? { ...item, actionState: 'unknown' as const }
+        : item));
+      setErrorMessage(message + ' Có thể thử đối soát lại bằng chính đề xuất này; không tạo đề xuất mới.');
+    } finally {
+      setActingEntryId(null);
+    }
+  }
+
   async function handleCancel(entry: ChatEntry) {
     if (!entry.pendingAction || entry.actionState !== 'pending' || actingEntryId) return;
     setActingEntryId(entry.id);
@@ -300,7 +325,19 @@ export function AgentChatWidget() {
                         <div className="agent-action-status is-error"><XCircle size={15} /> Không thể xác nhận đề xuất</div>
                       )}
                       {entry.actionState === 'unknown' && (
-                        <div className="agent-action-status is-warning"><XCircle size={15} /> Chưa xác định kết quả thực hiện</div>
+                        <>
+                          <div className="agent-action-status is-warning"><XCircle size={15} /> Chưa xác định kết quả thực hiện</div>
+                          <div className="agent-action-buttons">
+                            <button
+                              type="button"
+                              className="agent-action-confirm"
+                              disabled={actingEntryId !== null}
+                              onClick={() => void handleRetry(entry)}
+                            >
+                              <Check size={15} /> Thử đối soát lại
+                            </button>
+                          </div>
+                        </>
                       )}
                     </div>
                   )}
