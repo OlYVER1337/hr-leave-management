@@ -131,21 +131,7 @@ export function AgentChatWidget() {
           ? 'pending'
           : undefined,
       };
-      const actionOutcome = response.actionOutcome;
-      setEntries((current) => [
-        ...current.map((item) => {
-          if (!actionOutcome || item.pendingAction?.id !== actionOutcome.actionId) {
-            return item;
-          }
-
-          return {
-            ...item,
-            actionState: actionOutcome.status,
-            actionResult: actionOutcome.status === 'succeeded' ? response.text : undefined,
-          };
-        }),
-        assistantEntry,
-      ]);
+      setEntries((current) => [...current, assistantEntry]);
       if (!isOpenRef.current) setHasUnread(true);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
