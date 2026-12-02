@@ -191,13 +191,15 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task CheckWorkingDayCalendarAsync_ReturnsNoWorkingDaysWhenHrMarksDateAsHoliday()
+    public async Task CheckWorkingDayCalendarAsync_ReturnsHolidayAndOverlappingRequestWhenDateHasNoWorkingDays()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/holidays" => JsonResponse(
                     """[{"id":1,"holidayDate":"2026-12-24","name":"Ngày nghỉ lễ"}]"""),
+                "/api/v1/leave-requests/calendar" => JsonResponse(
+                    """[{"id":"e6c1b4e1-92c5-4cc4-8b5e-e877f6bce301","startDate":"2026-12-24","endDate":"2026-12-24","status":0}]"""),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
         using var httpClient = CreateHttpClient(handler);
@@ -209,8 +211,42 @@ public sealed class AgentDownstreamClientTests
             CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
-        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("no_working_days", json.RootElement.GetProperty("code").GetString());
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(0m, root.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("2026-12-24", root.GetProperty("nonWorkingDays")[0].GetProperty("date").GetString());
+        Assert.Equal("HRHoliday", root.GetProperty("nonWorkingDays")[0].GetProperty("reason").GetString());
+        Assert.Single(root.GetProperty("overlapping").EnumerateArray());
+        Assert.Equal("Pending", root.GetProperty("overlapping")[0].GetProperty("status").GetString());
+        Assert.Contains(
+            "/api/v1/leave-requests/calendar?from=2026-12-24&to=2026-12-24",
+            handler.LastPathAndQuery);
+    }
+
+    [Fact]
+    public async Task CheckWorkingDayCalendarAsync_ReportsWeekendAsNonWorkingDayWithoutHrHoliday()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse("[]"),
+                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckWorkingDayCalendarAsync(
+            "26/12/2026",
+            "26/12/2026",
+            CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(0m, root.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("Weekend", root.GetProperty("nonWorkingDays")[0].GetProperty("reason").GetString());
+        Assert.Empty(root.GetProperty("overlapping").EnumerateArray());
     }
 
     [Fact]
