@@ -64,28 +64,6 @@ public sealed class PendingAgentActionsController(
             cancellationToken));
     }
 
-    [HttpGet("{id:guid}/confirmed")]
-    public async Task<ActionResult<ConfirmedAgentActionResponse>> GetConfirmed(
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetAgentIdentity(out var employeeId, out var sid))
-            return Unauthorized();
-
-        return Ok(await actionService.GetConfirmedAsync(id, employeeId, sid, cancellationToken));
-    }
-
-    [HttpGet("{id:guid}/idempotency")]
-    public async Task<ActionResult<ConfirmedAgentActionResponse>> GetReplayable(
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetAgentIdentity(out var employeeId, out var sid))
-            return Unauthorized();
-
-        return Ok(await actionService.GetReplayableAsync(id, employeeId, sid, cancellationToken));
-    }
-
     [HttpPost("{id:guid}/result")]
     public async Task<IActionResult> SetResult(
         Guid id,
