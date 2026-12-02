@@ -24,7 +24,7 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
-    public void ExposesOnlyTheFourApprovedLeaveTools()
+    public void ExposesOnlyTheFiveApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
@@ -37,6 +37,7 @@ public sealed class LeaveAgentToolsTests
             new[]
             {
                 "check_my_leave_window",
+                "check_working_day_calendar",
                 "get_my_balances",
                 "get_today",
                 "propose_create_leave_request"
