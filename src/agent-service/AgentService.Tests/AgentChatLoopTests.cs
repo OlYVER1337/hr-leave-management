@@ -23,6 +23,12 @@ public sealed class AgentChatLoopTests
         var balance = AIFunctionFactory.Create(
             (int? year) => """{"status":"no_data","year":2026}""",
             "get_my_balances");
+        var today = AIFunctionFactory.Create(
+            () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
+            "get_today");
+        var window = AIFunctionFactory.Create(
+            (string startDate, string endDate) => """{"status":"ok","workingDays":1,"returnDate":"2026-12-03","overlapping":[]}""",
+            "check_my_leave_window");
         var chatClient = new Mock<IChatClient>();
         chatClient
             .Setup(client => client.GetResponseAsync(
@@ -34,10 +40,14 @@ public sealed class AgentChatLoopTests
                 var tools = options.Tools!.OfType<AIFunction>().ToArray();
                 Assert.Contains(tools, tool => tool.Name == "propose_create_leave_request");
                 Assert.Contains(tools, tool => tool.Name == "get_my_balances");
+                Assert.Contains(tools, tool => tool.Name == "get_today");
+                Assert.Contains(tools, tool => tool.Name == "check_my_leave_window");
+                Assert.DoesNotContain(tools, tool => tool.Name == "find_leave_type");
+                Assert.DoesNotContain(tools, tool => tool.Name == "calculate_numbers");
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Xin chào.")));
             });
-        var factory = new FakeMcpSessionFactory(proposal, balance);
+        var factory = new FakeMcpSessionFactory(proposal, balance, today, window);
         var loop = CreateLoop(chatClient.Object, factory, new AgentHostOptions());
 
         var result = await loop.RunAsync(
@@ -298,9 +308,9 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_AddsOneToolResultForEachCallBeforeContinuing()
     {
         IReadOnlyList<ChatMessage>? secondTurnMessages = null;
-        var leaveTypeTool = AIFunctionFactory.Create(
-            (string name) => """{"status":"found","leaveType":"Nghỉ ốm"}""",
-            "find_leave_type");
+        var todayTool = AIFunctionFactory.Create(
+            () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
+            "get_today");
         var chatClient = new Mock<IChatClient>();
         var responseCount = 0;
         chatClient
@@ -315,17 +325,17 @@ public sealed class AgentChatLoopTests
                 {
                     return Task.FromResult(new ChatResponse(CreateToolCall(
                         "balance-call",
-                        "find_leave_type",
-                        new Dictionary<string, object?> { ["name"] = "nghỉ ốm" })));
+                        "get_today",
+                        new Dictionary<string, object?>())));
                 }
 
                 secondTurnMessages = messages.ToArray();
                 return Task.FromResult(new ChatResponse(
-                    new ChatMessage(ChatRole.Assistant, "Nghỉ ốm là loại nghỉ phù hợp.")));
+                    new ChatMessage(ChatRole.Assistant, "Hôm nay là Thứ tư, 02/12/2026.")));
             });
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(leaveTypeTool),
+            new FakeMcpSessionFactory(todayTool),
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
@@ -334,7 +344,7 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Equal("Nghỉ ốm là loại nghỉ phù hợp.", result.Text);
+        Assert.Equal("Hôm nay là Thứ tư, 02/12/2026.", result.Text);
         var toolResults = Assert.Single(secondTurnMessages!
             .Where(message => message.Role == ChatRole.Tool)
             .SelectMany(message => message.Contents)
@@ -464,17 +474,17 @@ public sealed class AgentChatLoopTests
             content = new[] { new { type = "text", text = toolErrorPayload } },
             isError = false
         });
-        var leaveTypeTool = AIFunctionFactory.Create(
-            (string name) =>
+        var windowTool = AIFunctionFactory.Create(
+            (string startDate, string endDate) =>
                 JsonDocument.Parse(mcpResult).RootElement.Clone(),
-            "find_leave_type");
+            "check_my_leave_window");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "leave-type-call",
-            "find_leave_type",
-            new Dictionary<string, object?> { ["name"] = "nghỉ ốm" })));
+            "check_my_leave_window",
+            new Dictionary<string, object?> { ["startDate"] = "ngày mai", ["endDate"] = "ngày kia" })));
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(leaveTypeTool),
+            new FakeMcpSessionFactory(windowTool),
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
@@ -579,7 +589,7 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_HidesInternalToolNamesFromAssistantText()
     {
         var chatClient = CreateChatClient(new ChatResponse(
-            new ChatMessage(ChatRole.Assistant, "Tôi sẽ gọi find_leave_type để tra cứu.")));
+            new ChatMessage(ChatRole.Assistant, "Tôi sẽ gọi check_my_leave_window để kiểm tra.")));
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(),
@@ -590,7 +600,7 @@ public sealed class AgentChatLoopTests
             "Bearer agent-token",
             CancellationToken.None);
 
-        Assert.DoesNotContain("find_leave_type", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("check_my_leave_window", result.Text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -639,16 +649,16 @@ public sealed class AgentChatLoopTests
     [Fact]
     public async Task RunAsync_StopsAtConfiguredIterationLimit()
     {
-        var leaveTypeTool = AIFunctionFactory.Create(
-            (string name) => """{"status":"found","leaveType":"Nghỉ ốm"}""",
-            "find_leave_type");
+        var todayTool = AIFunctionFactory.Create(
+            () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
+            "get_today");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "leave-type-call",
-            "find_leave_type",
-            new Dictionary<string, object?> { ["name"] = "nghỉ ốm" })));
+            "get_today",
+            new Dictionary<string, object?>())));
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(leaveTypeTool),
+            new FakeMcpSessionFactory(todayTool),
             new AgentHostOptions { MaxIterations = 1 });
 
         var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
