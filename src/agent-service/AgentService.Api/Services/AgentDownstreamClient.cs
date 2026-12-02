@@ -168,13 +168,28 @@ public sealed class AgentDownstreamClient(
             endDate,
             authorization,
             cancellationToken,
-            holidayList);
+            holidayList,
+            allowNoWorkingDays: allowPastDates);
         if (error is not null)
         {
             return error;
         }
 
         var checkedWindow = window!;
+        var holidayDates = holidayList.Select(item => item.HolidayDate).ToHashSet();
+        var nonWorkingDays = allowPastDates
+            ? Enumerable.Range(0, endDate.DayNumber - startDate.DayNumber + 1)
+                .Select(offset => startDate.AddDays(offset))
+                .Where(date =>
+                    date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                    holidayDates.Contains(date))
+                .Select(date => new
+                {
+                    date,
+                    reason = holidayDates.Contains(date) ? "HRHoliday" : "Weekend"
+                })
+                .ToArray()
+            : [];
         return JsonSerializer.Serialize(new
         {
             status = "ok",
@@ -182,6 +197,7 @@ public sealed class AgentDownstreamClient(
             endDate,
             workingDays = checkedWindow.WorkingDaysByYear.Values.Sum(),
             workingDaysByYear = checkedWindow.WorkingDaysByYear,
+            nonWorkingDays,
             returnDate = checkedWindow.ReturnDate,
             overlapping = checkedWindow.Overlapping.Select(item => new
             {
@@ -545,7 +561,8 @@ public sealed class AgentDownstreamClient(
         DateOnly endDate,
         string authorization,
         CancellationToken cancellationToken,
-        IReadOnlyList<AgentHoliday>? knownHolidays = null)
+        IReadOnlyList<AgentHoliday>? knownHolidays = null,
+        bool allowNoWorkingDays = false)
     {
         IReadOnlyList<AgentHoliday> holidayList;
         if (knownHolidays is not null)
@@ -571,7 +588,9 @@ public sealed class AgentDownstreamClient(
             holidayList = holidays ?? [];
         }
         var daysByYear = CalculateWorkingDaysByYear(startDate, endDate, holidayList);
-        if (daysByYear.Count == 0)
+        // Tra cứu lịch vẫn hợp lệ khi toàn bộ khoảng ngày là cuối tuần/ngày lễ.
+        // Chỉ luồng chuẩn bị đơn nghỉ mới cần từ chối khoảng có 0 ngày làm việc.
+        if (daysByYear.Count == 0 && !allowNoWorkingDays)
         {
             return (null, Error("no_working_days", "Khoảng thời gian không có ngày làm việc."));
         }
