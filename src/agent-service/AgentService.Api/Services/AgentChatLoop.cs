@@ -43,6 +43,7 @@ public sealed class AgentChatLoop(
         "phep con",
         "co con phep",
         "nghi phep",
+        "nghri phep", // Lỗi gõ phổ biến của "nghỉ phép".
         "nghi om",
         "nghi khong luong",
         "xin nghi",
@@ -99,12 +100,22 @@ public sealed class AgentChatLoop(
     private static readonly Regex DurationFollowUpPattern = new(
         @"^\d{1,2}\s*(?:ngay(?: lam viec)?|buoi|tuan)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex DateMentionPattern = new(
+        @"\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly string[] RelativeDatePhrases =
+    [
+        "hom nay",
+        "ngay mai",
+        "ngay kia",
+        "ngay mot"
+    ];
 
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
-        "Phạm vi hỗ trợ duy nhất là nghiệp vụ nghỉ phép của nhân viên: tra cứu số dư phép, kiểm tra lịch nghỉ và ngày làm việc, chuẩn bị đề xuất nghỉ và hướng dẫn theo dõi/xác nhận đơn. Không phải chatbot đa năng. Nếu người dùng hỏi nội dung ngoài phạm vi này, từ chối ngắn gọn và chỉ nhắc các chức năng được hỗ trợ; tuyệt đối không viết mã, giải bài toán hoặc trả lời chủ đề ngoài nghiệp vụ nghỉ phép. " +
+        "Phạm vi hỗ trợ duy nhất là nghiệp vụ nghỉ phép của nhân viên: tra cứu số dư phép, kiểm tra ngày làm việc và các đơn nghỉ bị trùng trong khoảng ngày cụ thể, chuẩn bị đề xuất nghỉ và hướng dẫn xác nhận đơn. Không phải chatbot đa năng. Nếu người dùng hỏi nội dung ngoài phạm vi này, từ chối ngắn gọn và chỉ nhắc các chức năng được hỗ trợ; tuyệt đối không viết mã, giải bài toán hoặc trả lời chủ đề ngoài nghiệp vụ nghỉ phép. " +
         "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. " +
-        "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
+        "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư, ngày làm việc hoặc tình trạng đơn trùng. Không tự khẳng định lịch nghỉ lễ hay lịch nghỉ cá nhân nói chung khi không có dữ liệu từ công cụ; công cụ hiện chỉ kiểm tra ngày làm việc và đơn trùng trong khoảng ngày cụ thể. Nếu người dùng hỏi danh sách lịch nghỉ chung mà không cung cấp khoảng ngày, phải nói rõ chưa có chức năng tra cứu danh sách tổng quát và hỏi khoảng ngày cần kiểm tra. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
         "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam. Với khoảng ngày dạng số, phải tách riêng từng ngày: ví dụ 'từ ngày 3/12 đến ngày 10/12' thì truyền startDate='3/12' và endDate='10/12'; không truyền cả câu hoặc cả khoảng ngày vào một trường. Nếu người dùng không nêu năm, dùng năm hiện tại đã cung cấp trong hướng dẫn hệ thống; không yêu cầu nhập lại chỉ vì thiếu năm. " +
@@ -113,7 +124,7 @@ public sealed class AgentChatLoop(
         "Với yêu cầu nghỉ phép, dùng toàn bộ lịch sử hội thoại để hiểu ý định và quyết định nên hỏi thêm hay chuẩn bị đề xuất; không dựa vào mẫu câu cố định. " +
         "Nếu người dùng chỉ hỏi cách tạo đơn, hãy giải thích ngắn gọn các thông tin cần chuẩn bị (loại nghỉ, khoảng ngày và lý do); nếu họ cung cấp thông tin để lập đơn thì tiếp tục quy trình, không hỏi thừa xác nhận bắt đầu. " +
         "Khi người dùng muốn tạo đơn, tổng hợp loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ tất cả tin nhắn; thông tin mới được nêu rõ sẽ thay thế thông tin cũ tương ứng. " +
-        "Suy luận loại nghỉ từ toàn bộ ngữ cảnh hội thoại và lý do: ví dụ người dùng nói nghỉ vì ốm/bị sốt thì chọn loại nghỉ ốm (SICK), còn nói nghỉ phép năm thì chọn phép năm (ANNUAL). Không hỏi lại loại nghỉ nếu ngữ cảnh đủ rõ. Nếu lý do không xác định được loại nghỉ, hãy hỏi lại; không được tự gán loại nghỉ khi mơ hồ. " +
+        "Suy luận loại nghỉ từ toàn bộ ngữ cảnh hội thoại và lý do chỉ khi căn cứ rõ ràng: ví dụ người dùng nói nghỉ vì ốm/bị sốt thì chọn loại nghỉ ốm (SICK), còn nói rõ nghỉ phép năm thì chọn phép năm (ANNUAL). Không tự phân loại các lý do như việc cá nhân/việc riêng; loại áp dụng phụ thuộc chính sách HR và lựa chọn được người dùng xác nhận. Không được khẳng định nghỉ không lương là mặc định. Nếu lý do không xác định được loại nghỉ, hãy hỏi lại; không được tự gán loại nghỉ khi mơ hồ. " +
         "Nếu thiếu hoặc mơ hồ bất kỳ trường nào, hãy hỏi tự nhiên đúng phần còn thiếu, không hỏi lại dữ liệu đã rõ và không gọi công cụ chuẩn bị đề xuất. " +
         "Khi đủ loại nghỉ, ngày bắt đầu, thời lượng hoặc ngày kết thúc và lý do, gọi check_my_leave_window trước. Nếu người dùng nêu số ngày nghỉ, truyền startDate cùng workingDays; nếu nêu ngày kết thúc, truyền startDate cùng endDate; tuyệt đối không tự tính ngày kết thúc hoặc ngày làm việc. " +
         "Dùng endDate đã chuẩn hóa trong kết quả check_my_leave_window khi gọi propose_create_leave_request; backend sẽ kiểm tra lại lịch và số dư. Nếu tool báo lỗi hoặc có đơn trùng, giải thích kết quả và không tạo đề xuất. Nếu kiểm tra thành công, gọi propose_create_leave_request đúng một lần. " +
@@ -134,7 +145,21 @@ public sealed class AgentChatLoop(
         {
             return new AgentChatResponse(
                 "completed",
-                "Chào bạn! Tôi có thể hỗ trợ tra cứu số dư phép, kiểm tra đơn nghỉ hoặc chuẩn bị đơn nghỉ phép.");
+                "Chào bạn! Tôi có thể hỗ trợ tra cứu số dư phép, kiểm tra ngày làm việc và khoảng nghỉ cụ thể hoặc chuẩn bị đề xuất nghỉ phép.");
+        }
+
+        if (IsGeneralLeaveCalendarLookup(latestUserMessage))
+        {
+            return new AgentChatResponse(
+                "completed",
+                "Hiện tại mình chưa có chức năng tra cứu danh sách lịch nghỉ lễ hoặc toàn bộ lịch nghỉ cá nhân. Mình có thể kiểm tra ngày làm việc và đơn nghỉ bị trùng khi bạn cung cấp khoảng ngày cụ thể.");
+        }
+
+        if (IsPersonalLeaveTypeQuestion(latestUserMessage))
+        {
+            return new AgentChatResponse(
+                "completed",
+                "Chỉ với lý do việc cá nhân/việc riêng thì chưa đủ căn cứ để xác định loại nghỉ. Việc áp dụng phép năm hay nghỉ không lương phụ thuộc chính sách công ty và xác nhận của HR; mình không tự gán loại nghỉ. Bạn hãy xác nhận loại nghỉ theo quy định HR trước khi tạo đơn.");
         }
 
         // Chặn yêu cầu ngoài nghiệp vụ trước khi gọi Gemini hoặc kết nối MCP.
@@ -142,7 +167,7 @@ public sealed class AgentChatLoop(
         {
             return new AgentChatResponse(
                 "completed",
-                "Mình chỉ hỗ trợ nghiệp vụ nghỉ phép nội bộ: tra cứu số dư phép, kiểm tra lịch nghỉ và chuẩn bị đơn nghỉ. Mình chưa hỗ trợ các chủ đề ngoài phạm vi này.");
+                "Mình chỉ hỗ trợ nghiệp vụ nghỉ phép nội bộ: tra cứu số dư phép, kiểm tra ngày làm việc và đơn nghỉ bị trùng trong khoảng ngày cụ thể, hoặc chuẩn bị đề xuất nghỉ. Mình chưa hỗ trợ các chủ đề ngoài phạm vi này.");
         }
 
         IAgentMcpSession toolsSession;
@@ -746,6 +771,36 @@ public sealed class AgentChatLoop(
     {
         var normalized = NormalizeIntentText(message).Trim(' ', '.', ',', ';', '!', '?');
         return normalized is "hello" or "hi" or "hey" or "xin chao" or "chao" or "chao ban" or "alo";
+    }
+
+    private static bool IsGeneralLeaveCalendarLookup(string message)
+    {
+        var normalized = NormalizeIntentText(message);
+        if (!normalized.Contains("lich nghi", StringComparison.Ordinal) &&
+            !normalized.Contains("lich phep", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Truy vấn có ngày cụ thể được chuyển cho luồng kiểm tra ngày làm việc/trùng lịch.
+        return !DateMentionPattern.IsMatch(normalized) &&
+               !RelativeDatePhrases.Any(phrase => normalized.Contains(phrase, StringComparison.Ordinal));
+    }
+
+    private static bool IsPersonalLeaveTypeQuestion(string message)
+    {
+        var normalized = NormalizeIntentText(message);
+        var refersToPersonalReason =
+            normalized.Contains("viec ca nhan", StringComparison.Ordinal) ||
+            normalized.Contains("viec rieng", StringComparison.Ordinal) ||
+            normalized.Contains("viec gia dinh", StringComparison.Ordinal);
+        var asksForLeaveType =
+            normalized.Contains("loai nghi", StringComparison.Ordinal) ||
+            normalized.Contains("xep vao", StringComparison.Ordinal) ||
+            normalized.Contains("nghi gi", StringComparison.Ordinal) ||
+            normalized.Contains("nen dung", StringComparison.Ordinal);
+
+        return refersToPersonalReason && asksForLeaveType;
     }
 
     private static bool IsSupportedIntent(
