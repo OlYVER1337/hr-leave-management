@@ -163,7 +163,7 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task CheckMyLeaveWindowAsync_AllowsPastDatesForCalendarLookup()
+    public async Task CheckWorkingDayCalendarAsync_AllowsPastDatesForCalendarLookup()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
@@ -175,11 +175,10 @@ public sealed class AgentDownstreamClientTests
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
-        var result = await service.CheckMyLeaveWindowAsync(
+        var result = await service.CheckWorkingDayCalendarAsync(
             "30/11",
-            workingDays: null,
-            endDateText: "30/12",
-            cancellationToken: CancellationToken.None);
+            "30/12",
+            CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
@@ -188,6 +187,25 @@ public sealed class AgentDownstreamClientTests
         Assert.Contains(
             "/api/v1/leave-requests/calendar?from=2026-11-30&to=2026-12-30",
             handler.LastPathAndQuery);
+    }
+
+    [Fact]
+    public async Task CheckMyLeaveWindowAsync_StillRejectsPastDatesBeforeCreatingLeaveProposal()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi dịch vụ khi ngày bắt đầu nằm trong quá khứ."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckMyLeaveWindowAsync(
+            "30/11",
+            workingDays: null,
+            endDateText: "1/12",
+            cancellationToken: CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("invalid_start_date", json.RootElement.GetProperty("code").GetString());
     }
 
     [Fact]
