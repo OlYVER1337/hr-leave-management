@@ -45,12 +45,6 @@ public interface IAgentRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
-    Task<(ConfirmAgentActionResult Result, Guid? ActionId)> ConfirmSinglePendingActionAsync(
-        Guid employeeId,
-        Guid sid,
-        DateTime utcNow,
-        CancellationToken cancellationToken = default);
-
     Task<ConfirmAgentActionResult> CancelPendingActionAsync(
         Guid actionId,
         Guid employeeId,
