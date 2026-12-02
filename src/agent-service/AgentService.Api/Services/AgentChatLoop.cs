@@ -33,8 +33,64 @@ public sealed class AgentChatLoop(
         @"(?is)(?:\{\s*""(?:arguments|leaveTypeId|startDate|endDate|tool|tool_call_id)""\s*:|```(?:json)?\s*\{)",
         RegexOptions.Compiled);
 
+    private static readonly string[] SupportedIntentPhrases =
+    [
+        "so du phep",
+        "phep nam",
+        "nghi phep",
+        "nghi om",
+        "nghi khong luong",
+        "xin nghi",
+        "don nghi",
+        "lich nghi",
+        "lich phep",
+        "khoang nghi",
+        "ngay nghi",
+        "de xuat nghi",
+        "loai nghi",
+        "phep con lai",
+        "ngay phep con lai",
+        "bao nhieu ngay phep",
+        "nghi bao nhieu ngay",
+        "kiem tra don nghi",
+        "trang thai don nghi",
+        "don bi tu choi",
+        "don cho duyet",
+        "don dang cho duyet",
+        "don da duoc duyet",
+        "tu choi don nghi",
+        "huy don nghi",
+        "nghi tu ngay",
+        "quy dinh nghi phep",
+        "chinh sach nghi phep",
+        "ho tro nhung chuc nang",
+        "chuc nang nao",
+        "ban ho tro gi",
+        "ban co the ho tro gi"
+    ];
+    private static readonly string[] LeaveContextPhrases =
+    [
+        "nghi phep",
+        "nghi om",
+        "don nghi",
+        "so du phep",
+        "lich nghi",
+        "lich phep",
+        "khoang nghi",
+        "de xuat",
+        "loai nghi",
+        "ngay nghi"
+    ];
+    private static readonly Regex DateFollowUpPattern = new(
+        @"^(?:(?:(?:tu|den|toi)\\s*)?(?:ngay\\s*)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?(?:\\s*(?:den|toi|va|-)\\s*(?:ngay\\s*)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?)?|(?:hom nay|ngay mai|ngay kia|ngay mot)(?:\\s*(?:den|toi)\\s*(?:hom nay|ngay mai|ngay kia|ngay mot))?)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex DurationFollowUpPattern = new(
+        @"^\\d{1,2}\\s*(?:ngay(?: lam viec)?|buoi|tuan)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
+        "Phạm vi hỗ trợ duy nhất là nghiệp vụ nghỉ phép của nhân viên: tra cứu số dư phép, kiểm tra lịch nghỉ và ngày làm việc, chuẩn bị đề xuất nghỉ và hướng dẫn theo dõi/xác nhận đơn. Không phải chatbot đa năng. Nếu người dùng hỏi nội dung ngoài phạm vi này, từ chối ngắn gọn và chỉ nhắc các chức năng được hỗ trợ; tuyệt đối không viết mã, giải bài toán hoặc trả lời chủ đề ngoài nghiệp vụ nghỉ phép. " +
         "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. " +
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
@@ -67,6 +123,14 @@ public sealed class AgentChatLoop(
             return new AgentChatResponse(
                 "completed",
                 "Chào bạn! Tôi có thể hỗ trợ tra cứu số dư phép, kiểm tra đơn nghỉ hoặc chuẩn bị đơn nghỉ phép.");
+        }
+
+        // Chặn yêu cầu ngoài nghiệp vụ trước khi gọi Gemini hoặc kết nối MCP.
+        if (!IsSupportedIntent(latestUserMessage, request.Messages))
+        {
+            return new AgentChatResponse(
+                "completed",
+                "Mình chỉ hỗ trợ nghiệp vụ nghỉ phép nội bộ: tra cứu số dư phép, kiểm tra lịch nghỉ và chuẩn bị đơn nghỉ. Mình chưa hỗ trợ các chủ đề ngoài phạm vi này.");
         }
 
         IAgentMcpSession toolsSession;
@@ -670,6 +734,73 @@ public sealed class AgentChatLoop(
     {
         var normalized = NormalizeIntentText(message).Trim(' ', '.', ',', ';', '!', '?');
         return normalized is "hello" or "hi" or "hey" or "xin chao" or "chao" or "chao ban" or "alo";
+    }
+
+    private static bool IsSupportedIntent(
+        string message,
+        IReadOnlyList<AgentChatMessage> conversation)
+    {
+        var normalized = NormalizeIntentText(message)
+            .Trim(' ', '.', ',', ';', '!', '?', ':');
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return false;
+        }
+
+        if (SupportedIntentPhrases.Any(phrase =>
+                normalized.Contains(phrase, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        var previousAssistantMessage = conversation.LastOrDefault(item =>
+            string.Equals(item.Role, "assistant", StringComparison.OrdinalIgnoreCase));
+        if (previousAssistantMessage is null ||
+            !HasLeaveContext(previousAssistantMessage.Content))
+        {
+            return false;
+        }
+
+        return IsContextualLeaveFollowUp(normalized);
+    }
+
+    private static bool HasLeaveContext(string assistantMessage)
+    {
+        var normalized = NormalizeIntentText(assistantMessage);
+        return LeaveContextPhrases.Any(phrase =>
+                   normalized.Contains(phrase, StringComparison.Ordinal)) ||
+               (normalized.Contains("ngay bat dau", StringComparison.Ordinal) &&
+                normalized.Contains("ngay ket thuc", StringComparison.Ordinal) &&
+                (normalized.Contains("nghi", StringComparison.Ordinal) ||
+                 normalized.Contains("tao don", StringComparison.Ordinal) ||
+                 normalized.Contains("thoi luong", StringComparison.Ordinal)));
+    }
+
+    private static bool IsContextualLeaveFollowUp(string normalized)
+    {
+        if (normalized.Length > 100)
+        {
+            return false;
+        }
+
+        if (normalized is "tao lai" or "tao lai don" or
+            "dong y" or "khong dong y" or "chua xac nhan" or
+            "co" or "khong" or "ok" or "oke" or "duoc" or "roi" or
+            "tiep tuc" or "bo sung" or "bi om" or "bi sot")
+        {
+            return true;
+        }
+
+        if (normalized.StartsWith("xac nhan", StringComparison.Ordinal) ||
+            normalized.StartsWith("ly do", StringComparison.Ordinal) ||
+            normalized.StartsWith("vi bi om", StringComparison.Ordinal) ||
+            normalized.StartsWith("vi bi sot", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return DateFollowUpPattern.IsMatch(normalized) ||
+               DurationFollowUpPattern.IsMatch(normalized);
     }
 
     private static string NormalizeIntentText(string value)
