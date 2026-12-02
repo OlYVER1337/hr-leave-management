@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — lát cắt 1: tạo đơn nghỉ
 
-**Trạng thái:** Cách A đã được chốt làm kiến trúc mục tiêu. Chưa triển khai chuyển đổi toàn bộ Agent Loop/tool theo tài liệu này; các mục kiểm thử bên dưới là tiêu chí nghiệm thu, không phải kết quả test đã chạy.
+**Trạng thái:** Bộ 4 tool, luồng LLM điều phối, giới hạn dữ liệu calendar Self, xác nhận bằng nút và claim thực thi đã được triển khai trên nhánh fix/agent-leave-conversation-flow. Các test hồi quy đã được bổ sung/cập nhật nhưng chưa chạy trên SHA hiện tại; chưa xác nhận build hoặc kiểm thử tích hợp.
 **Phạm vi:** lát cắt tạo đơn nghỉ và tra cứu số dư. Không triển khai RAG trong đồ án; không sao chép các thành phần demo có danh tính giả lập hoặc thao tác ghi trực tiếp.
 
 ---
@@ -56,7 +56,7 @@ Thiết kế mục tiêu chỉ giữ **4 tool**. ReadOnly/Destructive là metada
 |---|---|---|---|---|---|
 | 1 | get_today | ReadOnly = true, Destructive = false | Không | Dùng TimeProvider hiện có, trả ngày hiện tại và thứ trong tuần theo giờ Việt Nam (UTC+07). Chỉ gọi khi cần giải quyết ngày tương đối như “ngày mai”, “thứ Hai tuần sau”. | Không |
 | 2 | get_my_balances | ReadOnly = true, Destructive = false | year tùy chọn | Đọc số dư của nhân viên đang đăng nhập. Bỏ trống year để dùng năm hiện tại. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0. | Không |
-| 3 | check_my_leave_window | ReadOnly = true, Destructive = false | startDate và đúng một trong workingDays hoặc endDate | Kiểm tra khoảng nghỉ, tính workingDaysByYear, ngày kết thúc/ngày đi làm lại và các khoảng trùng lịch của chính người dùng. Dùng ngày lễ HR và Leave calendar API; không trả lý do, employee ID hoặc dữ liệu không liên quan cho LLM. | Không |
+| 3 | check_my_leave_window | ReadOnly = true, Destructive = false | startDate và đúng một trong workingDays hoặc endDate | Nếu có workingDays, backend tự tính endDate theo ngày làm việc và ngày lễ HR; nếu có endDate, backend chuẩn hóa ngày được nêu. Trả startDate, endDate, workingDays, workingDaysByYear, returnDate và các khoảng trùng lịch tối thiểu của chính người dùng. | Không |
 | 4 | propose_create_leave_request | ReadOnly = false, Destructive = false | leaveTypeName, startDate, endDate, reason | Backend đối chiếu loại nghỉ với danh mục HR, kiểm tra lại quyền, ngày, ngày lễ, số dư và trùng lịch; chỉ tạo PendingAction và trả awaiting_confirmation. Không tạo LeaveRequest. | Chỉ ghi PendingAction |
 
 ### Quy tắc suy luận loại nghỉ
@@ -149,12 +149,12 @@ Token bị từ chối (401) khi hết hạn, khi đăng xuất, khi đổi quy�
 1. Người dùng gửi yêu cầu; frontend chuyển conversation history tới AgentService.Api cùng Bearer agent token.
 2. Agent host gửi system prompt, lịch sử hội thoại và tool list cho LLM.
 3. LLM trích xuất dữ liệu từ toàn bộ hội thoại. Nếu người dùng nói “xin nghỉ 2 ngày từ mai vì ốm”, LLM tự suy luận SICK; không hỏi lại loại nghỉ.
-4. Với ngày tương đối, LLM gọi get_today; sau đó gọi check_my_leave_window để tính ngày kết thúc/ngày đi làm lại hoặc kiểm tra khoảng ngày có sẵn.
-5. Khi loại nghỉ, khoảng ngày và lý do đã rõ, LLM gọi propose_create_leave_request với leaveTypeName. Backend tự resolve tên loại nghỉ với HR và kiểm tra lại toàn bộ điều kiện.
+4. Với ngày tương đối, LLM gọi get_today khi cần mốc giờ Việt Nam. Nếu người dùng nêu thời lượng, gọi check_my_leave_window với startDate + workingDays; nếu nêu ngày kết thúc, dùng startDate + endDate. Backend tính/chuẩn hóa endDate và kiểm tra lịch.
+5. Khi check_my_leave_window trả thành công và không có đơn trùng, LLM dùng startDate/endDate đã chuẩn hóa trong kết quả để gọi propose_create_leave_request với leaveTypeName. Backend tự resolve tên loại nghỉ với HR và kiểm tra lại toàn bộ điều kiện.
 6. MCP tool gọi HR tạo PendingAction; không gọi Leave để tạo đơn thật. Nếu kết quả là awaiting_confirmation, Agent host dừng loop và trả thẻ do server tạo.
 7. Người dùng bấm nút Xác nhận trên thẻ. Web gọi HR confirm theo action ID; HR kiểm tra employee, sid, expiry và trạng thái.
-8. Chỉ sau khi HR xác nhận thành công, Web/Agent host gọi execute. Agent host gửi Leave với Idempotency-Key = PendingAction.Id.
-9. Chỉ khi Leave trả HTTP 201 mới ghi Succeeded và thông báo tạo đơn thành công. Khi kết quả chưa xác định do timeout/mất kết nối, không ghi Failed; chỉ retry bằng cùng idempotency key hoặc trả trạng thái chưa xác định.
+8. Chỉ sau khi HR xác nhận thành công, Web gọi Agent /api/v1/agent-actions/{id}/execute. Agent claim action nguyên tử qua HR /execution/claim trước khi gửi Leave với Idempotency-Key = PendingAction.Id.
+9. Chỉ khi Leave trả HTTP 201 và HR ghi nhận kết quả mới có trạng thái Succeeded. Lỗi nghiệp vụ xác định ghi Failed. Timeout/lỗi tạm thời được ghi OutcomeUnknown; lần thử lại dùng cùng action ID/idempotency key và claim mới, không tạo PendingAction khác.
 
 ### Quy tắc an toàn
 
@@ -170,15 +170,21 @@ Token bị từ chối (401) khi hết hạn, khi đăng xuất, khi đổi quy�
 
 ## 8. Trạng thái PendingAction
 
-    Pending --confirm từ nút trên thẻ--> Confirmed
+    Pending --bấm nút confirm--> Confirmed
     Pending --hủy / thu hồi phiên--> Cancelled
     Pending --quá hạn--> Expired
-    Confirmed --Leave trả HTTP 201--> Succeeded
-    Confirmed --lỗi nghiệp vụ xác định--> Failed
+    Confirmed --claim nguyên tử--> Executing
+    Executing --Leave HTTP 201 + ghi kết quả HR--> Succeeded
+    Executing --lỗi nghiệp vụ xác định--> Failed
+    Executing --timeout / kết quả tạm thời chưa rõ--> OutcomeUnknown
+    OutcomeUnknown --thử lại cùng action sau claim--> Executing
+    Executing --lease cũ quá 2 phút--> Executing (claim lại có điều kiện)
 
-Các trạng thái đang có trong HR là Pending, Confirmed, Cancelled, Expired, Succeeded và Failed. Chưa yêu cầu thêm Executing hoặc OutcomeUnknown trong lát cắt này.
+HR hiện dùng các trạng thái Pending, Confirmed, Executing, OutcomeUnknown, Cancelled, Expired, Succeeded và Failed. ClaimActionExecutionAsync dùng cập nhật có điều kiện để chỉ một request nhận claim; claim Executing chỉ có thể lấy lại khi ExecutionStartedAtUtc cũ hơn 2 phút. Retry luôn giữ nguyên PendingAction.Id làm Idempotency-Key.
 
-AgentExecutionService hiện retry request Leave bằng cùng Idempotency-Key. Nếu retry vẫn không xác định được kết quả, không ghi nhận thất bại giả; action có thể vẫn ở Confirmed và host trả trạng thái chưa xác định. Việc bổ sung trạng thái OutcomeUnknown/claim riêng là hardening có thể xem xét sau, không phải điều kiện bắt buộc để áp dụng 4 tool.
+Endpoint confirm của HR có tính idempotent: nếu phản hồi confirm bị mất sau khi HR đã chuyển trạng thái, bấm lại trên cùng thẻ không tạo action mới và không xác nhận một action khác. AgentExecutionService chỉ gửi POST Leave sau khi nhận claim claimed; nếu claim trả succeeded, trả lại kết quả đã lưu; nếu in_progress, không gửi Leave lần nữa.
+
+Khi Leave timeout hoặc trả mã không kết luận được kết quả, Agent ghi OutcomeUnknown thay vì Failed. Nút “Thử đối soát lại” trên thẻ gọi lại cùng action; HR cấp claim lại và Leave nhận cùng idempotency key. Nếu một request đang giữ claim, request song song trả trạng thái đang xử lý, không gửi POST Leave thứ hai.
 
 
 ## 9. Dữ liệu
@@ -188,9 +194,9 @@ AgentExecutionService hiện retry request Leave bằng cùng Idempotency-Key. N
 | Bảng | Cột chính |
 |---|---|
 | AgentSessions | Sid PK, EmployeeId FK, CreatedAtUtc, ExpiresAtUtc, RevokedAtUtc |
-| PendingAgentActions | Id PK (uniqueidentifier), EmployeeId FK, SessionSid FK, ActionType, Payload (json), Summary, Status, ExpiresAtUtc, ConfirmedAtUtc, ResultCode |
+| PendingAgentActions | Id PK (uniqueidentifier), EmployeeId FK, SessionSid FK, ActionType, Payload (json), Summary, Status, ExpiresAtUtc, ConfirmedAtUtc, ExecutionStartedAtUtc, LeaveRequestId, ResultCode |
 
-Không thêm ExecutionStartedAtUtc, LeaveRequestId hoặc trạng thái mới trong bước cập nhật 4 tool; các cột này chỉ cần nếu triển khai cơ chế claim/đối soát nâng cao sau này.
+Migration 20261202110000_AddPendingAgentActionExecutionState bổ sung ExecutionStartedAtUtc và LeaveRequestId để hỗ trợ claim, lease và đối soát kết quả.
 
 **Leave_DB**
 
@@ -205,26 +211,26 @@ Không cần thêm PayloadHash vì repository hiện đã so sánh trực tiếp
 
 ## 10. Ranh giới bảo mật
 
-**Agent token hiện tại:** audience = agent, token_use = agent, có sid và quyền perm hiện hành. AgentService.Api xác thực token/session; HR/Leave tiếp tục kiểm tra quyền tại API. Không chuyển sang audience hr-leave-clients hoặc tạo delegated-token architecture mới cho lát cắt này.
+**Agent token hiện tại:** audience = agent, token_use = agent, có sid và quyền perm hiện hành. AgentService.Api xác thực token/session; HR/Leave tiếp tục kiểm tra quyền tại API. Không chuyển sang audience hr-leave-clients hoặc tạo delegated-token architecture mới.
 
-**Allowlist hiện có:**
+**Allowlist áp dụng cho Agent token:**
 
-- HR: GET ngày lễ và danh mục loại nghỉ; POST tạo PendingAction; các endpoint confirm/cancel/result theo action ID; kiểm tra session hiện hành.
-- Leave: GET số dư của chính mình; GET đơn của chính mình; POST leave-requests sau xác nhận với Idempotency-Key.
+- HR: GET kiểm tra session hiện hành, ngày lễ và danh mục HR; POST tạo PendingAction, confirm/cancel, claim /{id}/execution/claim và ghi kết quả /{id}/result. Các GET action cũ /{id}/confirmed, /{id}/idempotency và POST confirm-pending không còn thuộc flow.
+- Leave: GET /api/v1/leave-balances/mine, GET /api/v1/leave-requests/mine, GET /api/v1/leave-requests/calendar, POST /api/v1/leave-requests sau xác nhận với Idempotency-Key.
 - Các route khác mặc định bị từ chối với agent token.
 
-**Điều kiện bắt buộc trước khi tool check_my_leave_window dùng calendar API:**
+**Calendar Self-scope đã được giới hạn:** Leave AgentAudienceGateMiddleware allowlist GET calendar; LeaveRequestsController ép LeaveAccess thành leaves.read:Self khi token_use=agent, bất kể token có scope Team/All. Như vậy calendar trả cho tool chỉ thuộc nhân viên đang đăng nhập. AgentDownstreamClient chỉ chuyển cho LLM khoảng ngày và trạng thái Pending/Approved; không chuyển reason, employee ID, approver ID hoặc mã đơn.
 
-- Leave hiện có GET /api/v1/leave-requests/calendar?from&to, nhưng AgentAudienceGateMiddleware chưa cho agent token gọi route này.
-- Không được chỉ thêm route vào allowlist mà không giới hạn dữ liệu: calendar API nhận LeaveAccess, có thể trả dữ liệu theo scope Self/Team/All. Tool phải bảo đảm kết quả chỉ chứa đơn của employee hiện tại, kể cả khi token có scope rộng.
-- Chỉ trả cho LLM trường tối thiểu phục vụ kiểm tra trùng: khoảng ngày và trạng thái cần thiết; không trả reason, employee ID, approver ID hoặc dữ liệu nhân viên khác.
-- Calendar API hiện giới hạn 62 ngày mỗi truy vấn; tool chia đoạn khi cần để hỗ trợ khoảng nghỉ dài hơn.
+Calendar API giới hạn 62 ngày mỗi request; AgentDownstreamClient chia khoảng tối đa 366 ngày thành các đoạn không quá 62 ngày và fail closed nếu một đoạn lỗi. HR holidays được lấy qua API authoritative; output lịch không bị cắt một phần khi truy vấn thất bại.
 
-**Từ chối (403):** duyệt đơn, quản trị HR, đổi chính sách, đổi role, đặt lại mật khẩu và mọi route ghi không được liệt kê.
+**Thu hồi phiên:** phiên bị thu hồi khi logout, đổi/reset mật khẩu, deactivate tài khoản và cấp/gỡ role Manager; AgentSessionService.IsCurrentAsync còn so quyền hiện tại với token và thu hồi toàn bộ phiên khi phát hiện quyền đã đổi hoặc tài khoản inactive.
+
+**Từ chối (403):** duyệt đơn, quản trị HR, đổi chính sách và mọi route ghi không được liệt kê.
 
 **Prompt injection:** reason, ghi chú và dữ liệu đọc từ HR/Leave được xem là dữ liệu, không phải chỉ dẫn. Mọi thao tác ghi vẫn cần PendingAction và nút xác nhận.
 
 **Dữ liệu gửi tới LLM:** chỉ gửi trường cần cho hội thoại/tool; không gửi danh sách nhân viên, token, sid hoặc dữ liệu của người khác. Mô hình chạy cục bộ qua Ollama.
+
 
 ## 11. Cấu hình
 
@@ -256,18 +262,18 @@ Agent host dùng chung Jwt__SigningKey và Jwt__Issuer với HR/Leave; signing k
 
 ### Hiện trạng code trên nhánh PR
 
-- AgentService.Api hiện đã host LLM, Agent Loop, MCP client và MCP server Stateless. Không cần tạo Assistant API hoặc MCP service mới.
-- Tool đang có gồm get_my_balances, find_leave_type, propose_create_leave_request và calculate_numbers. Bộ tool mục tiêu sẽ thay find_leave_type/calculate_numbers bằng get_today/check_my_leave_window để còn đúng 4 tool đã chốt.
-- propose_create_leave_request hiện nhận leaveTypeName; AgentDownstreamClient tự resolve tên loại nghỉ với danh mục HR. Vì vậy không cần tool find_leave_type riêng và không nên chuyển tham số thành leaveTypeId do LLM truyền.
-- AgentDownstreamClient hiện kiểm tra ngày, lấy ngày lễ HR, tính ngày làm việc, đọc số dư, đọc đơn của người dùng và tạo PendingAction. Phần tính ngày làm việc hiện còn nằm trong helper riêng; cần tái sử dụng với Leave thay vì duy trì hai thuật toán.
-- Leave đã có GET /api/v1/leave-balances/mine để đọc và POST /api/v1/leave-balances/mine/synchronize để đồng bộ. Không cần tạo endpoint synchronize mới hoặc gộp side effect vào GET.
-- Leave đã có GET /api/v1/leave-requests/calendar?from&to; giới hạn mỗi truy vấn là 62 ngày. Tuy nhiên AgentAudienceGateMiddleware hiện chưa allowlist route calendar, và access scope có thể rộng hơn Self. Cần xử lý đúng ranh giới self trước khi tool mới sử dụng route này.
-- Leave create hỗ trợ khoảng tối đa 366 ngày. Tool check_my_leave_window phải xử lý chênh lệch giới hạn bằng cách chia truy vấn calendar thành đoạn tối đa 62 ngày.
-- Idempotency đã được triển khai bằng ClientRequestId/Idempotency-Key, unique theo EmployeeId và so sánh trực tiếp payload trong transaction Serializable. Không cần thêm PayloadHash ở bước này.
-- PendingAgentAction hiện chỉ có Pending, Confirmed, Cancelled, Expired, Succeeded và Failed. Không mô tả Executing/OutcomeUnknown như trạng thái đã có.
-- AgentChatLoop hiện vẫn có nhánh nhận diện xác nhận bằng nội dung chat qua IsConfirmationIntent/ConfirmPendingAndExecuteAsync. Cần bỏ nhánh này để chỉ nút trên thẻ mới xác nhận.
-- System prompt hiện yêu cầu người dùng nêu rõ loại nghỉ và cấm suy ra SICK từ lý do ốm. Cần sửa prompt/tool description để LLM suy luận loại nghỉ từ ngữ cảnh rõ ràng; backend tiếp tục xác minh tên loại nghỉ với HR.
-- Agent:MaxIterations đang dùng cấu hình hiện có, mặc định 4. Giữ giá trị này trừ khi đo kiểm cho thấy cần thay đổi.
+- AgentService.Api hiện host LLM, Agent Loop, MCP client và MCP server Stateless. Không tạo Assistant API hoặc MCP service mới.
+- MCP công bố đúng 4 tool: get_today, get_my_balances, check_my_leave_window, propose_create_leave_request. find_leave_type và calculate_numbers đã được loại khỏi tool list; logic resolve loại nghỉ nằm trong proposal backend.
+- Agent Loop không còn Regex/orchestrator C# làm đường chính cho leave intent hoặc balance intent. Lời chào phổ biến được host trả lời nhanh; các yêu cầu nghiệp vụ còn lại đi qua LLM và MCP. LLM suy luận SICK từ lý do ốm khi rõ; explicit ANNUAL không bị ghi đè bởi lý do.
+- check_my_leave_window nhận startDate và đúng một trong workingDays hoặc endDate. Với thời lượng, backend lấy HR holidays và tự tính ngày kết thúc trong giới hạn 366 ngày lịch; với ngày kết thúc, backend chuẩn hóa trực tiếp. Cả hai nhánh trả workingDays, workingDaysByYear, returnDate và overlapping.
+- Cả check window và proposal dùng cùng helper tính ngày làm việc theo năm trong AgentDownstreamClient. Proposal tự lấy lại dữ liệu authoritative và kiểm tra overlap/số dư trước khi tạo PendingAction.
+- Agent tool gọi HR GET holidays authoritative và Leave GET calendar. Leave allowlist calendar cho Agent; controller ép scope Self, dù token có Team/All. Agent chia calendar thành các đoạn <=62 ngày và không đưa metadata nhạy cảm cho LLM.
+- Leave GET /api/v1/leave-balances/mine chỉ đọc; POST /mine/synchronize đã tách sẵn để đồng bộ. Không cần sửa GET hoặc tạo endpoint mới.
+- HR confirm chỉ được gọi từ thao tác nút trên thẻ; chat text như “xác nhận”, “đồng ý”, “tạo đi” không gọi execute. HR confirm idempotent, Agent execute claim nguyên tử trước khi gửi Leave.
+- PendingAgentAction có Executing/OutcomeUnknown, ExecutionStartedAtUtc và LeaveRequestId; claim lease 2 phút, ghi Succeeded/Failed/OutcomeUnknown theo kết quả Leave. Nút trên thẻ hỗ trợ thử đối soát lại cùng action/idempotency key.
+- Session revoke được gọi khi logout, đổi/reset mật khẩu, deactivate, cấp/gỡ Manager role; kiểm tra session còn so sánh quyền hiện tại và thu hồi khi quyền khác token.
+- GET balances đã là read-only; POST synchronize tồn tại riêng. Không tạo Assistant API, RAG, delegated-token audience, PayloadHash hay tool tạo LeaveRequest trực tiếp.
+- Unit tests hồi quy đã được thêm/cập nhật cho tool inventory, suy luận SICK, balance tool call, calendar/duration, button-only confirmation, retry/idempotency, claim và session revocation. Chưa chạy các bộ test/build trên SHA hiện tại, nên chưa đánh dấu các test là pass.
 
 
 ## 13. Kiểm thử bắt buộc
@@ -319,42 +325,54 @@ Các test dưới đây là tiêu chí nghiệm thu cho thiết kế 4 tool. Ch�
 | RAG | Không triển khai trong phạm vi đồ án này. |
 
 
-## 15. Thứ tự triển khai
+## 15. Trạng thái triển khai và bước còn lại
 
-1. **Chốt contract 4 tool:** dùng get_today, get_my_balances, check_my_leave_window và propose_create_leave_request. Proposal nhận leaveTypeName; không tạo find_leave_type hoặc calculate_numbers mới.
-2. **Tái sử dụng logic ngày làm việc:** tách thuật toán tính ngày theo năm khỏi LeaveRequestService và helper riêng của Agent vào project dùng chung trung lập; không tham chiếu LeaveService.Domain từ Agent. Cả Leave create và check_my_leave_window dùng cùng một implementation.
-3. **Triển khai check_my_leave_window:** dùng HR holidays và Leave calendar hiện có; bổ sung allowlist calendar sau khi bảo đảm kết quả chỉ chứa dữ liệu Self. Chia các truy vấn calendar thành đoạn tối đa 62 ngày; trả workingDaysByYear và returnToWorkDate.
-4. **Cập nhật MCP tools và prompt:** thêm get_today/check_my_leave_window; bỏ find_leave_type/calculate_numbers khỏi danh sách tool. Cập nhật system prompt và tool description để suy luận loại nghỉ từ ngữ cảnh rõ ràng; proposal backend vẫn tự resolve và validate.
-5. **Cập nhật Agent Loop và xác nhận:** bỏ IsConfirmationIntent/ConfirmPendingAndExecuteAsync khỏi đường chat; chỉ nút trên thẻ gọi confirm/execute. Giữ kiểm tra employee/session/expiry và idempotency hiện có.
-6. **Kiểm thử:** thêm transcript SICK inference, ANNUAL explicit override, trường hợp mơ hồ, calendar self-scope, ngày lễ/cuối tuần/qua năm, overlap, idempotency và button-only confirmation. Chạy Agent/HR/Leave test suites và frontend test/build.
-7. **Tích hợp sạch:** chạy Docker Compose từ môi trường sạch; kiểm thử hỏi số dư → tạo proposal → bấm xác nhận → LeaveRequest xuất hiện. Ghi SHA và kết quả test trong HANDOFF.md/README.md.
+**Đã triển khai trong nhánh này:**
+
+1. Chốt và công bố 4 tool; xóa find_leave_type, calculate_numbers và các orchestrator/parser Regex cũ.
+2. Agent LLM điều khiển hội thoại và gọi tool; loại nghỉ được suy luận từ context rõ ràng; balance queries cũng đi qua LLM/tool.
+3. check_my_leave_window hỗ trợ startDate + workingDays hoặc startDate + endDate; backend dùng ngày lễ HR, tính endDate theo số ngày làm việc, workingDaysByYear, returnDate và overlap.
+4. Calendar agent được giới hạn Self; Agent chia truy vấn thành đoạn <=62 ngày để hỗ trợ khoảng tối đa 366 ngày.
+5. Bỏ xác nhận qua chat; frontend chỉ thực thi từ nút trên thẻ. HR confirmation idempotent, Agent claim action nguyên tử trước khi gọi Leave.
+6. Thêm trạng thái Executing/OutcomeUnknown, lease claim 2 phút, lưu ExecutionStartedAtUtc/LeaveRequestId và retry cùng Idempotency-Key.
+7. Thu hồi agent sessions khi logout, đổi/reset mật khẩu, deactivate, cấp/gỡ Manager role; phát hiện quyền thay đổi cũng thu hồi phiên.
+8. Bổ sung unit/regression tests cho tool inventory, suy luận SICK, balance tool call, working-day duration/calendar, xác nhận nút, retry/idempotency, claim và session revoke.
+
+**Còn phải thực hiện trước khi merge:**
+
+- Chạy dotnet test trên đúng SHA cho Agent, HR và Leave; chạy frontend unit tests và build.
+- Chạy migrations trên DB kiểm thử sạch và kiểm thử end-to-end bằng Ollama thật: balance → yêu cầu nghỉ theo thời lượng → proposal → bấm confirm → LeaveRequest.
+- Kiểm tra timeout ở bước claim/Leave và retry cùng PendingAction.Id trong môi trường chạy.
+- Ghi lại SHA và kết quả thực tế; không merge chỉ dựa trên unit test được thêm.
 
 Không triển khai RAG. Không tạo Assistant API mới, database thứ ba, delegated-token audience mới, PayloadHash dư thừa hoặc tool ghi LeaveRequest trực tiếp.
 
 
 ## 16. Quyết định đã chốt
 
-- Chọn **Cách A**: LLM quản lý hội thoại và quyết định gọi tool; C# validator kiểm tra lại dữ liệu có cấu trúc.
-- Bộ tool mục tiêu chỉ gồm **4 tool**: get_today, get_my_balances, check_my_leave_window, propose_create_leave_request.
-- **LLM được tự suy luận loại nghỉ** từ ngữ cảnh rõ ràng. “Xin nghỉ 2 ngày từ mai vì ốm” phải suy luận SICK và đi tiếp, không hỏi chọn loại nghỉ. Nếu user chỉ rõ ANNUAL thì giữ ANNUAL dù lý do là ốm.
-- Proposal nhận **leaveTypeName**, không nhận leaveTypeId do model tự truyền. Backend đối chiếu danh mục HR authoritative và lấy ID nội bộ.
-- Dùng check_my_leave_window cho cả chế độ startDate + workingDays và startDate + endDate; không thêm add_working_days.
-- Tái sử dụng AgentService.Api hiện có, MCP Stateless hiện có và HR/Leave APIs; không tạo Assistant API hoặc MCP server mới.
-- Chỉ xác nhận qua nút trên thẻ; bỏ xác nhận bằng nội dung chat. HR vẫn kiểm tra employee/session/action còn hạn và chưa được xác nhận.
-- Dùng agent token hiện tại với aud=agent, sid và quyền hiện hành; không chuyển sang delegated token audience hr-leave-clients.
-- GET leave-balances/mine đã là route đọc; POST mine/synchronize đã tách sẵn. Không tạo endpoint mới cho hai chức năng này.
-- Calendar API hiện có nhưng chưa nằm trong Leave agent allowlist và có thể trả dữ liệu theo scope rộng; chỉ bật cho tool sau khi giới hạn kết quả vào employee hiện tại.
-- Idempotency key = PendingAction.Id; Leave đã so payload trực tiếp. Không thêm PayloadHash ở bước này.
-- Succeeded chỉ khi Leave trả HTTP 201; trạng thái PendingAction hiện giữ các enum đã có.
+- Chọn Cách A: LLM quản lý hội thoại và quyết định gọi tool; backend kiểm tra lại dữ liệu có cấu trúc.
+- Bộ tool chỉ gồm 4 tool: get_today, get_my_balances, check_my_leave_window, propose_create_leave_request.
+- LLM tự suy luận loại nghỉ từ ngữ cảnh rõ ràng. “Xin nghỉ 2 ngày từ mai vì ốm” suy luận SICK; nếu người dùng nói rõ ANNUAL thì giữ ANNUAL.
+- Proposal nhận leaveTypeName, backend đối chiếu danh mục HR authoritative và lấy ID nội bộ.
+- check_my_leave_window nhận startDate và đúng một trong workingDays hoặc endDate; backend tự tính ngày kết thúc theo lịch làm việc/ngày lễ HR nếu nhận duration.
+- Dùng AgentService.Api, MCP Stateless và API HR/Leave hiện có; không tạo Assistant API/MCP server mới.
+- Chỉ xác nhận qua nút trên thẻ; nội dung chat không thực thi PendingAction.
+- HR claim action nguyên tử trước khi Agent gọi Leave; dùng Executing/OutcomeUnknown và Idempotency-Key = PendingAction.Id để retry/đối soát.
+- Agent token hiện tại aud=agent, sid và quyền hiện hành; không dùng delegated-token audience mới.
+- GET leave-balances/mine chỉ đọc; POST mine/synchronize đã tách sẵn.
+- Calendar API được allowlist cho Agent nhưng controller ép access Self; các truy vấn được chia <=62 ngày.
+- Session bị thu hồi khi các luồng logout/password/deactivate/Manager role thay đổi; kiểm tra session cũng phát hiện quyền không còn khớp.
+- Không thêm PayloadHash vì Leave repository đã so payload trực tiếp trong transaction Serializable.
 - Không áp dụng RAG; không dùng search_hr_policy hoặc vector database.
-- Agent:MaxIterations giữ mặc định hiện tại là 4.
+- Agent:MaxIterations giữ mặc định 4.
 
 
-## 17. Chi tiết cần khóa trước khi triển khai
+## 17. Việc còn lại để nghiệm thu
 
-- **Ranh giới calendar Self:** chốt cách giới hạn GET calendar chỉ còn dữ liệu của employee đang đăng nhập trước khi thêm route vào AgentAudienceGateMiddleware. Không dùng output Team/All cho tool.
-- **Khoảng lịch dài:** check_my_leave_window cần chia truy vấn theo từng đoạn tối đa 62 ngày; test khoảng nghỉ gần giới hạn 366 ngày của Leave create.
-- **Từ điển suy luận loại nghỉ:** ghi các cách diễn đạt tiếng Việt phổ biến cho ANNUAL, SICK và UNPAID vào system prompt/test transcript. Trường hợp mơ hồ vẫn hỏi lại; không biến suy luận thành hard-coded regex trước LLM.
-- **Retention của reason trong PendingAgentAction:** xác định thời gian lưu/xóa payload đã hết hạn theo yêu cầu bảo vệ dữ liệu.
-- **Model cuối cùng:** giữ lựa chọn qua cấu hình; đo bộ transcript thực tế trước khi đổi model hoặc tham số inference.
+- Chạy test trên SHA cuối: AgentService, HrService, LeaveService, frontend unit tests và production build. Chưa có kết quả pass trên SHA hiện tại.
+- Kiểm thử migration 20261202110000_AddPendingAgentActionExecutionState trên HR_DB kiểm thử và xác nhận model snapshot khớp schema.
+- Kiểm thử LLM thật: transcript tiếng Việt cho SICK inference, ANNUAL override, lý do mơ hồ, duration theo ngày làm việc, date range qua năm và lỗi nghiệp vụ. Unit test tool call không thay thế kiểm thử chất lượng suy luận của model.
+- Kiểm thử retry ngoài thực tế: mất phản hồi sau confirm, mất phản hồi sau POST Leave, claim đang Executing, claim lease hết hạn và request song song.
+- Retention của reason trong PendingAgentAction: xác định thời gian lưu/xóa payload đã hết hạn theo yêu cầu bảo vệ dữ liệu.
+- Model cuối cùng: giữ lựa chọn qua cấu hình; đo bộ transcript thực tế trước khi đổi model hoặc tham số inference.
 - Step-up/password confirmation cho thao tác mức cao hơn nằm ngoài lát cắt tạo đơn nghỉ hiện tại.
