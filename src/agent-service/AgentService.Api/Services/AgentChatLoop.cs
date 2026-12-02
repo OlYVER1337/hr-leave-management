@@ -36,16 +36,26 @@ public sealed class AgentChatLoop(
     private static readonly string[] SupportedIntentPhrases =
     [
         "so du phep",
+        "kiem tra so du",
+        "quyen loi",
         "phep nam",
+        "phep con",
+        "co con phep",
+        "con bao nhieu ngay",
         "nghi phep",
         "nghi om",
         "nghi khong luong",
         "xin nghi",
+        "xin phep",
+        "muon nghi",
+        "tao don",
+        "muon tao don",
         "don nghi",
         "lich nghi",
         "lich phep",
         "khoang nghi",
         "ngay nghi",
+        "ngay mai la ngay nao",
         "de xuat nghi",
         "loai nghi",
         "phep con lai",
@@ -82,10 +92,10 @@ public sealed class AgentChatLoop(
         "ngay nghi"
     ];
     private static readonly Regex DateFollowUpPattern = new(
-        @"^(?:(?:(?:tu|den|toi)\\s*)?(?:ngay\\s*)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?(?:\\s*(?:den|toi|va|-)\\s*(?:ngay\\s*)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?)?|(?:hom nay|ngay mai|ngay kia|ngay mot)(?:\\s*(?:den|toi)\\s*(?:hom nay|ngay mai|ngay kia|ngay mot))?)$",
+        @"^(?:(?:(?:tu|den|toi)\s*)?(?:ngay\s*)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?(?:\s*(?:den|toi|va|-)\s*(?:ngay\s*)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?)?|(?:hom nay|ngay mai|ngay kia|ngay mot)(?:\s*(?:den|toi)\s*(?:hom nay|ngay mai|ngay kia|ngay mot))?)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DurationFollowUpPattern = new(
-        @"^\\d{1,2}\\s*(?:ngay(?: lam viec)?|buoi|tuan)$",
+        @"^\\d{1,2}\s*(?:ngay(?: lam viec)?|buoi|tuan)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private const string SystemPrompt =
