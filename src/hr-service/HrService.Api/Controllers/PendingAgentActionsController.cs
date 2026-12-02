@@ -39,20 +39,6 @@ public sealed class PendingAgentActionsController(
         return NoContent();
     }
 
-    [HttpPost("confirm-pending")]
-    public async Task<ActionResult<AgentPendingActionConfirmationResponse>> ConfirmPending(
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetAgentIdentity(out var employeeId, out var sid))
-            return Unauthorized();
-
-        var actionId = await actionService.ConfirmSinglePendingAsync(
-            employeeId,
-            sid,
-            cancellationToken);
-        return Ok(new AgentPendingActionConfirmationResponse(actionId));
-    }
-
     [HttpPost("{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {
@@ -61,6 +47,21 @@ public sealed class PendingAgentActionsController(
 
         await actionService.CancelAsync(id, employeeId, sid, cancellationToken);
         return NoContent();
+    }
+
+    [HttpPost("{id:guid}/execution/claim")]
+    public async Task<ActionResult<AgentActionExecutionClaimResponse>> ClaimExecution(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        return Ok(await actionService.ClaimExecutionAsync(
+            id,
+            employeeId,
+            sid,
+            cancellationToken));
     }
 
     [HttpGet("{id:guid}/confirmed")]
