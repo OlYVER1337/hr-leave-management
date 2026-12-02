@@ -168,9 +168,17 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
             return ConfirmAgentActionResult.Expired;
         }
 
-        return existing.Status == AgentActionStatus.Expired
-            ? ConfirmAgentActionResult.Expired
-            : ConfirmAgentActionResult.AlreadyUsed;
+        return existing.Status switch
+        {
+            AgentActionStatus.Expired => ConfirmAgentActionResult.Expired,
+            // Retry cùng thẻ sau khi response bị mất chỉ xác nhận lại cùng action.
+            // Không tạo action mới và không thay đổi thời điểm confirm ban đầu.
+            AgentActionStatus.Confirmed or
+            AgentActionStatus.Executing or
+            AgentActionStatus.OutcomeUnknown or
+            AgentActionStatus.Succeeded => ConfirmAgentActionResult.Confirmed,
+            _ => ConfirmAgentActionResult.AlreadyUsed
+        };
     }
 
     public async Task<PendingAgentAction?> ClaimActionExecutionAsync(
