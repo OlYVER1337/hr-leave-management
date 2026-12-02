@@ -11,11 +11,12 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [McpServerTool(Name = "get_my_balances")]
-    [Description("Đọc số dư phép của nhân viên đang đăng nhập. Bỏ qua year nếu người dùng hỏi năm nay hoặc không nêu năm. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0.")]
+    [Description("Đọc số dư phép của nhân viên đang đăng nhập. Truyền year khi người dùng nêu năm cụ thể; bỏ trống để dùng năm hiện tại. Truyền leaveTypeName khi người dùng hỏi riêng một loại nghỉ, ví dụ Nghỉ ốm hoặc Nghỉ phép năm; bỏ trống để xem tất cả loại nghỉ. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0.")]
     public Task<string> GetMyBalances(
         [Description("Năm cụ thể cần tra cứu; để trống để dùng năm hiện tại")] int? year = null,
+        [Description("Tên loại nghỉ cần lọc, ví dụ Nghỉ ốm hoặc Nghỉ phép năm; để trống nếu muốn xem tất cả loại nghỉ")] string? leaveTypeName = null,
         CancellationToken cancellationToken = default) =>
-        downstreamClient.GetMyBalancesSummaryAsync(year, cancellationToken);
+        downstreamClient.GetMyBalancesSummaryAsync(year, cancellationToken, leaveTypeName);
 
     [McpServerTool(Name = "propose_create_leave_request")]
     [Description(

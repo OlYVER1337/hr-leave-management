@@ -67,6 +67,53 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task GetMyBalancesSummaryAsync_FiltersToRequestedLeaveType()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":1,"pending":2,"available":9},{"leaveTypeId":2,"year":2026,"entitled":10,"used":0,"pending":1,"available":9}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesSummaryAsync(
+            null,
+            CancellationToken.None,
+            "Nghỉ ốm");
+
+        Assert.Contains("Nghỉ ốm: còn 9 ngày", result);
+        Assert.DoesNotContain("Nghỉ phép năm", result);
+    }
+
+    [Fact]
+    public async Task GetMyBalancesSummaryAsync_ReportsMissingRequestedLeaveTypeWithoutShowingOtherTypes()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":0,"available":12}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesSummaryAsync(
+            2026,
+            CancellationToken.None,
+            "Nghỉ ốm");
+
+        Assert.Contains("Năm 2026", result);
+        Assert.Contains("chưa có dữ liệu số dư cho loại Nghỉ ốm", result);
+        Assert.DoesNotContain("Nghỉ phép năm: còn", result);
+    }
+
+    [Fact]
     public async Task GetMyBalancesSummaryAsync_DistinguishesNoDataFromZeroBalance()
     {
         var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse("[]")));

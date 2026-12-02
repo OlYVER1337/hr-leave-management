@@ -107,9 +107,13 @@ public sealed class AgentDownstreamClient(
 
     public async Task<string> GetMyBalancesSummaryAsync(
         int? year,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? leaveTypeName = null)
     {
         var result = await GetMyBalancesAsync(year, cancellationToken);
+        var normalizedLeaveTypeFilter = string.IsNullOrWhiteSpace(leaveTypeName)
+            ? null
+            : NormalizeLeaveTypeSearch(leaveTypeName);
         try
         {
             using var document = JsonDocument.Parse(result);
@@ -127,7 +131,9 @@ public sealed class AgentDownstreamClient(
                                  yearElement.TryGetInt32(out var parsedYear)
                     ? parsedYear
                     : timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
-                return $"Năm {noDataYear} chưa có dữ liệu số dư phép của bạn.";
+                return normalizedLeaveTypeFilter is null
+                    ? $"Năm {noDataYear} chưa có dữ liệu số dư phép của bạn."
+                    : $"Năm {noDataYear} chưa có dữ liệu số dư cho loại {leaveTypeName!.Trim()}.";
             }
 
             if (status == "error")
@@ -148,8 +154,27 @@ public sealed class AgentDownstreamClient(
                 return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
             }
 
+            var balanceRows = balances.EnumerateArray().ToArray();
+            if (normalizedLeaveTypeFilter is not null)
+            {
+                balanceRows = balanceRows
+                    .Where(balance =>
+                        balance.TryGetProperty("leaveType", out var leaveTypeElement) &&
+                        leaveTypeElement.ValueKind == JsonValueKind.String &&
+                        string.Equals(
+                            NormalizeLeaveTypeSearch(leaveTypeElement.GetString()!),
+                            normalizedLeaveTypeFilter,
+                            StringComparison.Ordinal))
+                    .ToArray();
+
+                if (balanceRows.Length == 0)
+                {
+                    return $"Năm {balanceYear} chưa có dữ liệu số dư cho loại {leaveTypeName!.Trim()}.";
+                }
+            }
+
             var lines = new List<string>();
-            foreach (var balance in balances.EnumerateArray())
+            foreach (var balance in balanceRows)
             {
                 if (!balance.TryGetProperty("leaveType", out var leaveType) ||
                     leaveType.ValueKind != JsonValueKind.String ||

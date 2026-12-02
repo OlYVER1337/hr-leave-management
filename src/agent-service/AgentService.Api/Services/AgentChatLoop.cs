@@ -83,11 +83,15 @@ public sealed class AgentChatLoop(
                 "Chào bạn! Tôi có thể hỗ trợ tra cứu số dư phép, kiểm tra đơn nghỉ hoặc chuẩn bị đơn nghỉ phép.");
         }
 
-        if (TryGetBalanceIntent(latestUserMessage, out var requestedYear))
+        if (TryGetBalanceIntent(
+                latestUserMessage,
+                out var requestedYear,
+                out var requestedLeaveType))
         {
             var balanceSummary = await downstreamClient.GetMyBalancesSummaryAsync(
                 requestedYear,
-                cancellationToken);
+                cancellationToken,
+                requestedLeaveType);
             return new AgentChatResponse("completed", ProtectAssistantResponse(balanceSummary));
         }
 
@@ -738,9 +742,13 @@ public sealed class AgentChatLoop(
         return normalized is "hello" or "hi" or "hey" or "xin chao" or "chao" or "chao ban" or "alo";
     }
 
-    private static bool TryGetBalanceIntent(string message, out int? year)
+    private static bool TryGetBalanceIntent(
+        string message,
+        out int? year,
+        out string? leaveTypeName)
     {
         year = null;
+        leaveTypeName = null;
         var normalized = NormalizeIntentText(message);
         if (!BalanceIntentPattern.IsMatch(normalized))
         {
@@ -767,7 +775,37 @@ public sealed class AgentChatLoop(
             year = parsedYear;
         }
 
+        leaveTypeName = GetBalanceLeaveTypeFilter(normalized);
         return true;
+    }
+
+    private static string? GetBalanceLeaveTypeFilter(string normalizedMessage)
+    {
+        if (Regex.IsMatch(
+                normalizedMessage,
+                @"\b(?:nghi\s+om|om\s+dau|nghi\s+benh|sick\s+leave)\b",
+                RegexOptions.CultureInvariant))
+        {
+            return "Nghỉ ốm";
+        }
+
+        if (Regex.IsMatch(
+                normalizedMessage,
+                @"\b(?:nghi\s+khong\s+luong|khong\s+huong\s+luong|unpaid\s+leave)\b",
+                RegexOptions.CultureInvariant))
+        {
+            return "Nghỉ không lương";
+        }
+
+        if (Regex.IsMatch(
+                normalizedMessage,
+                @"\b(?:nghi\s+phep\s+nam|phep\s+nam|phep\s+thuong\s+nien|annual\s+leave)\b",
+                RegexOptions.CultureInvariant))
+        {
+            return "Nghỉ phép năm";
+        }
+
+        return null;
     }
 
     private static string NormalizeIntentText(string value)
