@@ -50,7 +50,7 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 
 ## 4. Tool
 
-Thiết kế mục tiêu chỉ giữ **4 tool**. ReadOnly/Destructive là metadata mô tả tác động; metadata không thay thế authorization hoặc validation ở backend.
+Agent hiện công bố **5 tool**. `check_working_day_calendar` phục vụ tra cứu lịch HR độc lập và cho phép ngày quá khứ; `check_my_leave_window` chỉ dùng để kiểm tra trước khi tạo đề xuất và vẫn chặn ngày bắt đầu trong quá khứ. ReadOnly/Destructive là metadata mô tả tác động; metadata không thay thế authorization hoặc validation ở backend.
 
 | # | Tool | Metadata | Đầu vào | Hành vi và đầu ra | Ghi dữ liệu |
 |---|---|---|---|---|---|
