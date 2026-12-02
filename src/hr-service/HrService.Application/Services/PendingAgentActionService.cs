@@ -185,38 +185,6 @@ public sealed class PendingAgentActionService(
         };
     }
 
-    public async Task<ConfirmedAgentActionResponse> GetConfirmedAsync(
-        Guid actionId,
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default)
-    {
-        var action = await repository.GetConfirmedActionAsync(
-            actionId,
-            employeeId,
-            sid,
-            cancellationToken);
-        return action is null
-            ? throw new ConflictException("The action is not confirmed or has already completed.")
-            : new ConfirmedAgentActionResponse(action.Id, action.ActionType, action.Payload);
-    }
-
-    public async Task<ConfirmedAgentActionResponse> GetReplayableAsync(
-        Guid actionId,
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default)
-    {
-        var action = await repository.GetReplayableActionAsync(
-            actionId,
-            employeeId,
-            sid,
-            cancellationToken);
-        return action is null
-            ? throw new ConflictException("The action is not confirmed or has no successful result.")
-            : new ConfirmedAgentActionResponse(action.Id, action.ActionType, action.Payload);
-    }
-
     public async Task SetResultAsync(
         Guid actionId,
         Guid employeeId,
