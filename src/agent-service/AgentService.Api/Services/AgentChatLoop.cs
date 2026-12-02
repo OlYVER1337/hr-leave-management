@@ -37,19 +37,17 @@ public sealed class AgentChatLoop(
     [
         "so du phep",
         "kiem tra so du",
-        "quyen loi",
         "phep nam",
         "phep con",
         "co con phep",
-        "con bao nhieu ngay",
         "nghi phep",
         "nghi om",
         "nghi khong luong",
         "xin nghi",
-        "xin phep",
-        "muon nghi",
-        "tao don",
-        "muon tao don",
+        "xin nghi phep",
+        "muon nghi phep",
+        "tao don nghi",
+        "muon tao don nghi",
         "don nghi",
         "lich nghi",
         "lich phep",
@@ -63,7 +61,6 @@ public sealed class AgentChatLoop(
         "nghi bao nhieu ngay",
         "kiem tra don nghi",
         "trang thai don nghi",
-        "don bi tu choi",
         "don cho duyet",
         "don dang cho duyet",
         "don da duoc duyet",
@@ -75,7 +72,9 @@ public sealed class AgentChatLoop(
         "ho tro nhung chuc nang",
         "chuc nang nao",
         "ban ho tro gi",
-        "ban co the ho tro gi"
+        "ban co the ho tro gi",
+        "ban ho tro nhung gi",
+        "chuc nang ho tro"
     ];
     private static readonly string[] LeaveContextPhrases =
     [
@@ -797,7 +796,8 @@ public sealed class AgentChatLoop(
             "co" or "khong" or "ok" or "oke" or "duoc" or "roi" or
             "tiep tuc" or "bo sung" or "bi om" or "bi sot" or
             "don cua toi the nao" or "don sao roi" or "don nay" or
-            "don truoc" or "ket qua don")
+            "don truoc" or "ket qua don" or "don bi tu choi roi" or
+            "don bi tu choi" or "don da bi tu choi")
         {
             return true;
         }
