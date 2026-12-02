@@ -58,6 +58,20 @@ public interface IAgentRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
+    Task<PendingAgentAction?> ClaimActionExecutionAsync(
+        Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        DateTime utcNow,
+        DateTime staleExecutionBeforeUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<PendingAgentAction?> GetActionAsync(
+        Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        CancellationToken cancellationToken = default);
+
     Task<PendingAgentAction?> GetConfirmedActionAsync(
         Guid actionId,
         Guid employeeId,
@@ -75,6 +89,8 @@ public interface IAgentRepository
         Guid employeeId,
         Guid sid,
         bool succeeded,
+        bool outcomeUnknown,
         int resultCode,
+        Guid? leaveRequestId,
         CancellationToken cancellationToken = default);
 }
