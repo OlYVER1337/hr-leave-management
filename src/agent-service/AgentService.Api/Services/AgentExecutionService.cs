@@ -29,24 +29,18 @@ public sealed class AgentExecutionService(
 
         if (claim is null)
         {
-            // Lỗi tạm thời khi claim có thể xảy ra sau khi HR đã chuyển action sang Executing
-            // nhưng phản hồi bị mất; coi là unknown để retry cùng action sau lease.
+            var outcomeUnknown = claimStatus is { } status &&
+                (status == HttpStatusCode.Conflict ||
+                 status == HttpStatusCode.RequestTimeout ||
+                 status == HttpStatusCode.GatewayTimeout ||
+                 status == HttpStatusCode.ServiceUnavailable ||
+                 status == HttpStatusCode.BadGateway ||
+                 (int)status == 429 ||
+                 (int)status >= 500);
             return AgentExecutionResult.Failure(
                 (int)(claimStatus ?? HttpStatusCode.ServiceUnavailable),
-                claimStatus == HttpStatusCode.Conflict ||
-                claimStatus == HttpStatusCode.RequestTimeout ||
-                claimStatus == HttpStatusCode.GatewayTimeout ||
-                claimStatus == HttpStatusCode.ServiceUnavailable ||
-                claimStatus == HttpStatusCode.BadGateway ||
-                claimStatus == (HttpStatusCode)429
-                    ? "leave_result_unknown"
-                    : "action_not_executable",
-                claimStatus == HttpStatusCode.Conflict ||
-                claimStatus == HttpStatusCode.RequestTimeout ||
-                claimStatus == HttpStatusCode.GatewayTimeout ||
-                claimStatus == HttpStatusCode.ServiceUnavailable ||
-                claimStatus == HttpStatusCode.BadGateway ||
-                claimStatus == (HttpStatusCode)429
+                outcomeUnknown ? "leave_result_unknown" : "action_not_executable",
+                outcomeUnknown
                     ? "Chưa xác định được trạng thái nhận xử lý. Có thể thử đối soát lại bằng chính đề xuất này."
                     : claimError ?? "Đề xuất chưa được xác nhận hoặc không còn khả dụng.");
         }
