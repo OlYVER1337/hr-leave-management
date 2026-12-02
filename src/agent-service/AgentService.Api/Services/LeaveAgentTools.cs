@@ -26,9 +26,9 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "Trả về endDate đã chuẩn hóa, số ngày làm việc theo từng năm, ngày làm việc quay lại và các đơn đang chờ/đã duyệt bị trùng. " +
         "Công cụ chỉ đọc dữ liệu, không tạo hoặc thay đổi đơn nghỉ.")]
     public Task<string> CheckMyLeaveWindow(
-        [Description("Ngày bắt đầu theo đúng cách người dùng diễn đạt, ví dụ ngày mai, 02/12 hoặc 2026-12-02.")] string startDate,
+        [Description("Một biểu thức chứa đúng một ngày bắt đầu; trích riêng ngày này khỏi câu người dùng, ví dụ 3/12, ngày 03/12/2026 hoặc ngày mai. Không truyền cả câu hoặc khoảng ngày.")] string startDate,
         [Description("Số ngày làm việc người dùng muốn nghỉ; chỉ truyền khi người dùng nêu thời lượng thay vì ngày kết thúc.")] int? workingDays = null,
-        [Description("Ngày kết thúc theo đúng cách người dùng diễn đạt; chỉ truyền khi người dùng nêu ngày kết thúc thay vì số ngày nghỉ.")] string? endDate = null,
+        [Description("Một biểu thức chứa đúng một ngày kết thúc; trích riêng ngày này khỏi câu người dùng, ví dụ 10/12 hoặc ngày 10/12/2026. Chỉ truyền khi người dùng nêu ngày kết thúc; không truyền cả câu hoặc khoảng ngày.")] string? endDate = null,
         CancellationToken cancellationToken = default) =>
         downstreamClient.CheckMyLeaveWindowAsync(startDate, workingDays, endDate, cancellationToken);
 
@@ -41,8 +41,8 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "Công cụ chỉ tạo đề xuất chờ xác nhận, KHÔNG tạo đơn nghỉ thật. Người dùng phải xác nhận bằng nút trên thẻ.")]
     public Task<string> ProposeCreateLeaveRequest(
         [Description("Tên loại nghỉ được suy luận hoặc nêu rõ từ hội thoại, ví dụ nghỉ phép năm, nghỉ ốm hoặc nghỉ không lương.")] string leaveTypeName,
-        [Description("Ngày bắt đầu theo đúng cách người dùng diễn đạt, ví dụ ngày mai hoặc 02/12.")] string startDate,
-        [Description("Ngày kết thúc theo đúng cách người dùng diễn đạt, ví dụ ngày kia hoặc 04/12.")] string endDate,
+        [Description("Một biểu thức chứa đúng một ngày bắt đầu đã được kiểm tra, ví dụ 3/12 hoặc 03/12/2026.")] string startDate,
+        [Description("Một biểu thức chứa đúng một ngày kết thúc đã được kiểm tra, ví dụ 10/12 hoặc 10/12/2026.")] string endDate,
         [Description("Lý do nghỉ do người dùng cung cấp.")] string reason,
         CancellationToken cancellationToken = default) =>
         downstreamClient.ProposeCreateLeaveActionAsync(
