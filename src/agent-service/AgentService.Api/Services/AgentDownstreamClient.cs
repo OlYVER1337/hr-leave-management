@@ -373,6 +373,13 @@ public sealed class AgentDownstreamClient(
         }
 
         var daysByYear = window!.WorkingDaysByYear;
+        if (window.Overlapping.Length > 0)
+        {
+            return Error(
+                "overlapping_request",
+                "Khoảng thời gian trùng với một đơn đang chờ hoặc đã được duyệt.");
+        }
+
         if (leaveType.DeductsBalance)
         {
             foreach (var (year, requestedDays) in daysByYear)
