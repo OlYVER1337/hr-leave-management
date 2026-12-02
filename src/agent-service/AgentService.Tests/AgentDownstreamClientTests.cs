@@ -163,6 +163,57 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task CheckWorkingDayCalendarAsync_ReturnsOneWorkingDayForSpecificBusinessDate()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse("[]"),
+                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckWorkingDayCalendarAsync(
+            "25/12/2026",
+            "25/12/2026",
+            CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("2026-12-25", json.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-25", json.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal(1m, json.RootElement.GetProperty("workingDays").GetDecimal());
+        Assert.Contains(
+            "/api/v1/leave-requests/calendar?from=2026-12-25&to=2026-12-25",
+            handler.LastPathAndQuery);
+    }
+
+    [Fact]
+    public async Task CheckWorkingDayCalendarAsync_ReturnsNoWorkingDaysWhenHrMarksDateAsHoliday()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse(
+                    """[{"id":1,"holidayDate":"2026-12-24","name":"Ngày nghỉ lễ"}]"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckWorkingDayCalendarAsync(
+            "24/12/2026",
+            "24/12/2026",
+            CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("no_working_days", json.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task CheckWorkingDayCalendarAsync_AllowsPastDatesForCalendarLookup()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
