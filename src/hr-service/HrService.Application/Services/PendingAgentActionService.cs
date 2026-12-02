@@ -185,6 +185,37 @@ public sealed class PendingAgentActionService(
         };
     }
 
+    public async Task<AgentActionIdempotencyResponse> GetExecutingLeaveActionAsync(
+        Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
+            throw new UnauthorizedException("The agent session is expired or revoked.");
+
+        var action = await repository.GetActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+
+        // Chỉ Leave Service đang thực thi mới được đọc payload để đối chiếu idempotency.
+        if (!string.Equals(action.ActionType, LeaveCreateAction, StringComparison.Ordinal) ||
+            action.Status != AgentActionStatus.Executing ||
+            string.IsNullOrWhiteSpace(action.Payload))
+        {
+            throw new ConflictException("The agent action is not currently being executed.");
+        }
+
+        return new AgentActionIdempotencyResponse(
+            action.Id,
+            action.ActionType,
+            action.Payload);
+    }
+
     public async Task SetResultAsync(
         Guid actionId,
         Guid employeeId,
