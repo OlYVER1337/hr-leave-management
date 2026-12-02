@@ -73,6 +73,9 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
         if (segments.Length != 2)
             return false;
 
+        if (HttpMethods.IsGet(method) && segments[1] == "idempotency")
+            return true;
+
         return HttpMethods.IsPost(method) &&
                segments[1] is "confirm" or "cancel" or "result";
     }
