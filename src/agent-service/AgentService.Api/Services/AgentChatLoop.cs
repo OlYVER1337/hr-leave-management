@@ -806,7 +806,15 @@ public sealed class AgentChatLoop(
             return true;
         }
 
-        if (normalized.StartsWith("xac nhan", StringComparison.Ordinal) ||
+        // Câu hỏi/phủ định về xác nhận vẫn thuộc luồng nghỉ phép,
+        // nhưng chỉ được cho qua bộ lọc phạm vi; không được xem là xác nhận thực thi.
+        if (normalized.StartsWith("toi chua xac nhan", StringComparison.Ordinal) ||
+            normalized.StartsWith("toi khong dong y xac nhan", StringComparison.Ordinal) ||
+            normalized.StartsWith("xac nhan duoc khong", StringComparison.Ordinal) ||
+            normalized.StartsWith("de xem lai", StringComparison.Ordinal) ||
+            normalized.StartsWith("de toi xem lai", StringComparison.Ordinal) ||
+            normalized.StartsWith("toi muon xem lai", StringComparison.Ordinal) ||
+            normalized.StartsWith("xac nhan", StringComparison.Ordinal) ||
             normalized.StartsWith("ly do", StringComparison.Ordinal) ||
             normalized.StartsWith("vi bi om", StringComparison.Ordinal) ||
             normalized.StartsWith("vi bi sot", StringComparison.Ordinal))
