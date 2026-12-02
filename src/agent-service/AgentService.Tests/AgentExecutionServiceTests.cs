@@ -60,6 +60,30 @@ public sealed class AgentExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_TreatsClaimTimeoutAsUnknownWithoutCallingLeave()
+    {
+        var factory = new StubHttpClientFactory((clientName, request, _) =>
+        {
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/execution/claim", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.GatewayTimeout));
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {clientName} {request.RequestUri}");
+        });
+        var service = CreateService(factory);
+
+        var result = await service.ExecuteAsync(
+            Guid.NewGuid(),
+            "Bearer test-agent-token",
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, result.StatusCode);
+        Assert.Equal("leave_result_unknown", result.ErrorCode);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ReturnsStoredSuccessWithoutCallingLeaveAgain()
     {
         var actionId = Guid.NewGuid();
