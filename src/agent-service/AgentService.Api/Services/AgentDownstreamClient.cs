@@ -44,19 +44,48 @@ public sealed class AgentDownstreamClient(
         }, JsonOptions);
     }
 
-    public async Task<string> CheckMyLeaveWindowAsync(
+    public Task<string> CheckMyLeaveWindowAsync(
         string startDateText,
         int? workingDays,
         string? endDateText,
+        CancellationToken cancellationToken) =>
+        CheckDateWindowAsync(
+            startDateText,
+            workingDays,
+            endDateText,
+            allowPastDates: false,
+            cancellationToken);
+
+    public Task<string> CheckWorkingDayCalendarAsync(
+        string startDateText,
+        string endDateText,
+        CancellationToken cancellationToken) =>
+        CheckDateWindowAsync(
+            startDateText,
+            workingDays: null,
+            endDateText,
+            allowPastDates: true,
+            cancellationToken);
+
+    private async Task<string> CheckDateWindowAsync(
+        string startDateText,
+        int? workingDays,
+        string? endDateText,
+        bool allowPastDates,
         CancellationToken cancellationToken)
     {
         var today = DateOnly.FromDateTime(
             timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
         var hasEndDate = !string.IsNullOrWhiteSpace(endDateText);
         if (!TryParseBusinessDate(startDateText, today, out var startDate) ||
-            startDate.Year is < 2000 or > 2100)
+            startDate.Year is < 2000 or > 2100 ||
+            (!allowPastDates && startDate < today))
         {
-            return Error("invalid_start_date", "Ngày bắt đầu không hợp lệ hoặc nằm ngoài phạm vi năm được hỗ trợ.");
+            return Error(
+                "invalid_start_date",
+                allowPastDates
+                    ? "Ngày bắt đầu không hợp lệ hoặc nằm ngoài phạm vi năm được hỗ trợ."
+                    : "Ngày bắt đầu phải từ hôm nay trở đi và nằm trong phạm vi năm được hỗ trợ.");
         }
 
         if (workingDays.HasValue == hasEndDate)
