@@ -151,10 +151,9 @@ public sealed class AgentChatLoopTests
         Assert.Null(sessionFactory.Authorization);
     }
 
-    [Theory]
-    [InlineData("kiểm tra đơn nghỉ phép mới nhất")]
-    [InlineData("kiểm tra đơn nghỉ phép")]
-    public async Task RunAsync_DoesNotInventLeaveRequestHistory(string userMessage)
+    [Fact]
+    public async Task RunAsync_DoesNotInventLatestLeaveRequestHistory()
+
     {
         var chatClient = new Mock<IChatClient>();
         var sessionFactory = new FakeMcpSessionFactory();
@@ -164,7 +163,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
+            new AgentChatRequest([new AgentChatMessage("user", "kiểm tra đơn nghỉ phép mới nhất")]),
             "Bearer agent-token",
             CancellationToken.None);
 
@@ -172,6 +171,29 @@ public sealed class AgentChatLoopTests
         Assert.Contains("chưa hỗ trợ tra cứu danh sách, trạng thái hoặc đơn nghỉ mới nhất", result.Text);
         Assert.Empty(chatClient.Invocations);
         Assert.Null(sessionFactory.Authorization);
+    }
+
+
+    [Fact]
+    public async Task RunAsync_AsksForDateRangeWhenUserWantsToCheckLeaveOverlap()
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, "Bạn muốn kiểm tra đơn nghỉ phép trong khoảng thời gian nào?")));
+        var sessionFactory = new FakeMcpSessionFactory();
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "kiểm tra đơn nghỉ phép")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("trong khoảng thời gian nào", result.Text);
+        Assert.Single(chatClient.Invocations);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
 
     [Fact]
