@@ -8,6 +8,22 @@ namespace AgentService.Tests;
 public sealed class LeaveAgentToolsTests
 {
     [Fact]
+    public void CheckMyLeaveWindow_RequiresOneOfWorkingDaysOrEndDate()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.CheckMyLeaveWindow));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("startDate", parameters[0].Name);
+        Assert.Equal("workingDays", parameters[1].Name);
+        Assert.Equal(typeof(int?), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+        Assert.Equal("endDate", parameters[2].Name);
+        Assert.Equal(typeof(string), parameters[2].ParameterType);
+        Assert.True(parameters[2].IsOptional);
+    }
+
+    [Fact]
     public void ExposesOnlyTheFourApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)
