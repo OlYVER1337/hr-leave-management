@@ -163,6 +163,55 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task CheckMyLeaveWindowAsync_AllowsPastDatesForCalendarLookup()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse("[]"),
+                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.CheckMyLeaveWindowAsync(
+            "1/12",
+            workingDays: null,
+            endDateText: "30/12",
+            cancellationToken: CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("2026-12-01", json.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-30", json.RootElement.GetProperty("endDate").GetString());
+        Assert.Contains(
+            "/api/v1/leave-requests/calendar?from=2026-12-01&to=2026-12-30",
+            handler.LastPathAndQuery);
+    }
+
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_StillRejectsPastStartDate()
+    {
+        var handler = CreateProposalHandler();
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "nghỉ phép năm",
+            "1/12",
+            "2/12",
+            "Kiểm thử ngày quá khứ",
+            CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("invalid_request", json.RootElement.GetProperty("code").GetString());
+        Assert.Null(handler.PendingActionBody);
+        Assert.Null(handler.LastPathAndQuery);
+    }
+
+    [Fact]
     public async Task CheckMyLeaveWindowAsync_ExtractsDatesFromVietnamesePhrases()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
