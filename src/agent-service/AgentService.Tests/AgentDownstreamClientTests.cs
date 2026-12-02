@@ -149,7 +149,7 @@ public sealed class AgentDownstreamClientTests
             "ngày mai",
             workingDays: null,
             endDateText: "thứ sáu tuần này",
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
@@ -180,7 +180,7 @@ public sealed class AgentDownstreamClientTests
             "ngày mai",
             workingDays: 2,
             endDateText: null,
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
