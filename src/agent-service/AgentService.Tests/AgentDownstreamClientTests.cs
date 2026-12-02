@@ -118,55 +118,47 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task FindLeaveTypeAsync_MatchesVietnameseNameWithoutDiacritics()
+    public void GetToday_ReturnsVietnameseLocalDateAndWeekday()
     {
-        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse(ActiveLeaveTypesJson)));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
+        var service = CreateService(CreateHttpClient(new TestHandler((_, _) =>
+            Task.FromResult(JsonResponse("[]")))));
 
-        var result = await service.FindLeaveTypeAsync("nghi om", CancellationToken.None);
+        using var json = JsonDocument.Parse(service.GetToday());
 
-        Assert.Equal("/api/v1/leave-types?authoritative=true", handler.LastPathAndQuery);
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("found", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("Nghỉ ốm", json.RootElement.GetProperty("leaveType").GetString());
-        Assert.DoesNotContain("\"id\"", result, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("SICK", result, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("nghỉ bệnh", "Nghỉ ốm")]
-    [InlineData("phép thường niên", "Nghỉ phép năm")]
-    [InlineData("nghỉ không hưởng lương", "Nghỉ không lương")]
-    public async Task FindLeaveTypeAsync_MatchesCommonVietnameseAliases(
-        string alias,
-        string expectedName)
-    {
-        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse(ActiveLeaveTypesJson)));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.FindLeaveTypeAsync(alias, CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("found", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(expectedName, json.RootElement.GetProperty("leaveType").GetString());
-        Assert.DoesNotContain("\"id\"", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("2026-12-01", json.RootElement.GetProperty("date").GetString());
+        Assert.Equal("Thứ ba", json.RootElement.GetProperty("weekday").GetString());
     }
 
     [Fact]
-    public async Task FindLeaveTypeAsync_ReturnsAmbiguousWhenSeveralTypesMatch()
+    public async Task CheckMyLeaveWindowAsync_ReturnsWorkingDaysReturnDateAndOverlaps()
     {
-        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse(ActiveLeaveTypesJson)));
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/holidays" => JsonResponse(
+                    """[{"id":1,"holidayDate":"2026-12-03","name":"Ngày nghỉ lễ"}]"""),
+                "/api/v1/leave-requests/calendar" => JsonResponse(
+                    """[{"id":"e6c1b4e1-92c5-4cc4-8b5e-e877f6bce301","startDate":"2026-12-03","endDate":"2026-12-03","status":0}]"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
-        var result = await service.FindLeaveTypeAsync("nghỉ", CancellationToken.None);
+        var result = await service.CheckMyLeaveWindowAsync(
+            "ngày mai",
+            "thứ sáu tuần này",
+            CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
-        Assert.Equal("ambiguous", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(3, json.RootElement.GetProperty("matches").GetArrayLength());
-        Assert.Equal("Nghỉ ốm", json.RootElement.GetProperty("matches")[1].GetString());
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("2026-12-02", json.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-04", json.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal(2m, json.RootElement.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("2026-12-07", json.RootElement.GetProperty("returnDate").GetString());
+        Assert.Single(json.RootElement.GetProperty("overlapping").EnumerateArray());
+        Assert.Equal("Pending", json.RootElement.GetProperty("overlapping")[0].GetProperty("status").GetString());
+        Assert.Contains("/api/v1/leave-requests/calendar?from=2026-12-02&to=2026-12-04", handler.LastPathAndQuery);
     }
 
     [Theory]
@@ -250,7 +242,7 @@ public sealed class AgentDownstreamClientTests
                 // Số dư đã hết vì đơn đầu tiên đang giữ phép ở trạng thái chờ duyệt.
                 "/api/v1/leave-balances/mine" => JsonResponse(
                     """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":7,"available":5}]"""),
-                "/api/v1/leave-requests/mine" => CreateExistingRequestResponse(),
+                "/api/v1/leave-requests/calendar" => CreateExistingRequestResponse(),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             };
             return Task.FromResult(response);
@@ -273,10 +265,8 @@ public sealed class AgentDownstreamClientTests
 
     private static HttpResponseMessage CreateExistingRequestResponse()
     {
-        var response = JsonResponse(
-            """[{"startDate":"2026-12-02","endDate":"2026-12-10","status":0}]""");
-        response.Headers.Add("X-Total-Count", "1");
-        return response;
+        return JsonResponse(
+            """[{"id":"e6c1b4e1-92c5-4cc4-8b5e-e877f6bce301","startDate":"2026-12-02","endDate":"2026-12-10","status":0}]""");
     }
 
     private static TestHandler CreateProposalHandler()
@@ -293,10 +283,8 @@ public sealed class AgentDownstreamClientTests
                 case "/api/v1/leave-balances/mine":
                     return JsonResponse(
                         """[{"leaveTypeId":2,"year":2026,"entitled":12,"used":0,"pending":0,"available":12}]""");
-                case "/api/v1/leave-requests/mine":
-                    var leaveRequests = JsonResponse("[]");
-                    leaveRequests.Headers.Add("X-Total-Count", "0");
-                    return leaveRequests;
+                case "/api/v1/leave-requests/calendar":
+                    return JsonResponse("[]");
                 case "/api/v1/agent-actions":
                     return JsonResponse(
                         $$"""{"id":"{{actionId}}","actionType":"LEAVE_CREATE","summary":"Test proposal","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
