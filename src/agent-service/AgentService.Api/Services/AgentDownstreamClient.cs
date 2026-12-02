@@ -524,7 +524,7 @@ public sealed class AgentDownstreamClient(
                 item.Status is 0 or 1 &&
                 item.StartDate <= endDate &&
                 item.EndDate >= startDate)
-            .DistinctBy(item => (item.StartDate, item.EndDate, item.Status))
+            .DistinctBy(item => item.Id)
             .OrderBy(item => item.StartDate)
             .ToArray();
         var holidayDates = holidayList.Select(item => item.HolidayDate).ToHashSet();
@@ -851,6 +851,7 @@ public sealed class AgentDownstreamClient(
         AgentLeaveRequest[] Overlapping);
 
     private sealed record AgentLeaveRequest(
+        Guid Id,
         DateOnly StartDate,
         DateOnly EndDate,
         int Status);
