@@ -72,7 +72,7 @@ Thiết kế mục tiêu chỉ giữ **4 tool**. ReadOnly/Destructive là metada
 - Nếu người dùng nêu ngày tương đối, LLM gọi get_today trước khi chuẩn hóa.
 - Nếu người dùng nêu số ngày nghỉ, LLM gọi check_my_leave_window với startDate + workingDays để backend tính endDate theo ngày làm việc.
 - Nếu người dùng nêu sẵn ngày bắt đầu và ngày kết thúc, LLM gọi check_my_leave_window với startDate + endDate để đếm ngày làm việc.
-- Kết quả cần giữ phân bổ theo năm trong workingDaysByYear để kiểm tra số dư đúng từng năm; returnToWorkDate là ngày làm việc tiếp theo sau kỳ nghỉ.
+- Kết quả cần giữ phân bổ theo năm trong workingDaysByYear để kiểm tra số dư đúng từng năm; returnDate là ngày làm việc tiếp theo sau kỳ nghỉ.
 - Nếu khoảng ngày vượt giới hạn 62 ngày/lần của Leave calendar API, tool phải chia thành các đoạn không quá 62 ngày và ghép kết quả đầy đủ; không được âm thầm trả lịch một phần.
 - propose_create_leave_request phải tự kiểm tra lại dữ liệu tại thời điểm tạo PendingAction; không tin kết quả tool trước đó hoặc kết quả do LLM tự tính.
 
@@ -278,7 +278,7 @@ Agent host dùng chung Jwt__SigningKey và Jwt__Issuer với HR/Leave; signing k
 
 ## 13. Kiểm thử bắt buộc
 
-Các test dưới đây là tiêu chí nghiệm thu cho thiết kế 4 tool. Chúng không được xem là đã chạy chỉ vì được ghi trong tài liệu.
+Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/regression tests trong nhánh; chưa chạy các suite trên SHA hiện tại nên không khẳng định pass.
 
 | # | Đầu vào / tình huống | Kỳ vọng | Vị trí |
 |---|---|---|---|
