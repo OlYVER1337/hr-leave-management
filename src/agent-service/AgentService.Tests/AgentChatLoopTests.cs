@@ -354,6 +354,78 @@ public sealed class AgentChatLoopTests
     }
 
     [Theory]
+    [InlineData("Ngày 24/12 có được nghỉ không?")]
+    [InlineData("Ngày 24/12 có phải đi làm không?")]
+    public async Task RunAsync_UsesCalendarToolForSpecificWorkdayStatusFollowUp(string userMessage)
+    {
+        string? receivedStartDate = null;
+        string? receivedEndDate = null;
+        var calendarTool = AIFunctionFactory.Create(
+            (string startDate, string endDate) =>
+            {
+                receivedStartDate = startDate;
+                receivedEndDate = endDate;
+                return """{"status":"ok","startDate":"2026-12-24","endDate":"2026-12-24","workingDays":0,"overlapping":[{"status":"Pending"}]}""";
+            },
+            "check_working_day_calendar");
+        var chatClient = new Mock<IChatClient>();
+        var responseCount = 0;
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, options, _) =>
+            {
+                responseCount++;
+                if (responseCount == 1)
+                {
+                    Assert.Contains(
+                        options.Tools!.OfType<AIFunction>(),
+                        tool => tool.Name == "check_working_day_calendar");
+                    return Task.FromResult(new ChatResponse(CreateToolCall(
+                        "calendar-status-call",
+                        "check_working_day_calendar",
+                        new Dictionary<string, object?>
+                        {
+                            ["startDate"] = "24/12",
+                            ["endDate"] = "24/12"
+                        })));
+                }
+
+                Assert.Contains(
+                    messages,
+                    item => item.Role == ChatRole.Tool &&
+                            item.Contents.OfType<FunctionResultContent>().Any());
+                return Task.FromResult(new ChatResponse(
+                    new ChatMessage(
+                        ChatRole.Assistant,
+                        "Theo lịch HR, ngày 24/12/2026 không phải ngày làm việc; đơn nghỉ trùng ngày vẫn đang chờ duyệt.")));
+            });
+        var sessionFactory = new FakeMcpSessionFactory(calendarTool);
+        var loop = CreateLoop(chatClient.Object, sessionFactory, new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage(
+                    "assistant",
+                    "Khoảng thời gian từ ngày 01/12/2026 đến ngày 30/12/2026 có 21 ngày làm việc. Có đơn nghỉ đang chờ duyệt trùng từ 20/12 đến 24/12."),
+                new AgentChatMessage("user", userMessage)
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("không phải ngày làm việc", result.Text);
+        Assert.Contains("đang chờ duyệt", result.Text);
+        Assert.Equal("24/12", receivedStartDate);
+        Assert.Equal("24/12", receivedEndDate);
+        Assert.Equal(2, responseCount);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
+    }
+
+    [Theory]
     [InlineData("demo 1 web hellowword bằng php")]
     [InlineData("1+1 = ?")]
     [InlineData("Viết giúp tôi một đoạn code Python")]
