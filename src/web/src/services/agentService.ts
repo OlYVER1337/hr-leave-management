@@ -47,7 +47,11 @@ function toAgentActionError(error: unknown): AgentActionExecutionError {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as { title?: string } | undefined;
     const code = typeof data?.title === 'string' ? data.title : 'agent_action_request_failed';
+    const status = error.response?.status;
     const outcomeUnknown = !error.response ||
+      status === 408 ||
+      status === 429 ||
+      (status !== undefined && status >= 500) ||
       code === 'leave_result_unknown' ||
       code === 'action_result_unavailable';
     return new AgentActionExecutionError(getApiErrorMessage(error), code, outcomeUnknown);
