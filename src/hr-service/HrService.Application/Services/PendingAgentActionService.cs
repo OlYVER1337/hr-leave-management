@@ -152,6 +152,70 @@ public sealed class PendingAgentActionService(
             throw new ConflictException("The pending action has already been used.");
     }
 
+    public async Task<AgentActionExecutionClaimResponse> ClaimExecutionAsync(
+        Guid actionId,
+        Guid employeeId,
+        Guid sid,
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
+            throw new UnauthorizedException("The agent session is expired or revoked.");
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        if (!authorization.HasScope("leaves.create", "Self"))
+            throw new ForbiddenException("The assistant requires leaves.create with Self scope.");
+
+        var action = await repository.ClaimActionExecutionAsync(
+            actionId,
+            employeeId,
+            sid,
+            now,
+            now.AddMinutes(-2),
+            cancellationToken);
+        if (action is not null)
+        {
+            return new AgentActionExecutionClaimResponse(
+                action.Id,
+                action.ActionType,
+                action.Payload,
+                "claimed",
+                null);
+        }
+
+        var existing = await repository.GetActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+
+        return existing.Status switch
+        {
+            AgentActionStatus.Succeeded => new AgentActionExecutionClaimResponse(
+                existing.Id,
+                existing.ActionType,
+                existing.Payload,
+                "succeeded",
+                existing.LeaveRequestId),
+            AgentActionStatus.Executing => new AgentActionExecutionClaimResponse(
+                existing.Id,
+                existing.ActionType,
+                string.Empty,
+                "in_progress",
+                null),
+            AgentActionStatus.Failed => new AgentActionExecutionClaimResponse(
+                existing.Id,
+                existing.ActionType,
+                string.Empty,
+                "failed",
+                null),
+            _ => throw new ConflictException("The action is not confirmed or is no longer executable.")
+        };
+    }
+
     public async Task<ConfirmedAgentActionResponse> GetConfirmedAsync(
         Guid actionId,
         Guid employeeId,
@@ -191,11 +255,15 @@ public sealed class PendingAgentActionService(
         AgentActionResultRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.Succeeded != (request.ResultCode == 201))
+        if ((request.OutcomeUnknown && (request.Succeeded || request.ResultCode == 201)) ||
+            (!request.OutcomeUnknown && request.Succeeded != (request.ResultCode == 201)) ||
+            (!request.Succeeded && request.LeaveRequestId.HasValue))
+        {
             throw new RequestValidationException(new Dictionary<string, string[]>
             {
-                [nameof(request.ResultCode)] = ["Succeeded must be true only for HTTP 201."]
+                [nameof(request.ResultCode)] = ["Result status must match the downstream HTTP result."]
             });
+        }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
@@ -206,7 +274,9 @@ public sealed class PendingAgentActionService(
             employeeId,
             sid,
             request.Succeeded,
+            request.OutcomeUnknown,
             request.ResultCode,
+            request.LeaveRequestId,
             cancellationToken);
         if (!updated)
             throw new ConflictException("The action is not confirmed or has already completed.");
