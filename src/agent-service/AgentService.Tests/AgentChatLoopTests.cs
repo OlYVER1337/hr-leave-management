@@ -476,7 +476,7 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Contains("đầu tháng nào", result.Text);
+        Assert.Contains("khoảng thời gian cụ thể nào", result.Text);
         Assert.Empty(chatClient.Invocations);
         Assert.Null(sessionFactory.Authorization);
     }
