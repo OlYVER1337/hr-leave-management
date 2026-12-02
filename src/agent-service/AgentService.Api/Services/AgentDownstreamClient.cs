@@ -177,19 +177,17 @@ public sealed class AgentDownstreamClient(
 
         var checkedWindow = window!;
         var holidayDates = holidayList.Select(item => item.HolidayDate).ToHashSet();
-        var nonWorkingDays = allowPastDates
-            ? Enumerable.Range(0, endDate.DayNumber - startDate.DayNumber + 1)
-                .Select(offset => startDate.AddDays(offset))
-                .Where(date =>
-                    date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
-                    holidayDates.Contains(date))
-                .Select(date => new
-                {
-                    date,
-                    reason = holidayDates.Contains(date) ? "HRHoliday" : "Weekend"
-                })
-                .ToArray()
-            : [];
+        var nonWorkingDays = Enumerable.Range(0, endDate.DayNumber - startDate.DayNumber + 1)
+            .Select(offset => startDate.AddDays(offset))
+            .Where(date =>
+                date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(date))
+            .Select(date => new
+            {
+                date,
+                reason = holidayDates.Contains(date) ? "HRHoliday" : "Weekend"
+            })
+            .ToArray();
         return JsonSerializer.Serialize(new
         {
             status = "ok",
