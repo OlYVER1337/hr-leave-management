@@ -760,8 +760,8 @@ public sealed class AgentChatLoop(
                     : $"từ {FormatCalendarDate(overlapStart)} đến {FormatCalendarDate(overlapEnd)}";
                 var statusText = overlapStatus.GetString() switch
                 {
-                    "Pending" => "có đơn nghỉ đang chờ duyệt",
-                    "Approved" => "có đơn nghỉ đã được duyệt",
+                    "Pending" => "Có đơn nghỉ đang chờ duyệt",
+                    "Approved" => "Có đơn nghỉ đã được duyệt",
                     _ => null
                 };
                 if (statusText is null)
