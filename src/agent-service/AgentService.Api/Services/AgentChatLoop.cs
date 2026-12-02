@@ -859,14 +859,13 @@ public sealed class AgentChatLoop(
         var asksForStatus =
             normalized.Contains("trang thai", StringComparison.Ordinal) ||
             normalized.Contains("dang cho duyet", StringComparison.Ordinal) ||
+            normalized.Contains("don cho duyet", StringComparison.Ordinal) ||
             normalized.Contains("don nao", StringComparison.Ordinal) ||
+            normalized.Contains("danh sach", StringComparison.Ordinal) ||
+            normalized.Contains("cac don", StringComparison.Ordinal) ||
             asksLatest;
-        var asksForGenericRequestLookup =
-            normalized.Contains("kiem tra don nghi", StringComparison.Ordinal) &&
-            !DateMentionPattern.IsMatch(normalized) &&
-            !RelativeDatePhrases.Any(phrase => normalized.Contains(phrase, StringComparison.Ordinal));
 
-        return asksForStatus || asksForGenericRequestLookup;
+        return asksForStatus;
     }
 
     private static bool IsPersonalLeaveTypeQuestion(string message)
