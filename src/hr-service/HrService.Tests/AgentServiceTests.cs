@@ -96,6 +96,90 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
+    public async Task IsCurrentAsync_RevokesAllSessionsWhenEffectivePermissionsChange()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var now = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = now.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.RevokeSessionsAsync(
+                employeeId,
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var tokenAuthorization = await CreateAuthorizationService(("leaves.read", "Self"))
+            .GetEffectiveAuthorizationAsync(employeeId);
+        var service = new AgentSessionService(
+            repository.Object,
+            new Mock<IJwtTokenGenerator>().Object,
+            CreateAuthorizationService(("leaves.read", "All")),
+            new AgentOptions(),
+            new FixedTimeProvider(now));
+
+        var result = await service.IsCurrentAsync(employeeId, sid, tokenAuthorization);
+
+        Assert.False(result);
+        repository.Verify(item => item.RevokeSessionsAsync(
+            employeeId,
+            now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task IsCurrentAsync_RevokesSessionsWhenEmployeeIsInactive()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var now = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AgentSession?)null);
+        repository.Setup(item => item.GetActiveEmployeeAsync(
+                employeeId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Employee?)null);
+        repository.Setup(item => item.RevokeSessionsAsync(
+                employeeId,
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var service = new AgentSessionService(
+            repository.Object,
+            new Mock<IJwtTokenGenerator>().Object,
+            CreateAuthorizationService(("leaves.read", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(now));
+
+        var result = await service.IsCurrentAsync(
+            employeeId,
+            sid,
+            await CreateAuthorizationService(("leaves.read", "Self"))
+                .GetEffectiveAuthorizationAsync(employeeId));
+
+        Assert.False(result);
+        repository.Verify(item => item.RevokeSessionsAsync(
+            employeeId,
+            now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task CreateLeaveProposal_PersistsOnlyPendingActionWithTypedPayload()
     {
         var employeeId = Guid.NewGuid();
