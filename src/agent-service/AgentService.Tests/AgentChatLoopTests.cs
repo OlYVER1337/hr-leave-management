@@ -23,6 +23,10 @@ public sealed class AgentChatLoopTests
         var today = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
             "get_today");
+        var calendar = AIFunctionFactory.Create(
+            (string startDate, string endDate) =>
+                """{"status":"ok","workingDays":1,"overlapping":[]}""",
+            "check_working_day_calendar");
         var window = AIFunctionFactory.Create(
             (string startDate, string endDate) => """{"status":"ok","workingDays":1,"returnDate":"2026-12-03","overlapping":[]}""",
             "check_my_leave_window");
@@ -45,7 +49,7 @@ public sealed class AgentChatLoopTests
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Xin chào.")));
             });
-        var factory = new FakeMcpSessionFactory(proposal, balance, today, window);
+        var factory = new FakeMcpSessionFactory(proposal, balance, today, calendar, window);
         var loop = CreateLoop(chatClient.Object, factory, new AgentHostOptions());
 
         var result = await loop.RunAsync(
