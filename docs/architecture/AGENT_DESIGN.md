@@ -74,7 +74,7 @@ Agent hiện công bố **5 tool**. Hai tool tra lịch chuyển ngày ISO sang 
 - Nếu chỉ tra cứu ngày làm việc/ngày nghỉ theo lịch HR, LLM gọi check_working_day_calendar với ngày ISO; công cụ này cho phép tra cứu ngày trong quá khứ.
 - Nếu người dùng đang dự định nghỉ và nêu số ngày nghỉ, LLM gọi check_my_leave_window với startDate ISO + workingDays; Leave Service tính endDate theo lịch HR.
 - Nếu người dùng đang dự định nghỉ và nêu sẵn ngày bắt đầu/kết thúc, LLM chuẩn hóa hai ngày ISO rồi gọi check_my_leave_window; ngày bắt đầu phải từ hôm nay trở đi.
-- Kết quả cần giữ phân bổ theo năm trong workingDaysByYear để kiểm tra số dư đúng từng năm; returnDate là ngày làm việc tiếp theo sau kỳ nghỉ.
+- Giữ phân bổ theo năm trong workingDaysByYear để Leave Service kiểm tra số dư đúng từng năm; Agent không tự kết luận còn đủ phép hay không. returnDate là ngày làm việc tiếp theo sau kỳ nghỉ.
 - Leave Service check-window xử lý lịch trong một lần gọi, tối đa 366 ngày lịch; Agent không chia đoạn hoặc tự ghép kết quả.
 - propose_create_leave_request phải tự kiểm tra lại dữ liệu tại thời điểm tạo PendingAction; không tin kết quả tool trước đó hoặc kết quả do LLM tự tính.
 
