@@ -14,7 +14,10 @@ public sealed class AgentSessionMiddlewareTests
     public async Task InvokeAsync_RejectsRevokedOrUnauthorizedAgentSession(
         HttpStatusCode hrStatusCode)
     {
-        var httpClient = new HttpClient(new FixedResponseHandler(hrStatusCode));
+        using var httpClient = new HttpClient(new FixedResponseHandler(hrStatusCode))
+        {
+            BaseAddress = new Uri("http://hr-service")
+        };
         var middleware = new AgentSessionMiddleware(
             _ => Task.CompletedTask,
             new FixedHttpClientFactory(httpClient),
