@@ -144,7 +144,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.CheckMyLeaveWindowAsync(
-            "2026-12-02", workingDays: 2, endDateText: null, CancellationToken.None);
+            "2026-12-02", workingDays: 2, endDateText: null, cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
@@ -207,7 +207,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.CheckMyLeaveWindowAsync(
-            "ngày mai", workingDays: null, endDateText: "2026-12-04", CancellationToken.None);
+            "ngày mai", workingDays: null, endDateText: "2026-12-04", cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
