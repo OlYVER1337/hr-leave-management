@@ -278,6 +278,14 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(calendarMessage));
                     }
 
+                    if (call.Name == "check_my_leave_window" &&
+                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
+                    {
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(overlapMessage));
+                    }
+
                 }
 
                 messages.Add(new ChatMessage(
