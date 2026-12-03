@@ -1326,13 +1326,21 @@ public sealed class AgentChatLoopTests
                 toolInvocations++;
                 if (toolInvocations <= 2)
                 {
-                    throw new HttpRequestException(
-                        "temporary downstream failure",
-                        null,
-                        HttpStatusCode.ServiceUnavailable);
+                    var errorPayload = JsonSerializer.Serialize(new
+                    {
+                        status = "error",
+                        code = "downstream_upstream_error",
+                        message = "Dịch vụ cần thiết hiện không khả dụng."
+                    });
+                    using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+                    {
+                        isError = false,
+                        content = new[] { new { type = "text", text = errorPayload } }
+                    }));
+                    return (object)document.RootElement.Clone();
                 }
 
-                return """{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""";
+                return (object)"""{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""";
             },
             "get_today");
 
