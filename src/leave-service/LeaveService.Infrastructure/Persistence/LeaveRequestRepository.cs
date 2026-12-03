@@ -175,7 +175,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
                     item.EndDate >= startDate,
             cancellationToken);
         if (overlaps)
-            throw new LeaveConflictException(
+            throw new LeaveRequestOverlapException(
                 "The requested dates overlap another pending or approved leave request.");
     }
 
