@@ -1193,7 +1193,7 @@ public sealed class AgentChatLoopTests
             chatClient,
             sessionFactory,
             options,
-            timeProvider ?? TimeProvider.System,
+            new AgentPromptBuilder(timeProvider ?? TimeProvider.System),
             NullLogger<AgentChatLoop>.Instance);
 
     private static Mock<IChatClient> CreateChatClient(ChatResponse response)
