@@ -24,6 +24,15 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void ProposeCreateLeaveRequest_UsesCanonicalLeaveTypeCodeParameter()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
+        Assert.NotNull(method);
+        Assert.Equal("leaveTypeCode", method!.GetParameters()[0].Name);
+        Assert.Equal(typeof(string), method.GetParameters()[0].ParameterType);
+    }
+
+    [Fact]
     public void ExposesOnlyTheFiveApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)

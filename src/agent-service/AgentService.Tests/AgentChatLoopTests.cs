@@ -15,7 +15,7 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_ExposesProposalToolToLanguageModel()
     {
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
                 """{"status":"awaiting_confirmation"}""",
             "propose_create_leave_request");
         var balance = AIFunctionFactory.Create(
@@ -489,7 +489,7 @@ public sealed class AgentChatLoopTests
     {
         var proposalCalls = 0;
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
             {
                 proposalCalls++;
                 return """{"status":"awaiting_confirmation"}""";
@@ -518,10 +518,10 @@ public sealed class AgentChatLoopTests
     {
         var proposalCalls = 0;
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
             {
                 proposalCalls++;
-                Assert.Equal("Nghỉ ốm", leaveTypeName);
+                Assert.Equal("SICK", leaveTypeCode);
                 Assert.Equal("ngày mai", startDate);
                 Assert.Equal("ngày kia", endDate);
                 Assert.Equal("bị ốm", reason);
@@ -535,7 +535,7 @@ public sealed class AgentChatLoopTests
             "propose_create_leave_request",
             new Dictionary<string, object?>
             {
-                ["leaveTypeName"] = "Nghỉ ốm",
+                ["leaveTypeCode"] = "SICK",
                 ["startDate"] = "ngày mai",
                 ["endDate"] = "ngày kia",
                 ["reason"] = "bị ốm"
@@ -561,10 +561,10 @@ public sealed class AgentChatLoopTests
         var proposalCalls = 0;
         const string actionId = "674faee8-c0c8-41d6-bc75-f427458c983d";
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
             {
                 proposalCalls++;
-                Assert.Equal("Nghỉ phép năm", leaveTypeName);
+                Assert.Equal("ANNUAL", leaveTypeCode);
                 Assert.Equal("ngày mai", startDate);
                 Assert.Equal("10/12", endDate);
                 Assert.Equal("bị ốm", reason);
@@ -584,7 +584,7 @@ public sealed class AgentChatLoopTests
             "propose_create_leave_request",
             new Dictionary<string, object?>
             {
-                ["leaveTypeName"] = "Nghỉ phép năm",
+                ["leaveTypeCode"] = "ANNUAL",
                 ["startDate"] = "ngày mai",
                 ["endDate"] = "10/12",
                 ["reason"] = "bị ốm"
@@ -617,7 +617,7 @@ public sealed class AgentChatLoopTests
     {
         IReadOnlyList<ChatMessage>? secondTurnMessages = null;
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
                 """{"status":"error","code":"insufficient_balance","message":"Số dư phép năm không đủ cho 7 ngày làm việc."}""",
             "propose_create_leave_request");
         var chatClient = new Mock<IChatClient>();
@@ -637,7 +637,7 @@ public sealed class AgentChatLoopTests
                         "propose_create_leave_request",
                         new Dictionary<string, object?>
                         {
-                            ["leaveTypeName"] = "Nghỉ phép năm",
+                            ["leaveTypeCode"] = "ANNUAL",
                             ["startDate"] = "2026-12-02",
                             ["endDate"] = "2026-12-10",
                             ["reason"] = "bị ốm"
@@ -1393,7 +1393,7 @@ public sealed class AgentChatLoopTests
     {
         var proposalInvocations = 0;
         Func<string, string, string, string, string> proposalHandler =
-            (leaveTypeName, startDate, endDate, reason) =>
+            (leaveTypeCode, startDate, endDate, reason) =>
             {
                 proposalInvocations++;
                 throw new HttpRequestException(
@@ -1409,7 +1409,7 @@ public sealed class AgentChatLoopTests
             "propose_create_leave_request",
             new Dictionary<string, object?>
             {
-                ["leaveTypeName"] = "Nghỉ phép năm",
+                ["leaveTypeCode"] = "ANNUAL",
                 ["startDate"] = "2026-12-10",
                 ["endDate"] = "2026-12-11",
                 ["reason"] = "Việc gia đình"
@@ -1538,6 +1538,8 @@ public sealed class AgentChatLoopTests
         var systemPrompt = Assert.Single(sentMessages, message => message.Role == ChatRole.System).Text;
         Assert.Contains("Mọi tin nhắn hợp lệ đều phải đi qua LLM", systemPrompt);
         Assert.Contains("từ chối tự nhiên và không gọi bất kỳ tool nào", systemPrompt);
+        Assert.Contains("leaveTypeCode", systemPrompt);
+        Assert.Contains("không truyền tên hiển thị tiếng Việt", systemPrompt);
         return result;
     }
 

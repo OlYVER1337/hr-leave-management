@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text;
 using AgentService.Application;
 
 namespace AgentService.Api.Services;
@@ -15,13 +14,6 @@ public sealed class AgentDownstreamClient(
     ILogger<AgentDownstreamClient> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly IReadOnlyDictionary<string, string[]> LeaveTypeAliases =
-        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["ANNUAL"] = ["phep thuong nien", "annual leave"],
-            ["SICK"] = ["nghi benh", "om dau", "sick leave"],
-            ["UNPAID"] = ["nghi khong huong luong", "khong huong luong", "unpaid leave"]
-        };
     public string GetToday()
     {
         var today = VietnameseDateContext.Today(timeProvider);
@@ -154,13 +146,13 @@ public sealed class AgentDownstreamClient(
     }
 
     public async Task<string> ProposeCreateLeaveActionAsync(
-        string leaveTypeName,
+        string leaveTypeCode,
         string startDateText,
         string endDateText,
         string reason,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(leaveTypeName) ||
+        if (string.IsNullOrWhiteSpace(leaveTypeCode) ||
             !TryParseIsoDate(startDateText, out var startDate) ||
             !TryParseIsoDate(endDateText, out var endDate) ||
             string.IsNullOrWhiteSpace(reason) ||
@@ -178,7 +170,7 @@ public sealed class AgentDownstreamClient(
         if (typesError is not null)
             return typesError;
 
-        var matchingTypes = FindMatchingLeaveTypes(activeTypes ?? [], leaveTypeName);
+        var matchingTypes = FindLeaveTypesByCode(activeTypes ?? [], leaveTypeCode);
         if (matchingTypes.Length == 0)
         {
             return JsonSerializer.Serialize(new
@@ -310,20 +302,6 @@ public sealed class AgentDownstreamClient(
             DateTimeStyles.None,
             out date);
 
-    private static string NormalizeLeaveTypeName(string value)
-    {
-        var decomposed = value.Trim().Replace('đ', 'd').Replace('Đ', 'D')
-            .Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(decomposed.Length);
-        foreach (var character in decomposed)
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-                builder.Append(character);
-        }
-
-        return builder.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
-    }
-
     private async Task<(AgentLeaveType[]? Value, string? Error)> GetActiveLeaveTypesAsync(
         string authorization,
         CancellationToken cancellationToken)
@@ -347,24 +325,13 @@ public sealed class AgentDownstreamClient(
             .ToArray(), null);
     }
 
-    private static AgentLeaveType[] FindMatchingLeaveTypes(
+    private static AgentLeaveType[] FindLeaveTypesByCode(
         IEnumerable<AgentLeaveType> activeTypes,
-        string query)
-    {
-        var normalizedQuery = NormalizeLeaveTypeName(query);
-        if (normalizedQuery.Length == 0)
-        {
-            return [];
-        }
-
-        return activeTypes
-            .Where(item =>
-                NormalizeLeaveTypeName(item.Name).Contains(normalizedQuery, StringComparison.Ordinal) ||
-                NormalizeLeaveTypeName(item.Code).Contains(normalizedQuery, StringComparison.Ordinal) ||
-                (LeaveTypeAliases.TryGetValue(item.Code, out var aliases) &&
-                 aliases.Any(alias => alias.Contains(normalizedQuery, StringComparison.Ordinal))))
+        string code) =>
+        activeTypes
+            .Where(item => string.Equals(
+                item.Code, code.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToArray();
-    }
 
     private bool TryGetAuthorization(out string authorization)
     {

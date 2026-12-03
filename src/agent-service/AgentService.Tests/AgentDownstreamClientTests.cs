@@ -188,7 +188,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "nghỉ phép năm", "2026-11-30", "2026-12-01", "Kiểm thử ngày quá khứ", CancellationToken.None);
+            "ANNUAL", "2026-11-30", "2026-12-01", "Kiểm thử ngày quá khứ", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
@@ -207,7 +207,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "nghỉ ốm", "mai", "2026-12-04", "Bị bệnh", CancellationToken.None);
+            "SICK", "mai", "2026-12-04", "Bị bệnh", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
@@ -223,7 +223,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "nghỉ ốm",
+            "SICK",
             "2026-12-02",
             "2026-12-04",
             "Bị bệnh",
@@ -256,11 +256,11 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Theory]
-    [InlineData("phép thường niên", 1)]
-    [InlineData("ốm đau", 2)]
-    [InlineData("không hưởng lương", 3)]
-    public async Task ProposeCreateLeaveActionAsync_ResolvesNormalizedLeaveTypeAliases(
-        string leaveTypeName,
+    [InlineData("ANNUAL", 1)]
+    [InlineData("SICK", 2)]
+    [InlineData("UNPAID", 3)]
+    public async Task ProposeCreateLeaveActionAsync_ResolvesCanonicalLeaveTypeCodes(
+        string leaveTypeCode,
         int expectedLeaveTypeId)
     {
         var handler = CreateProposalHandler();
@@ -268,16 +268,41 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            leaveTypeName,
+            leaveTypeCode,
             "2026-12-02",
             "2026-12-04",
-            "Kiểm thử alias loại nghỉ",
+            "Kiểm thử mã loại nghỉ",
             CancellationToken.None);
 
         using var response = JsonDocument.Parse(result);
         Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
         using var validation = JsonDocument.Parse(handler.LeaveValidationBody!);
         Assert.Equal(expectedLeaveTypeId, validation.RootElement.GetProperty("leaveTypeId").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("Nghỉ ốm")]
+    [InlineData("ốm đau")]
+    [InlineData("phép thường niên")]
+    public async Task ProposeCreateLeaveActionAsync_RejectsDisplayNamesAndAliases(
+        string leaveTypeCode)
+    {
+        var handler = CreateProposalHandler();
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            leaveTypeCode,
+            "2026-12-02",
+            "2026-12-04",
+            "Kiểm thử mã không hợp lệ",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("leave_type_not_found", response.RootElement.GetProperty("code").GetString());
+        Assert.Null(handler.LeaveValidationBody);
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -296,7 +321,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "phép năm", "2026-12-02", "2026-12-10", "Nghỉ phép", CancellationToken.None);
+            "ANNUAL", "2026-12-02", "2026-12-10", "Nghỉ phép", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());

@@ -50,16 +50,16 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "Chuẩn bị đề xuất nghỉ phép khi đã xác định được loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ toàn bộ hội thoại. " +
         "Suy luận loại nghỉ từ ngữ cảnh/lý do khi đủ rõ (ví dụ nghỉ vì ốm là nghỉ ốm); hỏi lại chỉ khi loại nghỉ còn mơ hồ. " +
         "Gọi check_my_leave_window trước khi gọi công cụ này. " +
-        "Backend sẽ kiểm tra lại danh mục loại nghỉ, quyền, số dư, ngày làm việc và đơn trùng. " +
+        "Truyền mã loại nghỉ chuẩn của HR: ANNUAL, SICK hoặc UNPAID; không truyền tên hiển thị. Backend sẽ xác thực mã với danh mục loại nghỉ đang hoạt động và kiểm tra quyền, số dư, ngày làm việc, đơn trùng. " +
         "Công cụ chỉ tạo đề xuất chờ xác nhận, KHÔNG tạo đơn nghỉ thật. Người dùng phải xác nhận bằng nút trên thẻ.")]
     public Task<string> ProposeCreateLeaveRequest(
-        [Description("Tên loại nghỉ được suy luận hoặc nêu rõ từ hội thoại, ví dụ nghỉ phép năm, nghỉ ốm hoặc nghỉ không lương.")] string leaveTypeName,
+        [Description("Mã loại nghỉ chuẩn được suy luận từ hội thoại: ANNUAL (phép năm), SICK (nghỉ ốm), UNPAID (nghỉ không lương).")] string leaveTypeCode,
         [Description("Ngày bắt đầu theo định dạng ISO yyyy-MM-dd đã được kiểm tra.")] string startDate,
         [Description("Ngày kết thúc theo định dạng ISO yyyy-MM-dd đã được kiểm tra.")] string endDate,
         [Description("Lý do nghỉ do người dùng cung cấp.")] string reason,
         CancellationToken cancellationToken = default) =>
         downstreamClient.ProposeCreateLeaveActionAsync(
-            leaveTypeName,
+            leaveTypeCode,
             startDate,
             endDate,
             reason,
