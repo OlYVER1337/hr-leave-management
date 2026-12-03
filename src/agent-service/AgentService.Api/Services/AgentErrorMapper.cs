@@ -1,4 +1,4 @@
-using System.Net;
+using Google.GenAI;
 
 namespace AgentService.Api.Services;
 
@@ -18,32 +18,19 @@ internal static class AgentErrorMapper
 
     internal static bool IsTransient(Exception exception)
     {
-        foreach (var item in EnumerateExceptions(exception))
+        if (EnumerateExceptions(exception).Any(item =>
+                item is TimeoutException or OperationCanceledException))
         {
-            if (item is TimeoutException or TaskCanceledException)
-            {
-                return true;
-            }
-
-            if (item is not HttpRequestException httpException)
-            {
-                continue;
-            }
-
-            if (httpException.StatusCode is null)
-            {
-                // Lỗi kết nối không nhận được HTTP response, ví dụ socket/network failure.
-                return true;
-            }
-
-            var statusCode = (int)httpException.StatusCode.Value;
-            if (statusCode is 408 or 429 or >= 500 and <= 599)
-            {
-                return true;
-            }
+            return true;
         }
 
-        return false;
+        var statusCode = FindHttpStatusCode(exception);
+        if (statusCode.HasValue)
+        {
+            return statusCode.Value is 408 or 429 or >= 500 and <= 599;
+        }
+
+        return EnumerateExceptions(exception).Any(item => item is HttpRequestException);
     }
 
     internal static string GetFailureCode(Exception exception) =>
@@ -80,31 +67,33 @@ internal static class AgentErrorMapper
             return FailureClassification.Timeout;
         }
 
-        var httpException = chain.OfType<HttpRequestException>().FirstOrDefault();
-        if (httpException is null)
+        var statusCode = FindHttpStatusCode(exception);
+        if (statusCode.HasValue)
         {
-            return FailureClassification.InternalError;
+            return statusCode.Value switch
+            {
+                408 => FailureClassification.Timeout,
+                429 => FailureClassification.RateLimited,
+                >= 500 and <= 599 => FailureClassification.UpstreamError,
+                _ => FailureClassification.InternalError
+            };
         }
 
-        if (httpException.StatusCode is null)
-        {
-            return FailureClassification.UpstreamError;
-        }
-
-        var statusCode = (int)httpException.StatusCode.Value;
-        return statusCode switch
-        {
-            408 => FailureClassification.Timeout,
-            429 => FailureClassification.RateLimited,
-            >= 500 and <= 599 => FailureClassification.UpstreamError,
-            _ => FailureClassification.InternalError
-        };
+        return chain.Any(item => item is HttpRequestException)
+            ? FailureClassification.UpstreamError
+            : FailureClassification.InternalError;
     }
 
     private static int? FindHttpStatusCode(Exception exception) =>
         EnumerateExceptions(exception)
-            .OfType<HttpRequestException>()
-            .Select(item => item.StatusCode is null ? null : (int?)item.StatusCode.Value)
+            .Select(item => item switch
+            {
+                Google.GenAI.ClientError clientError => (int?)clientError.StatusCode,
+                Google.GenAI.ServerError serverError => (int?)serverError.StatusCode,
+                HttpRequestException httpException when httpException.StatusCode.HasValue =>
+                    (int?)httpException.StatusCode.Value,
+                _ => null
+            })
             .FirstOrDefault(value => value.HasValue);
 
     private static IEnumerable<Exception> EnumerateExceptions(Exception exception)
