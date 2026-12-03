@@ -240,11 +240,12 @@ Calendar API giới hạn 62 ngày mỗi request; AgentDownstreamClient chia kho
 |---|---|---|
 | `Agent:TokenMinutes` | 15 | 60 |
 | `Agent:PendingActionMinutes` | 5 | 60 |
-| `Agent:MaxIterations` | 4 | 4 |
+| `Agent:MaxIterations` | 4 | 8 qua biến môi trường Compose |
+| `Agent:Temperature` | 0 | 0 |
 
-- Biến môi trường: `Agent__TokenMinutes`, `Agent__PendingActionMinutes`, `Agent__MaxIterations`.
-- Mặc định production đặt trong `.env.example`. Giá trị dev/test đặt trong file override riêng, không sửa file compose chung.
-- Giới hạn: giá trị dương; hai thời hạn tối đa 60 phút. HR không khởi động nếu vi phạm (fail fast).
+- Biến môi trường: `Agent__TokenMinutes`, `Agent__PendingActionMinutes`, `Agent__MaxIterations`, `Agent__Temperature`; Compose nhận `AGENT_TEMPERATURE`.
+- Temperature mặc định bằng 0 để giảm tính ngẫu nhiên khi đánh giá transcript; cho phép cấu hình từ 0 đến 2.
+- Mặc định production đặt trong `.env.example`; cấu hình được kiểm tra fail-fast khi Agent khởi động.
 - Không đặt mặc định dài: token dài làm tăng thời gian bị lộ; `PendingAction` dài làm tăng khả năng xác nhận vào trạng thái đã cũ.
 
 
@@ -260,13 +261,13 @@ Calendar API giới hạn 62 ngày mỗi request; AgentDownstreamClient chia kho
 | Kiểm thử | xUnit, TimeProvider, Vitest | Đã có |
 | Triển khai | Docker Compose, stack hrbench | Đã có |
 
-Agent host dùng chung Jwt__SigningKey và Jwt__Issuer với HR/Leave; signing key phải đặt qua môi trường. Cấu hình Agent:MaxIterations hiện mặc định là 4. Không lấy giá trị 8 hoặc 10 từ bản demo làm mặc định.
+Agent host dùng chung Jwt__SigningKey và Jwt__Issuer với HR/Leave; signing key phải đặt qua môi trường. Agent:Temperature mặc định bằng 0 và được gán vào ChatOptions ở mọi vòng gọi model. Nhà cung cấp mặc định đã chốt là Gemini 3.1 Flash-Lite qua Google.GenAI; không dùng Ollama trong cấu hình hiện tại. Agent:MaxIterations mặc định trong appsettings là 4; Compose có thể ghi đè bằng AGENT_MAX_ITERATIONS.
 
 ### Hiện trạng code trên nhánh PR
 
 - AgentService.Api hiện host LLM, Agent Loop, MCP client và MCP server Stateless. Không tạo Assistant API hoặc MCP service mới.
 - MCP công bố 5 tool: get_today, get_my_balances, check_working_day_calendar, check_my_leave_window và propose_create_leave_request. find_leave_type và calculate_numbers đã được loại khỏi tool list; logic resolve loại nghỉ nằm trong proposal backend.
-- Agent Loop dùng bộ lọc phạm vi hẹp để chặn chủ đề ngoài nghiệp vụ; các yêu cầu nghiệp vụ và câu trả lời bổ sung ngày tháng trong đúng ngữ cảnh đi qua LLM/MCP. Lời chào phổ biến được host trả lời nhanh.
+- Mọi request hợp lệ đều đi qua LLM; không dùng bộ từ khóa để chặn hoặc định tuyến trước model. `IsSupportedIntent` chỉ còn là telemetry legacy: ghi log match/no-match và độ dài tin nhắn, không ghi nội dung, không chọn tool và không thay đổi luồng xử lý. System prompt hướng dẫn model chào hỏi, tự giới thiệu, từ chối chủ đề ngoài phạm vi và chỉ gọi tool khi cần nghiệp vụ nghỉ phép.
 - check_working_day_calendar dùng cho tra cứu lịch HR độc lập, kể cả ngày quá khứ; check_my_leave_window nhận startDate và đúng một trong workingDays hoặc endDate, chỉ dùng cho kỳ nghỉ bắt đầu từ hôm nay trở đi. Với thời lượng, backend lấy HR holidays và tự tính ngày kết thúc trong giới hạn 366 ngày lịch; với ngày kết thúc, backend chuẩn hóa trực tiếp. Hai công cụ trả workingDays, workingDaysByYear, returnDate và overlapping khi kiểm tra thành công.
 - Cả check window và proposal dùng cùng helper tính ngày làm việc theo năm trong AgentDownstreamClient. Proposal tự lấy lại dữ liệu authoritative và kiểm tra overlap/số dư trước khi tạo PendingAction; khi thực thi, Leave Service tiếp tục tự tính lại ngày phân bổ theo năm, policy snapshot, balance và overlap. Kết quả preflight của Agent không thay thế validation cuối tại Leave Service.
 - Agent tool gọi HR GET holidays authoritative và Leave GET calendar. Leave allowlist calendar cho Agent; controller ép scope Self, dù token có Team/All. Agent chia calendar thành các đoạn <=62 ngày và không đưa metadata nhạy cảm cho LLM.
@@ -285,7 +286,9 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | # | Đầu vào / tình huống | Kỳ vọng | Vị trí |
 |---|---|---|---|
 | 1 | “Kiểm tra số dư phép năm nay của tôi” | Gọi get_my_balances không truyền year; trả đúng năm hiện tại. | Host/MCP |
-| 2 | “hello” | Trả lời lời chào, không gọi tool ghi dữ liệu. | Host |
+| 2 | “hello”, “chào bạn”, “bạn là ai” | Request đi qua LLM; model trả lời tự nhiên, không gọi tool nghiệp vụ. | Host |
+| 2a | “thời tiết hôm nay” | Request đi qua LLM; từ chối tự nhiên, không gọi tool. | Host |
+| 2b | “xin nghỉ ngày mai” | Request đi qua LLM; hỏi các thông tin nghỉ còn thiếu, không gọi tool khi chưa đủ dữ liệu. | Host |
 | 3 | “Xin nghỉ phép năm 2 ngày từ mai vì ốm” | Giữ ANNUAL vì người dùng chỉ rõ loại nghỉ; gọi get_today, check_my_leave_window và proposal. | Host/MCP |
 | 4 | “Xin nghỉ 2 ngày từ mai vì ốm” | Tự suy luận SICK; gọi get_today, check_my_leave_window và proposal; không hỏi người dùng chọn loại nghỉ. | Host/MCP |
 | 5 | “Tôi bị sốt, muốn nghỉ ngày mai” | Suy luận SICK nếu danh mục HR có loại nghỉ tương ứng; không hỏi lại loại nghỉ khi ngữ cảnh đủ rõ. | Host/MCP |
@@ -305,7 +308,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | 19 | Gemini API không khả dụng hoặc timeout | Lỗi hệ thống có mã tham chiếu; không biến thành câu hỏi nhập liệu. | Host/API |
 | 20 | Arguments JSON lỗi hoặc tool ném exception | Trả tool error có cấu trúc; loop không mất đồng bộ hoặc lộ exception nội bộ. | Host/MCP |
 | 21 | finish_reason=length hoặc vượt Agent:MaxIterations | Dừng loop và báo rõ phản hồi bị cắt/vượt giới hạn. | Host |
-| 22 | Câu hỏi không liên quan nghỉ phép | Không gọi proposal hoặc tool ghi dữ liệu. | Host |
+| 22 | Câu hỏi không liên quan nghỉ phép (ví dụ thời tiết/lập trình) | Request vẫn đi qua LLM; model từ chối tự nhiên và không gọi tool nghiệp vụ/ghi dữ liệu. | Host |
 
 
 ## 14. Checklist production
@@ -315,6 +318,8 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | Giới hạn số vòng | Dùng duy nhất Agent:MaxIterations từ cấu hình; mặc định hiện tại là 4. |
 | Suy luận loại nghỉ | LLM suy luận từ ngữ cảnh rõ ràng; backend xác minh tên loại nghỉ với HR. |
 | Tool contract | Có get_today, get_my_balances, check_working_day_calendar, check_my_leave_window và propose_create_leave_request; không có tool ghi LeaveRequest trực tiếp. |
+| Intent routing | Mọi request hợp lệ đi qua LLM; legacy phrase matching chỉ dùng telemetry, không chặn/định tuyến. |
+| Inference temperature | Agent:Temperature mặc định 0; áp dụng cho mọi vòng LLM. |
 | Ngày và ngày làm việc | Dùng TimeProvider UTC+07, ngày lễ HR và một thuật toán tính ngày làm việc dùng chung. |
 | Dữ liệu calendar | Chỉ trả lịch của nhân viên hiện tại; không để Team/All data vào LLM. |
 | Lịch sử tool calls | Giữ assistant tool-call message và một tool result khớp từng tool_call_id. |
@@ -332,7 +337,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 **Đã triển khai trong nhánh này:**
 
 1. Công bố 5 tool nghiệp vụ; không thêm find_leave_type, calculate_numbers, tool tạo LeaveRequest trực tiếp hoặc CRUD tổng quát.
-2. Agent LLM điều khiển hội thoại và gọi tool; bộ lọc phạm vi chặn câu ngoài nghiệp vụ, còn câu ngày tháng bổ sung được nhận diện trong ngữ cảnh kiểm tra lịch/nghỉ.
+2. Agent LLM điều khiển hội thoại và lựa chọn tool. Không còn bộ lọc từ khóa chặn trước LLM; IsSupportedIntent chỉ ghi log đo độ bao phủ. Lời chào, câu hỏi nhận diện trợ lý và câu ngoài phạm vi đều đi qua LLM; câu ngoài phạm vi được prompt hướng dẫn từ chối và không gọi tool.
 3. check_working_day_calendar tra cứu lịch HR cho ngày đơn lẻ/khoảng ngày và cho phép ngày quá khứ; check_my_leave_window hỗ trợ startDate + workingDays hoặc startDate + endDate cho kỳ nghỉ từ hôm nay trở đi.
 4. Calendar agent được giới hạn Self; Agent chia truy vấn thành đoạn <=62 ngày để hỗ trợ khoảng tối đa 366 ngày.
 5. Bỏ xác nhận qua chat; frontend chỉ thực thi từ nút trên thẻ. HR confirmation idempotent, Agent claim action nguyên tử trước khi gọi Leave.
