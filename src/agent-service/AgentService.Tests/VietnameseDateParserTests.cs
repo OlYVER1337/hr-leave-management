@@ -35,6 +35,20 @@ public sealed class VietnameseDateParserTests
         Assert.Equal(DateOnly.Parse(expected), date.Date);
     }
 
+    [Theory]
+    [InlineData("thứ 6 tuần tới", "2026-12-11")]
+    [InlineData("thứ sáu tuần toi", "2026-12-11")]
+    [InlineData("hết tuần này", "2026-12-06")]
+    [InlineData("cuối tuần này", "2026-12-06")]
+    [InlineData("tomorrow", "2026-12-02")]
+    [InlineData("mốt", "2026-12-03")]
+    public void ExtractDates_ResolvesWeekAliasesAndRelativeEnglishDates(string input, string expected)
+    {
+        var date = Assert.Single(VietnameseDateParser.ExtractDates(input, Today));
+
+        Assert.Equal(DateOnly.Parse(expected), date.Date);
+    }
+
     [Fact]
     public void ExtractDates_IgnoresImpossibleCalendarDate()
     {
