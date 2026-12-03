@@ -17,12 +17,15 @@ internal static class AgentResponseProtector
     private static readonly string[] InternalMetadataMarkers =
     [
         "awaiting_confirmation",
+        "arguments",
         "tool_call_id",
         "expiresAtUtc",
         "expiresAt",
         "actionId",
         "actionStatus",
         "leaveTypeId",
+        "startDate",
+        "endDate",
         "FunctionCallContent",
         "AIFunctionArguments",
         "AgentChatLoopException",
@@ -227,7 +230,7 @@ internal static class AgentResponseProtector
         foreach (var token in text.Split(TokenSeparators, StringSplitOptions.RemoveEmptyEntries))
         {
             var candidate = token.Trim('.', ':', '=', '!', '?');
-            var hasZuluSuffix = candidate.EndsWith('Z', StringComparison.OrdinalIgnoreCase);
+            var hasZuluSuffix = candidate.EndsWith("Z", StringComparison.OrdinalIgnoreCase);
             if (!hasZuluSuffix && !HasExplicitUtcOffset(candidate))
             {
                 continue;
@@ -236,7 +239,7 @@ internal static class AgentResponseProtector
             if (DateTimeOffset.TryParse(
                     candidate,
                     CultureInfo.InvariantCulture,
-                    DateTimeStyles.RoundtripKind,
+                    DateTimeStyles.None,
                     out _))
             {
                 return true;
