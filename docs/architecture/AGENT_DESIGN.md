@@ -309,6 +309,9 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | 20 | Arguments JSON lỗi hoặc tool ném exception | Trả tool error có cấu trúc; loop không mất đồng bộ hoặc lộ exception nội bộ. | Host/MCP |
 | 21 | finish_reason=length hoặc vượt Agent:MaxIterations | Dừng loop và báo rõ phản hồi bị cắt/vượt giới hạn. | Host |
 | 22 | Câu hỏi không liên quan nghỉ phép (ví dụ thời tiết/lập trình) | Request vẫn đi qua LLM; model từ chối tự nhiên và không gọi tool nghiệp vụ/ghi dữ liệu. | Host |
+| 23 | Gemini trả HTTP 429 hoặc 5xx | Retry tối đa 2 lần (tổng 3 lần gọi); sau đó trả `rate_limited` hoặc `upstream_error` và mã tham chiếu khi phù hợp. | Host/API |
+| 24 | Gemini hoặc downstream tool timeout | Retry tối đa 2 lần nếu là LLM/tool chỉ đọc; sau đó trả `timeout`. Không retry khi caller chủ động hủy request. | Host/MCP |
+| 25 | Tool chỉ đọc trả mã lỗi tạm thời dạng JSON; tool ghi trả lỗi | Tool đọc retry 2 lần nếu mã thuộc allowlist; lỗi nghiệp vụ không retry; `propose_create_leave_request` không retry để tránh tạo đề xuất trùng. | Host/MCP |
 
 
 ## 14. Checklist production
