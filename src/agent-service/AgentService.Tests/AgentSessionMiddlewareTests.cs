@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Claims;
 using AgentService.Api.Middleware;
 using Microsoft.AspNetCore.Http;
@@ -27,6 +26,7 @@ public sealed class AgentSessionMiddlewareTests
                 authenticationType: "test"))
         };
         context.Request.Headers.Authorization = "Bearer agent-access-token";
+        context.Response.Body = new MemoryStream();
 
         await middleware.InvokeAsync(context);
 
