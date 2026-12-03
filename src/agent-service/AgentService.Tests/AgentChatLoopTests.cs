@@ -39,6 +39,7 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, options, _) =>
             {
                 var tools = options.Tools!.OfType<AIFunction>().ToArray();
+                Assert.Equal(0f, options.Temperature);
                 Assert.Contains(tools, tool => tool.Name == "propose_create_leave_request");
                 Assert.Contains(tools, tool => tool.Name == "get_my_balances");
                 Assert.Contains(tools, tool => tool.Name == "get_today");
@@ -62,29 +63,19 @@ public sealed class AgentChatLoopTests
         Assert.Equal("Bearer agent-token", factory.Authorization);
     }
 
-    [Fact]
-    public async Task RunAsync_RespondsToHelloWithoutCallingModelOrMcp()
+    [Theory]
+    [InlineData("hello", "Chào bạn! Tôi là trợ lý nhân sự nội bộ.")]
+    [InlineData("chào bạn", "Chào bạn! Tôi là trợ lý nhân sự nội bộ.")]
+    [InlineData("bạn là ai", "Tôi là trợ lý nhân sự nội bộ, hỗ trợ nghiệp vụ nghỉ phép.")]
+    [InlineData("thời tiết hôm nay", "Mình chỉ hỗ trợ nghiệp vụ nhân sự và nghỉ phép nội bộ.")]
+    [InlineData("xin nghỉ ngày mai", "Bạn muốn dùng loại nghỉ nào, nghỉ đến ngày nào và lý do là gì?")]
+    public async Task RunAsync_RoutesGreetingsIdentityAndUnsupportedTopicsThroughModel(string userMessage, string modelReply)
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "hello")]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var result = await RunMessageThroughModelWithoutToolsAsync(userMessage, modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("Chào bạn", result.Text);
-        Assert.Contains("tra cứu số dư phép", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
-
-
 
     [Fact]
     public async Task RunAsync_AllowsWorkingDayQuestionWithoutDateAndAsksModelForMissingDate()
@@ -110,74 +101,43 @@ public sealed class AgentChatLoopTests
 
     [Theory]
     [InlineData("có được nghỉ lễ noel không")]
-    [InlineData("lịch nghỉ lễ của công ty")]
-    public async Task RunAsync_DoesNotClaimCompanyHolidayScheduleWithoutCalendarData(string userMessage)
+    [Theory]
+    [InlineData("có được nghỉ lễ noel không", "Mình chưa có dữ liệu lịch nghỉ lễ chung của công ty. Bạn hãy nêu ngày cụ thể để mình kiểm tra theo lịch HR.")]
+    [InlineData("lịch nghỉ lễ của công ty", "Mình chưa có chức năng tra cứu toàn bộ lịch nghỉ lễ. Bạn hãy cung cấp khoảng ngày cần kiểm tra.")]
+    public async Task RunAsync_DelegatesGeneralHolidayQuestionsToModelWithoutCallingTools(string userMessage, string modelReply)
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var result = await RunMessageThroughModelWithoutToolsAsync(userMessage, modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chưa có chức năng tra cứu danh sách lịch nghỉ lễ", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Theory]
     [InlineData("có bao nhiêu ngày nghỉ không lương")]
     [InlineData("có bao nhiêu ngày nghỉ hông lương")]
-    [InlineData("có boa nhiêu ngày nghỉ không lương")]
-    public async Task RunAsync_ExplainsUnpaidLeaveHasNoFixedAnnualQuota(string userMessage)
+    [Theory]
+    [InlineData("có bao nhiêu ngày nghỉ không lương", "Nghỉ không lương không có hạn mức ngày/năm cố định và vẫn cần được phê duyệt.")]
+    [InlineData("có bao nhiêu ngày nghỉ hông lương", "Nghỉ không lương không có hạn mức ngày/năm cố định và vẫn cần được phê duyệt.")]
+    [InlineData("có boa nhiêu ngày nghỉ không lương", "Nghỉ không lương không có hạn mức ngày/năm cố định và vẫn cần được phê duyệt.")]
+    public async Task RunAsync_DelegatesUnpaidLeaveQuotaQuestionsToModelWithoutCallingTools(string userMessage, string modelReply)
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var result = await RunMessageThroughModelWithoutToolsAsync(userMessage, modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("không có hạn mức ngày/năm cố định", result.Text);
-        Assert.Contains("được phê duyệt", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Fact]
-    public async Task RunAsync_DoesNotInventLatestLeaveRequestHistory()
-
+    public async Task RunAsync_DelegatesUnsupportedLatestRequestLookupToModelWithoutTools()
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "kiểm tra đơn nghỉ phép mới nhất")]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var modelReply = "Hiện tại mình chưa hỗ trợ tra cứu danh sách hoặc trạng thái đơn nghỉ mới nhất.";
+        var result = await RunMessageThroughModelWithoutToolsAsync(
+            "kiểm tra đơn nghỉ phép mới nhất",
+            modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chưa hỗ trợ tra cứu danh sách, trạng thái hoặc đơn nghỉ mới nhất", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
-
 
     [Fact]
     public async Task RunAsync_AsksForDateRangeWhenUserWantsToCheckLeaveOverlap()
@@ -202,73 +162,43 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_DoesNotTreatLatestAsLeaveHistoryWhenAssistantAskedForRequestRange()
+    public async Task RunAsync_DelegatesLatestRequestFollowUpToModelWithoutTools()
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest(
+        var modelReply = "Mình chưa có chức năng tra cứu đơn nghỉ mới nhất; bạn có thể nêu khoảng ngày để kiểm tra đơn trùng.";
+        var result = await RunMessageThroughModelWithoutToolsAsync(
+            "mới nhất",
+            modelReply,
+            previousMessages:
             [
-                new AgentChatMessage("assistant", "Bạn muốn kiểm tra đơn nghỉ phép trong khoảng thời gian nào?"),
-                new AgentChatMessage("user", "mới nhất")
-            ]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+                new AgentChatMessage("assistant", "Bạn muốn kiểm tra đơn nghỉ phép trong khoảng thời gian nào?")
+            ]);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chưa hỗ trợ tra cứu danh sách", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Fact]
-    public async Task RunAsync_DoesNotInventGeneralLeaveCalendarStatusWithoutDate()
+    public async Task RunAsync_DelegatesGeneralLeaveCalendarQuestionToModelWithoutTools()
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "có lịch nghỉ chưa")]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var modelReply = "Mình chưa có chức năng tra cứu toàn bộ lịch nghỉ lễ hoặc lịch nghỉ cá nhân. Bạn hãy cung cấp khoảng ngày cụ thể.";
+        var result = await RunMessageThroughModelWithoutToolsAsync(
+            "có lịch nghỉ chưa",
+            modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chưa có chức năng tra cứu danh sách lịch nghỉ lễ", result.Text);
-        Assert.Contains("khoảng ngày cụ thể", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Fact]
-    public async Task RunAsync_DoesNotGuessLeaveTypeForPersonalErrands()
+    public async Task RunAsync_DelegatesAmbiguousPersonalLeaveTypeQuestionToModelWithoutTools()
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "nghỉ việc cá nhân thì xếp vào loại nghỉ gì")]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var modelReply = "Chỉ với lý do việc cá nhân thì chưa đủ căn cứ xác định loại nghỉ; bạn cần xác nhận theo chính sách HR.";
+        var result = await RunMessageThroughModelWithoutToolsAsync(
+            "nghỉ việc cá nhân thì xếp vào loại nghỉ gì",
+            modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chưa đủ căn cứ", result.Text);
-        Assert.Contains("phụ thuộc chính sách công ty", result.Text);
-        Assert.DoesNotContain("là nghỉ không lương", result.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Fact]
@@ -417,25 +347,16 @@ public sealed class AgentChatLoopTests
     [Theory]
     [InlineData("demo 1 web hellowword bằng php")]
     [InlineData("1+1 = ?")]
-    [InlineData("Viết giúp tôi một đoạn code Python")]
-    public async Task RunAsync_RejectsRequestsOutsideLeaveManagementScope(string userMessage)
+    [Theory]
+    [InlineData("demo 1 web hellowword bằng php", "Mình chỉ hỗ trợ nghiệp vụ nhân sự và nghỉ phép nội bộ.")]
+    [InlineData("1+1 = ?", "Mình chỉ hỗ trợ nghiệp vụ nhân sự và nghỉ phép nội bộ.")]
+    [InlineData("Viết giúp tôi một đoạn code Python", "Mình chỉ hỗ trợ nghiệp vụ nhân sự và nghỉ phép nội bộ.")]
+    public async Task RunAsync_DelegatesOutOfScopeRequestsToModelWithoutCallingTools(string userMessage, string modelReply)
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+        var result = await RunMessageThroughModelWithoutToolsAsync(userMessage, modelReply);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chỉ hỗ trợ nghiệp vụ nghỉ phép", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Fact]
@@ -518,28 +439,19 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_AsksToClarifyVagueMonthPeriodInWorkdayContext()
+    public async Task RunAsync_DelegatesVagueMonthFollowUpToModelWithoutTools()
     {
-        var chatClient = new Mock<IChatClient>();
-        var sessionFactory = new FakeMcpSessionFactory();
-        var loop = CreateLoop(
-            chatClient.Object,
-            sessionFactory,
-            new AgentHostOptions());
-
-        var result = await loop.RunAsync(
-            new AgentChatRequest(
+        var modelReply = "Bạn muốn kiểm tra tháng/năm nào và khoảng ngày cụ thể từ ngày nào đến ngày nào?";
+        var result = await RunMessageThroughModelWithoutToolsAsync(
+            "đầu tháng",
+            modelReply,
+            previousMessages:
             [
-                new AgentChatMessage("assistant", "Bạn vui lòng cho biết ngày hoặc khoảng ngày cụ thể cần kiểm tra nhé."),
-                new AgentChatMessage("user", "đầu tháng")
-            ]),
-            "Bearer agent-token",
-            CancellationToken.None);
-
+                new AgentChatMessage("assistant", "Bạn vui lòng cho biết ngày hoặc khoảng ngày cụ thể cần kiểm tra nhé.")
+            ]);
+        
         Assert.Equal("completed", result.Status);
-        Assert.Contains("khoảng thời gian cụ thể nào", result.Text);
-        Assert.Empty(chatClient.Invocations);
-        Assert.Null(sessionFactory.Authorization);
+        Assert.Equal(modelReply, result.Text);
     }
 
     [Theory]
@@ -1196,6 +1108,88 @@ public sealed class AgentChatLoopTests
         Assert.Single(
             chatClient.Invocations,
             item => item.Method.Name == nameof(IChatClient.GetResponseAsync));
+    }
+
+    [Fact]
+    public async Task RunAsync_PassesConfiguredTemperatureToEveryModelIteration()
+    {
+        var responseCount = 0;
+        var todayTool = AIFunctionFactory.Create(
+            () => """{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""",
+            "get_today");
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, options, _) =>
+            {
+                Assert.Equal(0.35f, options.Temperature);
+                responseCount++;
+                return Task.FromResult(responseCount == 1
+                    ? new ChatResponse(CreateToolCall(
+                        "today-call",
+                        "get_today",
+                        new Dictionary<string, object?>()))
+                    : new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hôm nay là thứ năm.")));
+            });
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(todayTool),
+            new AgentHostOptions { Temperature = 0.35f });
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "xin chào")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal("Hôm nay là thứ năm.", result.Text);
+        Assert.Equal(2, responseCount);
+    }
+
+    private static async Task<AgentChatResponse> RunMessageThroughModelWithoutToolsAsync(
+        string userMessage,
+        string modelReply,
+        float temperature = 0f,
+        IReadOnlyList<AgentChatMessage>? previousMessages = null)
+    {
+        var toolInvocationCount = 0;
+        var tool = AIFunctionFactory.Create(
+            () =>
+            {
+                toolInvocationCount++;
+                return "unexpected tool invocation";
+            },
+            "get_today");
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, modelReply)));
+        var sessionFactory = new FakeMcpSessionFactory(tool);
+        var loop = CreateLoop(
+            chatClient.Object,
+            sessionFactory,
+            new AgentHostOptions { Temperature = temperature });
+        var messages = previousMessages?.ToList() ?? [];
+        messages.Add(new AgentChatMessage("user", userMessage));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(messages),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Single(chatClient.Invocations);
+        Assert.Equal(0, toolInvocationCount);
+        Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
+
+        var invocation = Assert.Single(chatClient.Invocations);
+        var options = Assert.IsType<ChatOptions>(invocation.Arguments[1]);
+        Assert.Equal(temperature, options.Temperature);
+        var sentMessages = Assert.IsAssignableFrom<IEnumerable<ChatMessage>>(invocation.Arguments[0]);
+        var systemPrompt = Assert.Single(sentMessages, message => message.Role == ChatRole.System).Text;
+        Assert.Contains("Mọi tin nhắn hợp lệ đều phải đi qua LLM", systemPrompt);
+        Assert.Contains("từ chối tự nhiên và không gọi bất kỳ tool nào", systemPrompt);
+        return result;
     }
 
     private static AgentChatLoop CreateLoop(
