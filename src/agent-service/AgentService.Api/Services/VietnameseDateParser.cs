@@ -12,8 +12,9 @@ public static class VietnameseDateParser
         @"(?<iso>\b\d{4}-\d{1,2}-\d{1,2}\b)" +
         @"|(?<numeric>\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?\b)" +
         @"|(?<vietnamese>\bngày\s+\d{1,2}\s+tháng\s+\d{1,2}(?:\s+năm\s+\d{4})?\b)" +
-        @"|(?<relative>\b(?:ngày\s+mốt|ngày\s+kia|ngày\s+mai|hôm\s+nay|mai)\b)" +
-        @"|(?<weekday>\b(?:thứ\s*(?:2|hai|3|ba|4|tư|tu|5|năm|6|sáu|sau|7|bảy|bay|chủ\s+nhật|cn))(?:\s+tuần\s+(?:này|sau))?\b)",
+        @"|(?<relative>\b(?:ngày\s+mốt|ngày\s+kia|ngày\s+mai|hôm\s+nay|mai|mốt|today|tomorrow|day\s+after\s+tomorrow)\b)" +
+        @"|(?<weekday>\b(?:thứ\s*(?:2|hai|3|ba|4|tư|tu|5|năm|6|sáu|sau|7|bảy|bay|chủ\s+nhật|cn))(?:\s+(?:tuần\s+(?:này|sau|tới)|tuan\s+(?:nay|sau|toi)))?\b)" +
+        @"|(?<weekEnd>\b(?:(?:hết|cuối)\s+tuần\s+này|(?:het|cuoi)\s+tuan\s+nay)\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static IReadOnlyList<ParsedVietnameseDate> ExtractDates(string text, DateOnly today)
@@ -37,7 +38,7 @@ public static class VietnameseDateParser
 
     public static string NormalizeVietnamese(string value)
     {
-        var decomposed = value.Replace('đ', 'd').Replace('Đ', 'D')
+        var decomposed = value.Trim().Replace('đ', 'd').Replace('Đ', 'D')
             .Normalize(NormalizationForm.FormD);
         var builder = new StringBuilder(decomposed.Length);
         foreach (var character in decomposed)
@@ -93,10 +94,17 @@ public static class VietnameseDateParser
             var relative = NormalizeVietnamese(match.Value);
             date = relative switch
             {
-                "hom nay" => today,
-                "ngay mot" or "ngay kia" => today.AddDays(2),
+                "hom nay" or "today" => today,
+                "ngay mot" or "ngay kia" or "mot" or "day after tomorrow" => today.AddDays(2),
                 _ => today.AddDays(1)
             };
+            return true;
+        }
+
+        if (match.Groups["weekEnd"].Success)
+        {
+            var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+            date = monday.AddDays(6);
             return true;
         }
 
@@ -134,7 +142,8 @@ public static class VietnameseDateParser
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         var dayOffset = ((int)targetDay - (int)DayOfWeek.Monday + 7) % 7;
         var resolved = monday.AddDays(dayOffset);
-        if (normalized.Contains("tuan sau", StringComparison.Ordinal))
+        if (normalized.Contains("tuan sau", StringComparison.Ordinal) ||
+            normalized.Contains("tuan toi", StringComparison.Ordinal))
         {
             resolved = resolved.AddDays(7);
         }
