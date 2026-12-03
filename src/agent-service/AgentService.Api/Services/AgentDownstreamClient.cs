@@ -15,6 +15,13 @@ public sealed class AgentDownstreamClient(
     ILogger<AgentDownstreamClient> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly IReadOnlyDictionary<string, string[]> LeaveTypeAliases =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ANNUAL"] = ["phep thuong nien", "annual leave"],
+            ["SICK"] = ["nghi benh", "om dau", "sick leave"],
+            ["UNPAID"] = ["nghi khong huong luong", "khong huong luong", "unpaid leave"]
+        };
     public string GetToday()
     {
         var today = VietnameseDateContext.Today(timeProvider);
@@ -354,20 +361,10 @@ public sealed class AgentDownstreamClient(
             .Where(item =>
                 NormalizeLeaveTypeName(item.Name).Contains(normalizedQuery, StringComparison.Ordinal) ||
                 NormalizeLeaveTypeName(item.Code).Contains(normalizedQuery, StringComparison.Ordinal) ||
-                GetLeaveTypeAliases(item)
-                    .Any(alias => NormalizeLeaveTypeName(alias).Contains(normalizedQuery, StringComparison.Ordinal)))
+                (LeaveTypeAliases.TryGetValue(item.Code, out var aliases) &&
+                 aliases.Any(alias => alias.Contains(normalizedQuery, StringComparison.Ordinal))))
             .ToArray();
     }
-
-    private static IEnumerable<string> GetLeaveTypeAliases(AgentLeaveType leaveType) =>
-        leaveType.Code.ToUpperInvariant() switch
-        {
-            "ANNUAL" => ["phép thường niên", "annual leave"],
-            "SICK" => ["nghỉ bệnh", "ốm đau", "sick leave"],
-            "UNPAID" => ["nghỉ không hưởng lương", "không hưởng lương", "unpaid leave"],
-            _ => []
-        };
-
 
     private bool TryGetAuthorization(out string authorization)
     {
