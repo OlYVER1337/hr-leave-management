@@ -83,6 +83,7 @@ builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
     new McpAgentSessionFactory(
         mcpEndpoint,
         serviceProvider.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton<AgentPromptBuilder>();
 builder.Services.AddScoped<AgentChatLoop>();
 builder.Services.AddMcpServer()
     .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
