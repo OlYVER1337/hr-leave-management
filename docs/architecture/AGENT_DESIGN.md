@@ -324,6 +324,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | Dữ liệu calendar | Chỉ trả lịch của nhân viên hiện tại; không để Team/All data vào LLM. |
 | Lịch sử tool calls | Giữ assistant tool-call message và một tool result khớp từng tool_call_id. |
 | Tool lỗi | Lỗi nghiệp vụ trả có cấu trúc; lỗi giao thức/transport được tách riêng; không để exception thoát loop. |
+| Bảo vệ phản hồi | Lọc defense-in-depth cho tên tool nội bộ, JSON/payload, ID/GUID, timestamp UTC, thông tin xác thực và exception/stack trace; phản hồi nghi ngờ được thay bằng thông báo an toàn. Đây là lớp giảm rò rỉ đầu ra, không thay thế xác thực, phân quyền hoặc kiểm tra dữ liệu ở backend. |
 | Ghi dữ liệu | LLM chỉ được gọi tool tạo PendingAction; LeaveRequest chỉ tạo sau nút xác nhận. |
 | Xác nhận | Không xác nhận qua văn bản chat; HR ràng buộc employee + sid + expiry + trạng thái. |
 | Quyền | Danh tính lấy từ agent token/JWT thật; không nhận employee ID từ LLM. |
