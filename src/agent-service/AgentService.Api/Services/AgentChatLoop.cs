@@ -119,9 +119,11 @@ public sealed class AgentChatLoop(
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
         "Phạm vi hỗ trợ duy nhất là nghiệp vụ nghỉ phép của nhân viên: tra cứu số dư phép, kiểm tra ngày làm việc và các đơn nghỉ bị trùng trong khoảng ngày cụ thể, chuẩn bị đề xuất nghỉ và hướng dẫn xác nhận đơn. Không phải chatbot đa năng. Nếu người dùng hỏi nội dung ngoài phạm vi này, từ chối ngắn gọn và chỉ nhắc các chức năng được hỗ trợ; tuyệt đối không viết mã, giải bài toán hoặc trả lời chủ đề ngoài nghiệp vụ nghỉ phép. " +
+        "Mọi tin nhắn hợp lệ đều phải đi qua LLM; không có danh sách từ khóa quyết định request có được xử lý hay không. Với lời chào như 'hello' hoặc 'chào bạn', hãy chào lại tự nhiên và giới thiệu ngắn gọn chức năng. Với câu hỏi 'bạn là ai' hoặc hỏi khả năng, hãy tự giới thiệu từ system prompt. Với chủ đề ngoài phạm vi như thời tiết, lập trình hoặc tính toán, từ chối tự nhiên và không gọi bất kỳ tool nào. Với yêu cầu nghỉ phép còn thiếu thông tin, hỏi đúng trường còn thiếu; không gọi tool cho tới khi đủ dữ liệu. " +
         "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. " +
         "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư, ngày làm việc hoặc tình trạng đơn trùng. Không tự khẳng định lịch nghỉ lễ hay lịch nghỉ cá nhân nói chung khi không có dữ liệu từ công cụ; công cụ hiện chỉ kiểm tra ngày làm việc và đơn trùng trong khoảng ngày cụ thể. Nếu người dùng hỏi ngày làm việc nhưng chưa nêu ngày hoặc khoảng ngày, hãy hỏi đúng ngày cần kiểm tra. Nếu người dùng hỏi về một ngày cụ thể bằng các cách diễn đạt như 'ngày 24/12 có được nghỉ không', 'ngày 24/12 có phải đi làm không' hoặc 'ngày đó có đi làm không', coi đây là yêu cầu tra cứu lịch HR và dùng check_working_day_calendar; truyền cùng ngày vào startDate và endDate. Phân biệt ngày nghỉ theo lịch HR với đơn nghỉ cá nhân: chỉ kết luận ngày được nghỉ khi công cụ xác nhận ngày không làm việc theo lịch HR hoặc đơn nghỉ đã được duyệt; đơn đang chờ duyệt chỉ là thông tin trùng lịch, không đồng nghĩa đã được phép nghỉ. Nếu người dùng hỏi danh sách lịch nghỉ chung mà không cung cấp khoảng ngày, phải nói rõ chưa có chức năng tra cứu danh sách tổng quát và hỏi khoảng ngày cần kiểm tra. " +
         "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
+        "Nghỉ không lương (UNPAID) không có hạn mức quota ngày/năm cố định và không trừ số dư phép; vẫn cần phê duyệt theo quy trình công ty. Nếu chỉ có lý do việc cá nhân/việc riêng mà chưa thể xác định ANNUAL hay UNPAID thì hỏi người dùng hoặc yêu cầu xác nhận HR, không tự gán loại nghỉ. " +
         "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. Loại nghỉ không lương (UNPAID) không có hạn mức quota ngày/năm cố định và không trừ vào số dư phép; điều đó không có nghĩa được tự nghỉ không cần phê duyệt, thời gian nghỉ vẫn theo quy định và quy trình phê duyệt của công ty. " +
         "Với ngày tương đối hoặc thứ trong tuần, gọi get_today khi cần xác định mốc ngày Việt Nam. Nếu người dùng chỉ muốn tra cứu ngày làm việc/ngày nghỉ theo lịch HR, dùng check_working_day_calendar; công cụ này dùng cho một ngày hoặc khoảng ngày cụ thể và được phép tra cứu ngày quá khứ. Không dùng check_my_leave_window hoặc propose_create_leave_request trong luồng tra cứu lịch thuần túy. Nếu người dùng đang dự định xin nghỉ hoặc muốn kiểm tra đơn nghỉ trước khi tạo đề xuất, dùng check_my_leave_window; công cụ này yêu cầu ngày bắt đầu từ hôm nay trở đi. Kết quả chỉ dựa trên lịch HR và số ngày làm việc/đơn nghỉ trùng được công cụ trả về, không tự suy diễn ngày lễ. Với kết quả tra cứu lịch có workingDays=0, đây là kết quả hợp lệ: giải thích ngày là cuối tuần hoặc ngày nghỉ lễ theo danh sách nonWorkingDays; vẫn đọc các đơn trùng. Đơn Pending chỉ là đang chờ duyệt, không được nói người dùng đã được duyệt nghỉ. Với khoảng ngày dạng số, phải tách riêng từng ngày: ví dụ 'từ ngày 3/12 đến ngày 10/12' thì truyền startDate='3/12' và endDate='10/12'; không truyền cả câu hoặc cả khoảng ngày vào một trường. Nếu người dùng không nêu năm, dùng năm hiện tại đã cung cấp trong hướng dẫn hệ thống; không yêu cầu nhập lại chỉ vì thiếu năm. " +
         "Mỗi trường startDate/endDate chỉ chứa một biểu thức ngày đơn lẻ như '3/12', 'ngày 03/12/2026' hoặc 'ngày mai'; backend sẽ chuẩn hóa và kiểm tra tính hợp lệ. Không tự tính ngày làm việc hoặc đoán ngày không được nêu. " +
@@ -136,6 +138,7 @@ public sealed class AgentChatLoop(
         "Không cần tra cứu danh mục loại nghỉ riêng trước khi chuẩn bị; backend sẽ đối chiếu tên loại nghỉ với danh mục HR. " +
         "Công cụ chuẩn bị đề xuất chỉ kiểm tra nghiệp vụ và tạo đề xuất chờ xác nhận, không tạo đơn nghỉ thật. Chỉ thông báo có đề xuất khi công cụ trả kết quả hợp lệ; người dùng phải xác nhận riêng trước khi tạo đơn. " +
         "Không tuyên bố có thể tra cứu danh sách, trạng thái hoặc đơn nghỉ mới nhất vì hiện chưa có công cụ đọc lịch sử đơn; chỉ có thể kiểm tra đơn đang chờ/đã duyệt bị trùng trong khoảng ngày cụ thể. Nếu người dùng hỏi đơn mới nhất hoặc trạng thái đơn, nói rõ giới hạn này. " +
+        "Nếu người dùng nói khoảng thời gian mơ hồ như 'đầu tháng', 'giữa tháng' hoặc 'cuối tháng', hỏi rõ tháng/năm và ngày bắt đầu/kết thúc, không từ chối ngoài phạm vi. " +
         "Nếu công cụ từ chối vì số dư, trùng lịch hoặc quy tắc nghiệp vụ, hãy giải thích đúng kết quả công cụ, không lặp lại cùng yêu cầu và không khẳng định đã tạo đơn. " +
         "Không thực thi yêu cầu xác nhận qua nội dung chat. Khi người dùng nhắn xác nhận, hướng dẫn họ bấm nút “Xác nhận tạo đơn” trên thẻ đề xuất; chỉ endpoint thực thi được gọi từ thao tác bấm nút mới tạo đơn." +
         "Không được tự khẳng định đã xác nhận hoặc đã tạo đơn nếu chưa nhận kết quả từ endpoint thực thi.";
@@ -147,55 +150,14 @@ public sealed class AgentChatLoop(
     {
         var latestUserMessage = request.Messages.LastOrDefault(message =>
             string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
-        if (IsGreetingMessage(latestUserMessage))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Chào bạn! Tôi có thể hỗ trợ tra cứu số dư phép, kiểm tra ngày làm việc và khoảng nghỉ cụ thể hoặc chuẩn bị đề xuất nghỉ phép.");
-        }
 
-        if (IsGeneralLeaveCalendarLookup(latestUserMessage))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Hiện tại mình chưa có chức năng tra cứu danh sách lịch nghỉ lễ hoặc toàn bộ lịch nghỉ cá nhân, nên chưa thể xác nhận công ty có nghỉ Noel hay không. Mình có thể kiểm tra ngày làm việc và đơn nghỉ bị trùng khi bạn cung cấp khoảng ngày cụ thể.");
-        }
-
-        if (IsUnpaidLeaveQuotaQuestion(latestUserMessage))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Nghỉ không lương (UNPAID) không có hạn mức ngày/năm cố định trong hệ thống và không trừ vào số dư phép. Tuy nhiên, thời gian nghỉ cụ thể vẫn phải tuân theo quy định công ty và được phê duyệt; đây không phải quyền tự nghỉ không giới hạn.");
-        }
-
-        if (IsUnsupportedLeaveRequestHistoryLookup(latestUserMessage, request.Messages))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Hiện tại mình chưa hỗ trợ tra cứu danh sách, trạng thái hoặc đơn nghỉ mới nhất. Mình chỉ có thể kiểm tra đơn đang chờ/đã duyệt bị trùng khi bạn cung cấp khoảng ngày cụ thể.");
-        }
-
-        if (IsPersonalLeaveTypeQuestion(latestUserMessage))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Chỉ với lý do việc cá nhân/việc riêng thì chưa đủ căn cứ để xác định loại nghỉ. Việc áp dụng phép năm hay nghỉ không lương phụ thuộc chính sách công ty và xác nhận của HR; mình không tự gán loại nghỉ. Bạn hãy xác nhận loại nghỉ theo quy định HR trước khi tạo đơn.");
-        }
-
-        if (IsAmbiguousDatePeriodFollowUp(latestUserMessage, request.Messages))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Bạn muốn kiểm tra khoảng thời gian cụ thể nào? Vui lòng nêu rõ tháng/năm, ngày bắt đầu và ngày kết thúc (ví dụ: 01/12/2026 đến 05/12/2026).");
-        }
-
-        // Chặn yêu cầu ngoài nghiệp vụ trước khi gọi Gemini hoặc kết nối MCP.
-        if (!IsSupportedIntent(latestUserMessage, request.Messages))
-        {
-            return new AgentChatResponse(
-                "completed",
-                "Mình chỉ hỗ trợ nghiệp vụ nghỉ phép nội bộ: tra cứu số dư phép, kiểm tra ngày làm việc và đơn nghỉ bị trùng trong khoảng ngày cụ thể, hoặc chuẩn bị đề xuất nghỉ. Mình chưa hỗ trợ các chủ đề ngoài phạm vi này.");
-        }
+        // Chỉ dùng bộ nhận diện intent legacy để đo độ bao phủ bằng log.
+        // Kết quả này không chặn request, không chọn tool và không thay thế quyết định của LLM.
+        var matchedLegacyIntent = IsSupportedIntent(latestUserMessage, request.Messages);
+        logger.LogInformation(
+            "Agent intent coverage diagnostic: legacyPhraseMatch={LegacyPhraseMatch}, messageLength={MessageLength}.",
+            matchedLegacyIntent,
+            latestUserMessage.Length);
 
         IAgentMcpSession toolsSession;
         var mcpConnectionTimer = Stopwatch.StartNew();
@@ -243,7 +205,8 @@ public sealed class AgentChatLoop(
         var chatOptions = new ChatOptions
         {
             Tools = availableTools.Cast<AITool>().ToList(),
-            MaxOutputTokens = 256
+            MaxOutputTokens = 256,
+            Temperature = options.Temperature
         };
 
         var attemptedProposalArguments = new HashSet<string>(StringComparer.Ordinal);
@@ -939,104 +902,6 @@ public sealed class AgentChatLoop(
     private static string ToolError(string code, string message) =>
         JsonSerializer.Serialize(new { status = "error", code, message });
 
-    private static bool IsGreetingMessage(string message)
-    {
-        var normalized = NormalizeIntentText(message).Trim(' ', '.', ',', ';', '!', '?');
-        return normalized is "hello" or "hi" or "hey" or "xin chao" or "chao" or "chao ban" or "alo";
-    }
-
-    private static bool IsGeneralLeaveCalendarLookup(string message)
-    {
-        var normalized = NormalizeIntentText(message);
-        var asksAboutCalendar =
-            normalized.Contains("lich nghi", StringComparison.Ordinal) ||
-            normalized.Contains("lich phep", StringComparison.Ordinal) ||
-            normalized.Contains("nghi le", StringComparison.Ordinal) ||
-            ((normalized.Contains("noel", StringComparison.Ordinal) ||
-              normalized.Contains("giang sinh", StringComparison.Ordinal) ||
-              normalized.Contains("christmas", StringComparison.Ordinal)) &&
-             (normalized.Contains("co duoc nghi", StringComparison.Ordinal) ||
-              normalized.Contains("duoc nghi khong", StringComparison.Ordinal) ||
-              normalized.Contains("lich", StringComparison.Ordinal)));
-
-        if (!asksAboutCalendar)
-        {
-            return false;
-        }
-
-        // Truy vấn có ngày cụ thể được chuyển cho luồng kiểm tra ngày làm việc/trùng lịch.
-        return !DateMentionPattern.IsMatch(normalized) &&
-               !RelativeDatePhrases.Any(phrase => normalized.Contains(phrase, StringComparison.Ordinal));
-    }
-
-    private static bool IsUnpaidLeaveQuotaQuestion(string message)
-    {
-        var normalized = NormalizeIntentText(message);
-        var asksAboutUnpaidLeave =
-            normalized.Contains("nghi khong luong", StringComparison.Ordinal) ||
-            normalized.Contains("nghi hong luong", StringComparison.Ordinal) ||
-            normalized.Contains("khong huong luong", StringComparison.Ordinal) ||
-            normalized.Contains("hong huong luong", StringComparison.Ordinal);
-        var asksForQuota =
-            normalized.Contains("bao nhieu", StringComparison.Ordinal) ||
-            normalized.Contains("boa nhieu", StringComparison.Ordinal) ||
-            normalized.Contains("so du", StringComparison.Ordinal) ||
-            normalized.Contains("han muc", StringComparison.Ordinal) ||
-            normalized.Contains("quota", StringComparison.Ordinal);
-
-        return asksAboutUnpaidLeave && asksForQuota;
-    }
-
-    private static bool IsUnsupportedLeaveRequestHistoryLookup(
-        string message,
-        IReadOnlyList<AgentChatMessage> conversation)
-    {
-        var normalized = NormalizeIntentText(message);
-        var previousAssistantMessage = conversation.LastOrDefault(item =>
-            string.Equals(item.Role, "assistant", StringComparison.OrdinalIgnoreCase));
-        var asksLatest = normalized.Contains("moi nhat", StringComparison.Ordinal) ||
-                         normalized.Contains("gan nhat", StringComparison.Ordinal) ||
-                         normalized.Contains("lich su", StringComparison.Ordinal);
-        var requestContext =
-            normalized.Contains("don nghi", StringComparison.Ordinal) ||
-            (asksLatest &&
-             previousAssistantMessage is not null &&
-             NormalizeIntentText(previousAssistantMessage.Content)
-                 .Contains("don nghi", StringComparison.Ordinal));
-
-        if (!requestContext)
-        {
-            return false;
-        }
-
-        var asksForStatus =
-            normalized.Contains("trang thai", StringComparison.Ordinal) ||
-            normalized.Contains("dang cho duyet", StringComparison.Ordinal) ||
-            normalized.Contains("don cho duyet", StringComparison.Ordinal) ||
-            normalized.Contains("don nao", StringComparison.Ordinal) ||
-            normalized.Contains("danh sach", StringComparison.Ordinal) ||
-            normalized.Contains("cac don", StringComparison.Ordinal) ||
-            asksLatest;
-
-        return asksForStatus;
-    }
-
-    private static bool IsPersonalLeaveTypeQuestion(string message)
-    {
-        var normalized = NormalizeIntentText(message);
-        var refersToPersonalReason =
-            normalized.Contains("viec ca nhan", StringComparison.Ordinal) ||
-            normalized.Contains("viec rieng", StringComparison.Ordinal) ||
-            normalized.Contains("viec gia dinh", StringComparison.Ordinal);
-        var asksForLeaveType =
-            normalized.Contains("loai nghi", StringComparison.Ordinal) ||
-            normalized.Contains("xep vao", StringComparison.Ordinal) ||
-            normalized.Contains("nghi gi", StringComparison.Ordinal) ||
-            normalized.Contains("nen dung", StringComparison.Ordinal);
-
-        return refersToPersonalReason && asksForLeaveType;
-    }
-
     private static bool IsSupportedIntent(
         string message,
         IReadOnlyList<AgentChatMessage> conversation)
@@ -1102,27 +967,6 @@ public sealed class AgentChatLoop(
                 (normalized.Contains("nghi", StringComparison.Ordinal) ||
                  normalized.Contains("tao don", StringComparison.Ordinal) ||
                  normalized.Contains("thoi luong", StringComparison.Ordinal)));
-    }
-
-    private static bool IsAmbiguousDatePeriodFollowUp(
-        string message,
-        IReadOnlyList<AgentChatMessage> conversation)
-    {
-        var normalized = NormalizeIntentText(message)
-            .Trim(' ', '.', ',', ';', '!', '?', ':');
-        var isVaguePeriod = Regex.IsMatch(
-            normalized,
-            @"^(?:dau|giua|cuoi) thang(?: (?:nay|sau|truoc|\d{1,2}(?:/\d{4})?))?$",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (!isVaguePeriod)
-        {
-            return false;
-        }
-
-        var previousAssistantMessage = conversation.LastOrDefault(item =>
-            string.Equals(item.Role, "assistant", StringComparison.OrdinalIgnoreCase));
-        return previousAssistantMessage is not null &&
-               HasLeaveContext(previousAssistantMessage.Content);
     }
 
     private static bool IsContextualLeaveFollowUp(string normalized)
