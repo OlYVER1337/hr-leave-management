@@ -324,6 +324,8 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | Dữ liệu calendar | Chỉ trả lịch của nhân viên hiện tại; không để Team/All data vào LLM. |
 | Lịch sử tool calls | Giữ assistant tool-call message và một tool result khớp từng tool_call_id. |
 | Tool lỗi | Lỗi nghiệp vụ trả có cấu trúc; lỗi giao thức/transport được tách riêng; không để exception thoát loop. |
+| Phân loại lỗi provider | Gemini 429 → `rate_limited`/HTTP 429; Gemini 5xx → `upstream_error`/HTTP 502; timeout → `timeout`/HTTP 504; lỗi khác → `internal_error`/HTTP 500 kèm `referenceId`. Log chỉ ghi reference, loại exception và status; không ghi message/payload nhạy cảm. |
+| Retry an toàn | Tối đa 2 lần retry sau lần gọi đầu, backoff 200 ms rồi 400 ms, chỉ cho LLM và 4 tool chỉ đọc. `propose_create_leave_request` không retry. Tắt retry nội bộ Gemini SDK (`Attempts = 1`) để không nhân số lần gọi ngoài chính sách của Agent. |
 | Bảo vệ phản hồi | Lọc defense-in-depth cho tên tool nội bộ, JSON/payload, ID/GUID, timestamp UTC, thông tin xác thực và exception/stack trace; phản hồi nghi ngờ được thay bằng thông báo an toàn. Đây là lớp giảm rò rỉ đầu ra, không thay thế xác thực, phân quyền hoặc kiểm tra dữ liệu ở backend. |
 | Ghi dữ liệu | LLM chỉ được gọi tool tạo PendingAction; LeaveRequest chỉ tạo sau nút xác nhận. |
 | Xác nhận | Không xác nhận qua văn bản chat; HR ràng buộc employee + sid + expiry + trạng thái. |
