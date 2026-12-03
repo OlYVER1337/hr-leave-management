@@ -21,7 +21,7 @@ internal static class AgentErrorMapper
             "timeout" or "rate_limited" or "upstream_error";
 
     internal static string GetFailureCode(Exception exception) =>
-        Classify(exception).Code;
+        Classify(GetExceptionChain(exception)).Code;
 
     internal static bool TryCreateTransientToolException(
         string toolErrorCode,
