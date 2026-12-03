@@ -141,6 +141,7 @@ services:
       Services__Hr: http://hr-service:8080
       Services__Leave: http://leave-service:8080
       Agent__MaxIterations: ${AGENT_MAX_ITERATIONS:-8}
+      Agent__Temperature: ${AGENT_TEMPERATURE:-0}
       Agent__McpEndpoint: http://localhost:8080/mcp
       Gemini__ApiKey: ${GEMINI_API_KEY:?GEMINI_API_KEY phải được khai báo trong file .env}
       Gemini__Model: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
