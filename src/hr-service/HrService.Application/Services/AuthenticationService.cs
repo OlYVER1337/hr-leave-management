@@ -110,8 +110,8 @@ public sealed class AuthenticationService(
                     employeeIds.Add(tokenEmployeeId.Value);
             }
 
-            if (authenticatedEmployeeId is { } employeeId && employeeId != Guid.Empty)
-                employeeIds.Add(employeeId);
+            if (authenticatedEmployeeId is { } authenticatedId && authenticatedId != Guid.Empty)
+                employeeIds.Add(authenticatedId);
 
             foreach (var employeeId in employeeIds)
                 await agentRepository.RevokeSessionsAsync(employeeId, revokedAtUtc, ct);
