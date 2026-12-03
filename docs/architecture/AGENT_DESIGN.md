@@ -45,6 +45,14 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 | Leave Service | Nguồn authoritative cho kiểm tra lịch, validate đề xuất và tạo LeaveRequest; dùng HR holidays, lịch nghỉ, chính sách và số dư hiện có. |
 | AgentDownstreamClient | Chỉ nhận ngày ISO và mã loại nghỉ chuẩn, đối chiếu mã chính xác với catalog HR rồi chuyển tiếp API; không giữ bộ phân tích ngày, tính ngày làm việc, ngày lễ, ngày quay lại, số dư hoặc đơn trùng. |
 
+### Giới hạn tần suất chat
+
+- Endpoint `POST /api/v1/agent/chat` dùng token bucket riêng theo nhân viên: tối đa 12 yêu cầu trong bucket và bổ sung 12 token mỗi phút; khi hết token trả HTTP 429 cùng header `Retry-After`.
+- Đây là bộ giới hạn **trong bộ nhớ của từng tiến trình**. Mỗi partition key (thông thường là employee ID) tạo một limiter riêng và partition được giữ trong tiến trình; số lượng nhân viên duy nhất đã truy cập có thể làm bộ nhớ tăng theo thời gian.
+- Khi chạy nhiều replica Agent API, mỗi replica có bộ limiter và quota độc lập. Vì vậy tổng lượng yêu cầu một nhân viên có thể gửi tăng theo số replica và giới hạn hiện tại không phải quota dùng chung toàn cụm.
+- Khi cần scale-out hoặc quota nhất quán giữa các replica, thay bằng bộ giới hạn phân tán (ví dụ lưu trạng thái trong Redis) hoặc đặt rate limiter tập trung tại API gateway. Hai phương án này là hướng mở rộng, chưa được triển khai trong cấu hình hiện tại.
+
+
 **Ranh giới bắt buộc:** MCP không thay thế HR/Leave service. Tool là lớp gọi API và tái sử dụng nghiệp vụ hiện có; không tạo bản sao nghiệp vụ hoặc database mới. Tool tra cứu lịch gọi Leave Service check-window; luồng đề xuất gọi validate; luồng xác nhận gọi API tạo đơn, nơi kiểm tra được thực hiện lại trong transaction. Không dùng in-process HrService/LeaveService để bỏ qua API và authorization.
 
 
