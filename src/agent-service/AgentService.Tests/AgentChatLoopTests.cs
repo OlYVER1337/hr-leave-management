@@ -1075,6 +1075,66 @@ public sealed class AgentChatLoopTests
         Assert.DoesNotContain("2026-12-02", result.Text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Phản hồi chứa JSON nội bộ: {\"arguments\":{\"leaveTypeId\":2,\"startDate\":\"2026-12-02\"}}", "thông tin kỹ thuật nội bộ")]
+    [InlineData("```json\n{\"status\":\"awaiting_confirmation\",\"actionId\":\"123\"}\n```", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Mã tham chiếu nội bộ: af9d5aeb-328e-4773-857c-bb0f7f8453ef", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Mã đơn là 123456", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Token: Bearer abc.def.ghi", "thông tin kỹ thuật nội bộ")]
+    [InlineData("JWT nội bộ: aaaabbbbcccc.ddddeeeeffff.gggghhhhiiii", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Thời điểm hết hạn: 2026-12-03T09:30:00Z", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Thời điểm hết hạn: 2026-12-03T09:30:00+07:00", "thông tin kỹ thuật nội bộ")]
+    [InlineData("expiresAtUtc đang được trả về trong payload", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Cấu hình GEMINI_API_KEY chưa được nạp", "thông tin kỹ thuật nội bộ")]
+    [InlineData("AgentService.Api.Services.AgentChatLoopException: failed", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Stack trace: at Microsoft.Extensions.AI.Client.Run()", "thông tin kỹ thuật nội bộ")]
+    [InlineData("LLM gọi check_my_leave_window để kiểm tra", "Mình có thể hỗ trợ")]
+    [InlineData("Đơn nghỉ phép đã được tạo thành công. Mã đơn là 123456.", "Tin nhắn này chưa tạo đơn")]
+    public async Task RunAsync_ProtectsInternalDisclosurePatterns(string modelReply, string expectedMarker)
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, modelReply)));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra thông tin đơn nghỉ")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains(expectedMarker, result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("leaveTypeId", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("af9d5aeb", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("GEMINI_API_KEY", result.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("Số dư phép năm 2026 của bạn còn 12 ngày.")]
+    [InlineData("Ngày 03/12/2026 là ngày làm việc theo lịch HR.")]
+    [InlineData("Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ và xác nhận nếu thông tin chính xác.")]
+    [InlineData("Mã đơn là gì? Tôi có thể tìm thông tin này ở trang đơn nghỉ.")]
+    [InlineData("Đơn nghỉ đang chờ duyệt chưa đồng nghĩa với việc đã được chấp thuận.")]
+    public async Task RunAsync_PreservesNormalBusinessResponses(string modelReply)
+    {
+        var chatClient = CreateChatClient(new ChatResponse(
+            new ChatMessage(ChatRole.Assistant, modelReply)));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Hỗ trợ tôi về nghỉ phép")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(modelReply, result.Text);
+    }
+
     [Fact]
     public async Task RunAsync_StopsAtConfiguredIterationLimit()
     {
