@@ -138,7 +138,6 @@ Body mẫu cho POST/PUT:
 | POST /api/v1/leave-requests/check-window | leaves.read:Self/Team/All | Kiểm tra lịch nghỉ read-only; trả endDate, workingDays, workingDaysByYear, returnDate, ngày không làm việc và đơn trùng; giới hạn 366 ngày lịch |
 | POST /api/v1/leave-requests/validate | leaves.create:Self | Kiểm tra trước khi tạo bằng cùng nghiệp vụ của luồng tạo; không ghi LeaveRequest hoặc giữ số dư |
 | POST /api/v1/leave-requests | leaves.create:Self | Tạo request cho caller; kiểm tra xung đột và số dư lại trong transaction |
-
 | GET /api/v1/leave-requests/pending-approval?page=1&pageSize=20 | leaves.decide:Team/All | Inbox; Team lấy từ reporting line hiện tại ở HR |
 | GET /api/v1/leave-requests/summary | leaves.decide:Team/All | Pending theo decide scope; Approved/Total theo read scope, null nếu thiếu leaves.read |
 | PATCH /api/v1/leave-requests/{id}/decision | leaves.decide:Team/All | decision=approve/reject và note tùy chọn |
