@@ -432,6 +432,126 @@ public sealed class LeaveRequestService(
             cancellationToken);
     }
 
+    public async Task<LeaveWindowCheckResponse> CheckWindowAsync(
+        Guid employeeId,
+        string authorization,
+        LeaveAccess access,
+        LeaveWindowCheckRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        if (!access.CanRead)
+            throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
+
+        if (request.StartDate.Year is < 2000 or > 2100)
+            throw Invalid("startDate", "The start date must be within the supported year range.");
+        if (!request.AllowPastDates && request.StartDate < BusinessToday())
+            throw Invalid("startDate", "Start date must be today or later.");
+        if (request.WorkingDays.HasValue == request.EndDate.HasValue)
+            throw Invalid("dateRange", "Provide either workingDays or endDate, but not both.");
+        if (request.WorkingDays is < 1 or > MaximumRangeDays)
+            throw Invalid("workingDays", $"Working days must be between 1 and {MaximumRangeDays}.");
+
+        DateOnly endDate;
+        IReadOnlyList<HrHoliday> holidays;
+        if (request.EndDate.HasValue)
+        {
+            endDate = request.EndDate.Value;
+            ValidateWindowEndDate(request.StartDate, endDate);
+            holidays = await hrClient.GetHolidaysAsync(
+                request.StartDate, endDate.AddDays(14), authorization, cancellationToken);
+        }
+        else
+        {
+            holidays = await hrClient.GetHolidaysAsync(
+                request.StartDate, request.StartDate.AddDays(379), authorization, cancellationToken);
+            if (!TryGetEndDateByWorkingDays(
+                    request.StartDate, request.WorkingDays!.Value, holidays, out endDate))
+                throw Invalid("workingDays", "Could not find the requested working-day window within 366 calendar days.");
+            ValidateWindowEndDate(request.StartDate, endDate);
+        }
+
+        var daysByYear = CalculateDaysByYear(request.StartDate, endDate, holidays);
+        if (daysByYear.Count == 0 && !request.AllowPastDates)
+            throw Invalid("startDate", "The requested period contains no working days.");
+
+        var teamEmployeeIds = access.CanReadTeam && !access.CanReadAll
+            ? await hrClient.GetTeamEmployeeIdsAsync(employeeId, authorization, cancellationToken)
+            : Array.Empty<Guid>();
+        var requests = await repository.ListCalendarAsync(
+            employeeId, access, teamEmployeeIds, request.StartDate, endDate, cancellationToken);
+
+        var holidayDates = holidays.Select(item => item.HolidayDate).ToHashSet();
+        var nonWorkingDays = Enumerable.Range(0, endDate.DayNumber - request.StartDate.DayNumber + 1)
+            .Select(offset => request.StartDate.AddDays(offset))
+            .Where(date =>
+                date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(date))
+            .Select(date => new LeaveWindowNonWorkingDayResponse(
+                date, holidayDates.Contains(date) ? "HRHoliday" : "Weekend"))
+            .ToArray();
+
+        var returnDate = endDate.AddDays(1);
+        var searchLimit = endDate.AddDays(14);
+        while (returnDate <= searchLimit &&
+               (returnDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(returnDate)))
+            returnDate = returnDate.AddDays(1);
+        if (returnDate > searchLimit)
+            throw Invalid("endDate", "Could not determine the next working day.");
+
+        var overlapping = requests
+            .OrderBy(item => item.StartDate)
+            .Select(item => new LeaveWindowOverlapResponse(
+                item.StartDate, item.EndDate, item.Status.ToString()))
+            .ToArray();
+
+        return new LeaveWindowCheckResponse(
+            request.StartDate,
+            endDate,
+            daysByYear.Values.Sum(),
+            daysByYear,
+            returnDate,
+            nonWorkingDays,
+            overlapping);
+    }
+
+    private static void ValidateWindowEndDate(DateOnly startDate, DateOnly endDate)
+    {
+        if (endDate < startDate)
+            throw Invalid("endDate", "The end date must not be earlier than the start date.");
+        if (endDate.Year is < 2000 or > 2100)
+            throw Invalid("endDate", "The end date must be within the supported year range.");
+        if (endDate.DayNumber - startDate.DayNumber + 1 > MaximumRangeDays)
+            throw Invalid("endDate", $"A leave window cannot span more than {MaximumRangeDays} calendar days.");
+    }
+
+    private static bool TryGetEndDateByWorkingDays(
+        DateOnly startDate,
+        int requestedWorkingDays,
+        IReadOnlyList<HrHoliday> holidays,
+        out DateOnly endDate)
+    {
+        var holidayDates = holidays.Select(item => item.HolidayDate).ToHashSet();
+        var countedWorkingDays = 0;
+        for (var offset = 0; offset < MaximumRangeDays; offset++)
+        {
+            var date = startDate.AddDays(offset);
+            if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(date))
+                continue;
+
+            if (++countedWorkingDays == requestedWorkingDays)
+            {
+                endDate = date;
+                return true;
+            }
+        }
+
+        endDate = default;
+        return false;
+    }
+
     public async Task<IReadOnlyList<LeaveRequestResponse>> GetVisibleAsync(
         Guid employeeId,
         string authorization,
