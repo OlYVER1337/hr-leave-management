@@ -1375,6 +1375,39 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_DoesNotRetryBusinessRuleErrorFromReadOnlyTool()
+    {
+        var toolInvocations = 0;
+        var balanceTool = AIFunctionFactory.Create(
+            () =>
+            {
+                toolInvocations++;
+                const string errorPayload = """{"status":"error","code":"business_rule","message":"Không thể xác minh số dư theo yêu cầu."}""";
+                using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+                {
+                    isError = false,
+                    content = new[] { new { type = "text", text = errorPayload } }
+                }));
+                return (object)document.RootElement.Clone();
+            },
+            "get_my_balances");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "balance-call",
+            "get_my_balances",
+            new Dictionary<string, object?>())));
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(balanceTool), new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra số dư phép")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(1, toolInvocations);
+        Assert.Equal("Không thể xác minh số dư theo yêu cầu.", result.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_DoesNotRetryProposalToolAfterTransientFailure()
     {
         var proposalInvocations = 0;
