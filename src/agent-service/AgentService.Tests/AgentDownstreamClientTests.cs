@@ -202,6 +202,7 @@ public sealed class AgentDownstreamClientTests
     [InlineData(HttpStatusCode.Unauthorized, """{"title":"Unauthorized"}""", "unauthorized")]
     [InlineData(HttpStatusCode.Forbidden, """{"title":"Forbidden"}""", "forbidden")]
     [InlineData(HttpStatusCode.Forbidden, """{"title":"business_rule"}""", "forbidden")]
+    [InlineData(HttpStatusCode.Conflict, """{"title":"leave_request_overlap"}""", "leave_request_overlap")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"business_rule"}""", "business_rule")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"no_policy_for_year"}""", "no_policy_for_year")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"Validation failed"}""", "invalid_leave_request")]
@@ -335,14 +336,14 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task ProposeCreateLeaveActionAsync_StopsWhenLeaveServiceValidationFindsConflict()
+    public async Task ProposeCreateLeaveActionAsync_StopsWhenLeaveServiceValidationFindsOverlap()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 "/api/v1/leave-requests/validate" => JsonResponse(
-                    """{"title":"Conflict","detail":"The requested dates overlap another leave request."}""",
+                    """{"title":"leave_request_overlap","detail":"The requested dates overlap another pending or approved leave request."}""",
                     HttpStatusCode.Conflict),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
@@ -354,7 +355,7 @@ public sealed class AgentDownstreamClientTests
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("conflict", json.RootElement.GetProperty("code").GetString());
+        Assert.Equal("leave_request_overlap", json.RootElement.GetProperty("code").GetString());
         Assert.Null(handler.PendingActionBody);
         Assert.Contains(handler.RequestedPathAndQueries,
             path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
