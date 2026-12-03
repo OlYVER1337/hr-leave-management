@@ -613,41 +613,23 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_ReturnsProposalValidationErrorToModelForNaturalResponse()
+    public async Task RunAsync_ReturnsFixedProposalValidationErrorWithoutSendingErrorToModel()
     {
-        IReadOnlyList<ChatMessage>? secondTurnMessages = null;
+        const string expectedMessage = "Số ngày bạn xin vượt số dư còn lại.";
         var proposal = AIFunctionFactory.Create(
             (string leaveTypeCode, string startDate, string endDate, string reason) =>
-                """{"status":"error","code":"insufficient_balance","message":"Số dư phép năm không đủ cho 7 ngày làm việc."}""",
+                """{"status":"error","code":"business_rule","message":"Số dư phép năm không đủ cho 7 ngày làm việc."}""",
             "propose_create_leave_request");
-        var chatClient = new Mock<IChatClient>();
-        var responseCount = 0;
-        chatClient
-            .Setup(client => client.GetResponseAsync(
-                It.IsAny<IEnumerable<ChatMessage>>(),
-                It.IsAny<ChatOptions>(),
-                It.IsAny<CancellationToken>()))
-            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "proposal-call",
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
             {
-                responseCount++;
-                if (responseCount == 1)
-                {
-                    return Task.FromResult(new ChatResponse(CreateToolCall(
-                        "proposal-call",
-                        "propose_create_leave_request",
-                        new Dictionary<string, object?>
-                        {
-                            ["leaveTypeCode"] = "ANNUAL",
-                            ["startDate"] = "2026-12-02",
-                            ["endDate"] = "2026-12-10",
-                            ["reason"] = "bị ốm"
-                        })));
-                }
-
-                secondTurnMessages = messages.ToArray();
-                return Task.FromResult(new ChatResponse(
-                    new ChatMessage(ChatRole.Assistant, "Số dư phép năm hiện không đủ cho 7 ngày làm việc nên tôi chưa tạo đề xuất.")));
-            });
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2026-12-02",
+                ["endDate"] = "2026-12-10",
+                ["reason"] = "bị ốm"
+            }))));
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(proposal),
@@ -663,12 +645,8 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal("completed", result.Status);
         Assert.Null(result.PendingAction);
-        Assert.Contains("Số dư phép năm hiện không đủ", result.Text);
-        Assert.Equal(2, responseCount);
-        Assert.Contains(
-            secondTurnMessages!,
-            message => message.Role == ChatRole.Tool &&
-                       message.Contents.OfType<FunctionResultContent>().Any());
+        Assert.Equal(expectedMessage, result.Text);
+        Assert.Single(chatClient.Invocations);
     }
 
     [Fact]
@@ -876,9 +854,10 @@ public sealed class AgentChatLoopTests
             content = new[] { new { type = "text", text = toolError } },
             isError = false
         });
-        var windowTool = AIFunctionFactory.Create(
-            (string startDate, string endDate) => JsonDocument.Parse(mcpResult).RootElement.Clone(),
-            "check_my_leave_window");
+        var proposalTool = AIFunctionFactory.Create(
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
+                JsonDocument.Parse(mcpResult).RootElement.Clone(),
+            "propose_create_leave_request");
         var chatClient = new Mock<IChatClient>();
         chatClient
             .Setup(client => client.GetResponseAsync(
@@ -886,15 +865,17 @@ public sealed class AgentChatLoopTests
                 It.IsAny<ChatOptions>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult(new ChatResponse(CreateToolCall(
-                "calendar-call",
-                "check_my_leave_window",
+                "proposal-call",
+                "propose_create_leave_request",
                 new Dictionary<string, object?>
                 {
+                    ["leaveTypeCode"] = "SICK",
                     ["startDate"] = "2026-12-04",
-                    ["endDate"] = "2026-12-10"
+                    ["endDate"] = "2026-12-10",
+                    ["reason"] = "Bị ốm"
                 }))));
 
-        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(windowTool), new AgentHostOptions());
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(proposalTool), new AgentHostOptions());
         var result = await loop.RunAsync(
             new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn nghỉ ốm từ ngày 4/12 đến ngày 10/12.")]),
             "Bearer agent-token",
@@ -1393,7 +1374,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal("completed", result.Status);
         Assert.Equal(1, toolInvocations);
-        Assert.Equal("Không thể xác minh số dư theo yêu cầu.", result.Text);
+        Assert.Equal("Số ngày bạn xin vượt số dư còn lại.", result.Text);
     }
 
     [Fact]
