@@ -11,6 +11,25 @@ public sealed record CreateLeaveRequest(
 
 public sealed record LeaveRequestValidationResponse(decimal WorkingDays);
 
+public sealed record LeaveWindowCheckRequest(
+    DateOnly StartDate,
+    int? WorkingDays,
+    DateOnly? EndDate,
+    bool AllowPastDates = false);
+
+public sealed record LeaveWindowCheckResponse(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    decimal WorkingDays,
+    IReadOnlyDictionary<int, decimal> WorkingDaysByYear,
+    DateOnly ReturnDate,
+    IReadOnlyList<LeaveWindowNonWorkingDayResponse> NonWorkingDays,
+    IReadOnlyList<LeaveWindowOverlapResponse> Overlapping);
+
+public sealed record LeaveWindowNonWorkingDayResponse(DateOnly Date, string Reason);
+
+public sealed record LeaveWindowOverlapResponse(DateOnly StartDate, DateOnly EndDate, string Status);
+
 public sealed record HrConfirmedAgentAction(
     Guid Id,
     string ActionType,
