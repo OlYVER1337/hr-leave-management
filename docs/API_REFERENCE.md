@@ -139,13 +139,14 @@ Body mẫu cho POST/PUT:
 | POST /api/v1/leave-requests/validate | leaves.create:Self | Kiểm tra trước khi tạo bằng cùng nghiệp vụ của luồng tạo; không ghi LeaveRequest hoặc giữ số dư |
 | POST /api/v1/leave-requests | leaves.create:Self | Tạo request cho caller; kiểm tra xung đột và số dư lại trong transaction |
 
-Request body của `POST /api/v1/leave-requests/check-window` gồm `startDate`, và đúng một trong `workingDays` hoặc `endDate`; `allowPastDates` chỉ bật cho tra cứu lịch HR. Agent dùng endpoint này thay vì tự tính ngày làm việc, ngày lễ, ngày quay lại hoặc lọc đơn trùng.
 | GET /api/v1/leave-requests/pending-approval?page=1&pageSize=20 | leaves.decide:Team/All | Inbox; Team lấy từ reporting line hiện tại ở HR |
 | GET /api/v1/leave-requests/summary | leaves.decide:Team/All | Pending theo decide scope; Approved/Total theo read scope, null nếu thiếu leaves.read |
 | PATCH /api/v1/leave-requests/{id}/decision | leaves.decide:Team/All | decision=approve/reject và note tùy chọn |
 | POST /api/v1/leave-requests/{id}/cancel | leaves.cancel:Self | Chủ đơn hủy khi Pending |
 | GET /api/v1/leave-balances/mine?year=2026 | leaves.read:Self/All | Đồng bộ PolicyDays hiện hành từ HR rồi trả balance của caller |
 | POST /api/v1/leave-balances/mine/synchronize?year=2026 | leaves.read:Self/All | Khởi tạo/đồng bộ balance của caller; vẫn chỉ tác động dữ liệu của chính caller |
+
+Request body của `POST /api/v1/leave-requests/check-window` gồm `startDate`, và đúng một trong `workingDays` hoặc `endDate`; `allowPastDates` chỉ bật cho tra cứu lịch HR. Agent dùng endpoint này thay vì tự tính ngày làm việc, ngày lễ, ngày quay lại hoặc lọc đơn trùng.
 
 Response của API chi tiết có cấu trúc:
 
