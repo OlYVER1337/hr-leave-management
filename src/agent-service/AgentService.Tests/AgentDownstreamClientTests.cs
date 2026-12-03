@@ -15,40 +15,13 @@ public sealed class AgentDownstreamClientTests
         """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":3,"code":"UNPAID","name":"Nghỉ không lương","isPaid":false,"deductsBalance":false,"isActive":true}]""";
 
     [Fact]
-    public async Task GetMyBalancesAsync_UsesCurrentVietnameseYearWhenYearIsOmitted()
-    {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/leave-balances/mine" => JsonResponse(
-                    """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":0,"available":12},{"leaveTypeId":1,"year":2023,"entitled":10,"used":0,"pending":0,"available":10}]"""),
-                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
-                _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.GetMyBalancesAsync(null, CancellationToken.None);
-
-        Assert.Equal("/api/v1/leave-balances/mine?year=2026", handler.FirstPathAndQuery);
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(2026, json.RootElement.GetProperty("year").GetInt32());
-        var balances = json.RootElement.GetProperty("balances");
-        Assert.Single(balances.EnumerateArray());
-        Assert.Equal(2026, balances[0].GetProperty("year").GetInt32());
-        Assert.Equal("Nghỉ phép năm", balances[0].GetProperty("leaveType").GetString());
-        Assert.False(balances[0].TryGetProperty("leaveTypeId", out _));
-    }
-
-    [Fact]
     public async Task GetMyBalancesSummaryAsync_ReturnsHumanReadableCurrentYearBalances()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-balances/mine" => JsonResponse(
-                    """[{"leaveTypeId":1,"year":2026,"entitled":15,"used":2,"pending":3,"available":10}]"""),
+                    """[{"leaveTypeId":1,"year":2026,"entitled":15,"used":2,"pending":3,"available":10},{"leaveTypeId":1,"year":2023,"entitled":10,"used":0,"pending":0,"available":10}]"""),
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
@@ -81,23 +54,7 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task GetMyBalancesAsync_ReturnsNoDataWhenNoBalanceRowsExist()
-    {
-        var handler = new TestHandler((_, _) => Task.FromResult(JsonResponse("[]")));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.GetMyBalancesAsync(2026, CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("no_data", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(2026, json.RootElement.GetProperty("year").GetInt32());
-        Assert.Contains("không thể kết luận số dư bằng 0", json.RootElement.GetProperty("message").GetString());
-        Assert.False(json.RootElement.TryGetProperty("balances", out _));
-    }
-
-    [Fact]
-    public async Task GetMyBalancesAsync_ReportsZeroAsARealBalanceWhenRowExists()
+    public async Task GetMyBalancesSummaryAsync_ReportsZeroAsARealBalanceWhenRowExists()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
@@ -110,11 +67,10 @@ public sealed class AgentDownstreamClientTests
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
-        var result = await service.GetMyBalancesAsync(2026, CancellationToken.None);
+        var result = await service.GetMyBalancesSummaryAsync(2026, CancellationToken.None);
 
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(0m, json.RootElement.GetProperty("balances")[0].GetProperty("available").GetDecimal());
+        Assert.Contains("Nghỉ ốm: còn 0 ngày", result);
+        Assert.Contains("được cấp 0", result);
     }
 
     [Fact]
