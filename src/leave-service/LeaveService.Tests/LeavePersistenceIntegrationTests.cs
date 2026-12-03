@@ -195,7 +195,7 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
         await using (var context = _fixture.CreateContext())
         {
             var repository = new LeaveRequestRepository(context);
-            await Assert.ThrowsAsync<LeaveConflictException>(() =>
+            await Assert.ThrowsAsync<LeaveRequestOverlapException>(() =>
                 repository.ValidateCreateAsync(
                     overlapEmployeeId, 2, startDate, endDate,
                     [new AnnualLeaveAllocation(2026, 2m, 12m)]));
@@ -257,7 +257,7 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
                     item => item.LeaveRequest!.EmployeeId == employeeId));
         }
 
-        await Assert.ThrowsAsync<LeaveConflictException>(() => repository.CreateAsync(
+        await Assert.ThrowsAsync<LeaveRequestOverlapException>(() => repository.CreateAsync(
             new LeaveRequest
             {
                 EmployeeId = employeeId,
