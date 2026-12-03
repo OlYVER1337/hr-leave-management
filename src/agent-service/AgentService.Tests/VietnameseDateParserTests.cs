@@ -36,6 +36,8 @@ public sealed class VietnameseDateParserTests
     }
 
     [Theory]
+    [InlineData("tuần tới thứ 6", "2026-12-11")]
+    [InlineData("tuần này thứ 2", "2026-11-30")]
     [InlineData("thứ 6 tuần tới", "2026-12-11")]
     [InlineData("thứ sáu tuần toi", "2026-12-11")]
     [InlineData("hết tuần này", "2026-12-06")]
