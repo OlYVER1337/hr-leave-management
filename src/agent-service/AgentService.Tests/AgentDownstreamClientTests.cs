@@ -201,6 +201,7 @@ public sealed class AgentDownstreamClientTests
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, """{"title":"Unauthorized"}""", "unauthorized")]
     [InlineData(HttpStatusCode.Forbidden, """{"title":"Forbidden"}""", "forbidden")]
+    [InlineData(HttpStatusCode.Forbidden, """{"title":"business_rule"}""", "forbidden")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"business_rule"}""", "business_rule")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"no_policy_for_year"}""", "no_policy_for_year")]
     [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"Validation failed"}""", "invalid_leave_request")]

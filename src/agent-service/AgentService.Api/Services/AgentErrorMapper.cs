@@ -19,7 +19,7 @@ internal static class AgentErrorMapper
 
         var code = problemCode?.Trim().ToLowerInvariant();
         if (statusCode == HttpStatusCode.UnprocessableEntity &&
-            code is "business_rule" or "no_policy_for_year")
+            (code is "business_rule" or "no_policy_for_year"))
             return code;
 
         return (int)statusCode switch
