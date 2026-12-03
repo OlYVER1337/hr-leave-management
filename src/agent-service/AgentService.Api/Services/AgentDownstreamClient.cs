@@ -116,252 +116,67 @@ public sealed class AgentDownstreamClient(
         }, JsonOptions);
     }
 
-    public async Task<string> GetMyBalancesAsync(int? year, CancellationToken cancellationToken)
+    public async Task<string> GetMyBalancesSummaryAsync(int? year, CancellationToken cancellationToken)
     {
-        var requestedYear = year ??
-            timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
+        var requestedYear = year ?? timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
         if (requestedYear is < 2000 or > 2100)
-        {
-            return Error("invalid_year", "Năm cần tra cứu phải nằm trong khoảng 2000–2100.");
-        }
+            return "Năm cần tra cứu phải nằm trong khoảng 2000–2100.";
 
         if (!TryGetAuthorization(out var authorization))
-        {
-            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
-        }
+            return "Không tìm thấy agent token hợp lệ.";
 
         using var request = CreateRequest(
             HttpMethod.Get,
             $"/api/v1/leave-balances/mine?year={requestedYear}",
             authorization);
         var (balances, error) = await SendJsonAsync<AgentLeaveBalance[]>(
-            AgentHttpClients.Leave,
-            request,
-            cancellationToken);
+            AgentHttpClients.Leave, request, cancellationToken);
         if (error is not null)
-        {
-            return error;
-        }
+            return ReadErrorMessage(error, "Không thể tra cứu số dư phép lúc này. Vui lòng thử lại.");
 
         var result = (balances ?? [])
             .Where(item => item.Year == requestedYear)
             .OrderBy(item => item.LeaveTypeId)
-            .Select(item => new
-            {
-                item.LeaveTypeId,
-                item.Year,
-                item.Entitled,
-                item.Used,
-                item.Pending,
-                item.Available
-            })
             .ToArray();
         if (result.Length == 0)
-        {
-            return JsonSerializer.Serialize(
-                new
-                {
-                    status = "no_data",
-                    year = requestedYear,
-                    message = $"Chưa có dữ liệu số dư phép năm {requestedYear}; không thể kết luận số dư bằng 0."
-                },
-                JsonOptions);
-        }
+            return $"Năm {requestedYear} chưa có dữ liệu số dư phép của bạn.";
 
         var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(
-            authorization,
-            cancellationToken);
+            authorization, cancellationToken);
         if (leaveTypesError is not null)
-        {
-            return leaveTypesError;
-        }
+            return ReadErrorMessage(leaveTypesError, "Không thể tra cứu danh mục loại nghỉ lúc này. Vui lòng thử lại.");
 
         var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
         if (result.Any(item => !leaveTypeNames.ContainsKey(item.LeaveTypeId)))
-        {
-            return Error("invalid_response", "Không thể xác định tên loại nghỉ cho số dư.");
-        }
+            return "Không thể xác định tên loại nghỉ cho số dư.";
 
-        return JsonSerializer.Serialize(
-            new
-            {
-                status = "ok",
-                year = requestedYear,
-                balances = result.Select(item => new
-                {
-                    leaveType = leaveTypeNames[item.LeaveTypeId],
-                    item.Year,
-                    item.Entitled,
-                    item.Used,
-                    item.Pending,
-                    item.Available
-                })
-            },
-            JsonOptions);
+        var lines = result.Select(item =>
+            $"{leaveTypeNames[item.LeaveTypeId]}: còn {FormatBalance(item.Available)} ngày " +
+            $"(được cấp {FormatBalance(item.Entitled)}, đã dùng {FormatBalance(item.Used)}, " +
+            $"đang chờ {FormatBalance(item.Pending)})");
+
+        return $"Năm {requestedYear}, số dư phép của bạn: {string.Join("; ", lines)}.";
     }
 
-    public async Task<string> GetMyBalancesSummaryAsync(
-        int? year,
-        CancellationToken cancellationToken)
+    private static string ReadErrorMessage(string error, string fallback)
     {
-        var result = await GetMyBalancesAsync(year, cancellationToken);
         try
         {
-            using var document = JsonDocument.Parse(result);
-            var root = document.RootElement;
-            if (!root.TryGetProperty("status", out var statusElement) ||
-                statusElement.ValueKind != JsonValueKind.String)
-            {
-                return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
-            }
-
-            var status = statusElement.GetString();
-            if (status == "no_data")
-            {
-                var noDataYear = root.TryGetProperty("year", out var yearElement) &&
-                                 yearElement.TryGetInt32(out var parsedYear)
-                    ? parsedYear
-                    : timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
-                return $"Năm {noDataYear} chưa có dữ liệu số dư phép của bạn.";
-            }
-
-            if (status == "error")
-            {
-                return root.TryGetProperty("message", out var errorMessage) &&
-                       errorMessage.ValueKind == JsonValueKind.String &&
-                       !string.IsNullOrWhiteSpace(errorMessage.GetString())
-                    ? errorMessage.GetString()!
-                    : "Không thể tra cứu số dư phép lúc này. Vui lòng thử lại.";
-            }
-
-            if (status != "ok" ||
-                !root.TryGetProperty("year", out var balanceYearElement) ||
-                !balanceYearElement.TryGetInt32(out var balanceYear) ||
-                !root.TryGetProperty("balances", out var balances) ||
-                balances.ValueKind != JsonValueKind.Array)
-            {
-                return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
-            }
-
-            var lines = new List<string>();
-            foreach (var balance in balances.EnumerateArray())
-            {
-                if (!balance.TryGetProperty("leaveType", out var leaveType) ||
-                    leaveType.ValueKind != JsonValueKind.String ||
-                    !balance.TryGetProperty("available", out var available) ||
-                    !available.TryGetDecimal(out var availableDays) ||
-                    !balance.TryGetProperty("entitled", out var entitled) ||
-                    !entitled.TryGetDecimal(out var entitledDays) ||
-                    !balance.TryGetProperty("used", out var used) ||
-                    !used.TryGetDecimal(out var usedDays) ||
-                    !balance.TryGetProperty("pending", out var pending) ||
-                    !pending.TryGetDecimal(out var pendingDays))
-                {
-                    return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
-                }
-
-                lines.Add(
-                    $"{leaveType.GetString()}: còn {availableDays.ToString("0.##", CultureInfo.InvariantCulture)} ngày " +
-                    $"(được cấp {entitledDays.ToString("0.##", CultureInfo.InvariantCulture)}, " +
-                    $"đã dùng {usedDays.ToString("0.##", CultureInfo.InvariantCulture)}, " +
-                    $"đang chờ {pendingDays.ToString("0.##", CultureInfo.InvariantCulture)})");
-            }
-
-            return lines.Count == 0
-                ? $"Năm {balanceYear} chưa có dữ liệu số dư phép của bạn."
-                : $"Năm {balanceYear}, số dư phép của bạn: {string.Join("; ", lines)}.";
+            using var document = JsonDocument.Parse(error);
+            return document.RootElement.TryGetProperty("message", out var message) &&
+                   message.ValueKind == JsonValueKind.String &&
+                   !string.IsNullOrWhiteSpace(message.GetString())
+                ? message.GetString()!
+                : fallback;
         }
-        catch (JsonException exception)
+        catch (JsonException)
         {
-            logger.LogWarning(exception, "Could not format the internal leave-balance response.");
-            return "Không thể xác minh dữ liệu số dư phép. Vui lòng thử lại.";
+            return fallback;
         }
     }
 
-    public async Task<string> ProposeCreateLeaveActionAsync(
-        string leaveTypeName,
-        string startDateText,
-        string endDateText,
-        string reason,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(leaveTypeName) ||
-            !TryParseIsoDate(startDateText, out var startDate) ||
-            !TryParseIsoDate(endDateText, out var endDate) ||
-            string.IsNullOrWhiteSpace(reason) ||
-            reason.Trim().Length > 1000)
-        {
-            return Error(
-                "invalid_request",
-                "Cần loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do hợp lệ để chuẩn bị đề xuất.");
-        }
-
-        if (!TryGetAuthorization(out var authorization))
-            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
-
-        var (activeTypes, typesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
-        if (typesError is not null)
-            return typesError;
-
-        var matchingTypes = FindMatchingLeaveTypes(activeTypes ?? [], leaveTypeName);
-        if (matchingTypes.Length == 0)
-        {
-            return JsonSerializer.Serialize(new
-            {
-                status = "error",
-                code = "leave_type_not_found",
-                message = "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
-                availableTypes = (activeTypes ?? []).Select(item => item.Name)
-            }, JsonOptions);
-        }
-
-        if (matchingTypes.Length > 1)
-        {
-            return JsonSerializer.Serialize(new
-            {
-                status = "error",
-                code = "ambiguous_leave_type",
-                message = "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
-                matches = matchingTypes.Select(item => item.Name)
-            }, JsonOptions);
-        }
-
-        var leaveType = matchingTypes[0];
-        using var validationRequest = CreateRequest(
-            HttpMethod.Post,
-            "/api/v1/leave-requests/validate",
-            authorization,
-            new CreateLeaveRequest(leaveType.Id, startDate, endDate, reason.Trim()));
-        var (validation, validationError) = await SendJsonAsync<AgentLeaveValidationResponse>(
-            AgentHttpClients.Leave, validationRequest, cancellationToken);
-        if (validationError is not null)
-            return validationError;
-        if (validation is null || validation.WorkingDays <= 0)
-            return Error("invalid_response", "Leave Service không trả về số ngày làm việc hợp lệ.");
-
-        var pendingRequest = new CreatePendingLeaveActionRequest(
-            leaveType.Id, leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim());
-        using var pendingActionRequest = CreateRequest(
-            HttpMethod.Post, "/api/v1/agent-actions", authorization, pendingRequest);
-        var (action, actionError) = await SendJsonAsync<PendingAgentActionResponse>(
-            AgentHttpClients.Hr, pendingActionRequest, cancellationToken);
-        if (actionError is not null)
-            return actionError;
-        if (action is null)
-            return Error("invalid_response", "HR không trả về thông tin đề xuất hợp lệ.");
-
-        return JsonSerializer.Serialize(new
-        {
-            status = "awaiting_confirmation",
-            id = action.Id,
-            summary = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
-                leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim()),
-            expiresAtUtc = action.ExpiresAtUtc,
-            actionStatus = action.Status
-        }, JsonOptions);
-    }
+    private static string FormatBalance(decimal value) =>
+        value.ToString("0.##", CultureInfo.InvariantCulture);
 
     private async Task<(T? Value, string? Error)> SendJsonAsync<T>(
         string clientName,
