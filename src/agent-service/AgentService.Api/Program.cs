@@ -122,23 +122,25 @@ app.MapPost("/api/v1/agent/chat", async (
         return Results.Problem(
             statusCode: exception.StatusCode,
             title: exception.Code,
-            detail: exception.Message);
+            detail: exception.Message,
+            extensions: exception.ReferenceId is null
+                ? null
+                : new Dictionary<string, object?> { ["referenceId"] = exception.ReferenceId });
     }
-    catch (HttpRequestException exception)
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
-        logger.LogWarning(exception, "The configured LLM provider is unavailable.");
-        return Results.Problem(
-            statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "llm_unavailable",
-            detail: "Mô hình ngôn ngữ hiện không khả dụng.");
+        throw;
     }
-    catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+    catch (Exception exception)
     {
-        logger.LogWarning(exception, "The configured LLM provider timed out.");
+        var mappedException = AgentErrorMapper.MapProviderFailure(exception, logger);
         return Results.Problem(
-            statusCode: StatusCodes.Status504GatewayTimeout,
-            title: "llm_timeout",
-            detail: "Mô hình ngôn ngữ phản hồi quá thời gian.");
+            statusCode: mappedException.StatusCode,
+            title: mappedException.Code,
+            detail: mappedException.Message,
+            extensions: mappedException.ReferenceId is null
+                ? null
+                : new Dictionary<string, object?> { ["referenceId"] = mappedException.ReferenceId });
     }
 }).RequireAuthorization();
 
