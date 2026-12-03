@@ -36,6 +36,7 @@ public sealed class AgentDownstreamClientTests
         Assert.Contains("được cấp 15", result);
         Assert.Contains("đã dùng 2", result);
         Assert.Contains("đang chờ 3", result);
+        Assert.DoesNotContain("2023", result);
         Assert.DoesNotContain("leaveTypeId", result, StringComparison.OrdinalIgnoreCase);
     }
 
