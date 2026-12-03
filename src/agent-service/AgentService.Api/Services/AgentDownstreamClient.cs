@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text;
 using AgentService.Application;
 
 namespace AgentService.Api.Services;
@@ -69,165 +70,50 @@ public sealed class AgentDownstreamClient(
         bool allowPastDates,
         CancellationToken cancellationToken)
     {
-        var today = DateOnly.FromDateTime(
-            timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
         var hasEndDate = !string.IsNullOrWhiteSpace(endDateText);
-        if (!TryParseBusinessDate(startDateText, today, out var startDate) ||
-            startDate.Year is < 2000 or > 2100 ||
-            (!allowPastDates && startDate < today))
-        {
-            return Error(
-                "invalid_start_date",
-                allowPastDates
-                    ? "Ngày bắt đầu không hợp lệ hoặc nằm ngoài phạm vi năm được hỗ trợ."
-                    : "Ngày bắt đầu phải từ hôm nay trở đi và nằm trong phạm vi năm được hỗ trợ.");
-        }
+        if (!TryParseIsoDate(startDateText, out var startDate))
+            return Error("invalid_start_date", "Ngày bắt đầu phải có định dạng yyyy-MM-dd.");
 
         if (workingDays.HasValue == hasEndDate)
-        {
-            return Error(
-                "invalid_date_range",
-                "Cần cung cấp đúng một trong hai thông tin: số ngày làm việc hoặc ngày kết thúc.");
-        }
+            return Error("invalid_date_range", "Cần cung cấp đúng một trong hai thông tin: số ngày làm việc hoặc ngày kết thúc.");
 
-        if (workingDays.HasValue && workingDays.Value is < 1 or > 366)
-        {
+        if (workingDays is < 1 or > 366)
             return Error("invalid_working_day_count", "Số ngày làm việc phải nằm trong khoảng từ 1 đến 366.");
-        }
 
-        DateOnly endDate;
+        DateOnly? endDate = null;
         if (hasEndDate)
         {
-            if (!TryParseBusinessDate(endDateText!, today, out endDate) ||
-                endDate.Year is < 2000 or > 2100)
-            {
-                return Error("invalid_end_date", "Ngày kết thúc không hợp lệ hoặc nằm ngoài phạm vi năm được hỗ trợ.");
-            }
-
-            if (endDate < startDate)
-            {
-                return Error("invalid_date_range", "Ngày kết thúc không được trước ngày bắt đầu.");
-            }
-
-            if (endDate.DayNumber - startDate.DayNumber + 1 > 366)
-            {
-                return Error("invalid_date_range", "Khoảng thời gian kiểm tra không được vượt quá 366 ngày.");
-            }
-        }
-        else
-        {
-            endDate = default;
+            if (!TryParseIsoDate(endDateText, out var parsedEndDate))
+                return Error("invalid_end_date", "Ngày kết thúc phải có định dạng yyyy-MM-dd.");
+            endDate = parsedEndDate;
         }
 
         if (!TryGetAuthorization(out var authorization))
-        {
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
-        }
 
-        // Khi người dùng cung cấp số ngày, tải ngày lễ trong cửa sổ tối đa 366 ngày
-        // để backend tự tính ngày kết thúc theo ngày làm việc, không để LLM tính lịch.
-        var holidaysTo = workingDays.HasValue
-            ? startDate.AddDays(379)
-            : endDate.AddDays(14);
-        using var holidaysRequest = CreateRequest(
-            HttpMethod.Get,
-            $"/api/v1/holidays?from={startDate:yyyy-MM-dd}&to={holidaysTo:yyyy-MM-dd}&authoritative=true",
-            authorization);
-        var (holidays, holidaysError) = await SendJsonAsync<AgentHoliday[]>(
-            AgentHttpClients.Hr,
-            holidaysRequest,
-            cancellationToken);
-        if (holidaysError is not null)
-        {
-            return holidaysError;
-        }
-
-        var holidayList = holidays ?? [];
-        if (workingDays.HasValue &&
-            !TryGetEndDateByWorkingDays(startDate, workingDays.Value, holidayList, out endDate))
-        {
-            return Error(
-                "invalid_working_day_count",
-                "Không thể tìm ngày kết thúc trong giới hạn 366 ngày lịch.");
-        }
-
-        if (endDate < startDate ||
-            endDate.Year is < 2000 or > 2100 ||
-            endDate.DayNumber - startDate.DayNumber + 1 > 366)
-        {
-            return Error("invalid_date_range", "Khoảng nghỉ tối đa là 366 ngày lịch và phải nằm trong năm hỗ trợ.");
-        }
-
-        var (window, error) = await CheckMyLeaveWindowCoreAsync(
-            startDate,
-            endDate,
+        using var request = CreateRequest(
+            HttpMethod.Post,
+            "/api/v1/leave-requests/check-window",
             authorization,
-            cancellationToken,
-            holidayList,
-            allowNoWorkingDays: allowPastDates);
+            new LeaveWindowCheckRequest(startDate, workingDays, endDate, allowPastDates));
+        var (window, error) = await SendJsonAsync<AgentLeaveWindowCheckResponse>(
+            AgentHttpClients.Leave, request, cancellationToken);
         if (error is not null)
-        {
             return error;
-        }
+        if (window is null || window.WorkingDays < 0 || window.EndDate < window.StartDate)
+            return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
 
-        var checkedWindow = window!;
-        var holidayDates = holidayList.Select(item => item.HolidayDate).ToHashSet();
-        var nonWorkingDays = Enumerable.Range(0, endDate.DayNumber - startDate.DayNumber + 1)
-            .Select(offset => startDate.AddDays(offset))
-            .Where(date =>
-                date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
-                holidayDates.Contains(date))
-            .Select(date => new
-            {
-                date,
-                reason = holidayDates.Contains(date) ? "HRHoliday" : "Weekend"
-            })
-            .ToArray();
         return JsonSerializer.Serialize(new
         {
             status = "ok",
-            startDate,
-            endDate,
-            workingDays = checkedWindow.WorkingDaysByYear.Values.Sum(),
-            workingDaysByYear = checkedWindow.WorkingDaysByYear,
-            nonWorkingDays,
-            returnDate = checkedWindow.ReturnDate,
-            overlapping = checkedWindow.Overlapping.Select(item => new
-            {
-                item.StartDate,
-                item.EndDate,
-                status = item.Status == 0 ? "Pending" : "Approved"
-            })
+            window.StartDate,
+            window.EndDate,
+            window.WorkingDays,
+            window.WorkingDaysByYear,
+            window.NonWorkingDays,
+            window.ReturnDate,
+            window.Overlapping
         }, JsonOptions);
-    }
-
-    private static bool TryGetEndDateByWorkingDays(
-        DateOnly startDate,
-        int requestedWorkingDays,
-        IReadOnlyList<AgentHoliday> holidays,
-        out DateOnly endDate)
-    {
-        var holidayDates = holidays.Select(item => item.HolidayDate).ToHashSet();
-        var countedWorkingDays = 0;
-        for (var offset = 0; offset < 366; offset++)
-        {
-            var date = startDate.AddDays(offset);
-            if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
-                holidayDates.Contains(date))
-            {
-                continue;
-            }
-
-            countedWorkingDays++;
-            if (countedWorkingDays == requestedWorkingDays)
-            {
-                endDate = date;
-                return true;
-            }
-        }
-
-        endDate = default;
-        return false;
     }
 
     public async Task<string> GetMyBalancesAsync(int? year, CancellationToken cancellationToken)
@@ -399,11 +285,9 @@ public sealed class AgentDownstreamClient(
         string reason,
         CancellationToken cancellationToken)
     {
-        var businessToday = DateOnly.FromDateTime(
-            timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
         if (string.IsNullOrWhiteSpace(leaveTypeName) ||
-            !TryParseBusinessDate(startDateText, businessToday, out var startDate) ||
-            !TryParseBusinessDate(endDateText, businessToday, out var endDate) ||
+            !TryParseIsoDate(startDateText, out var startDate) ||
+            !TryParseIsoDate(endDateText, out var endDate) ||
             string.IsNullOrWhiteSpace(reason) ||
             reason.Trim().Length > 1000)
         {
@@ -479,94 +363,6 @@ public sealed class AgentDownstreamClient(
         }, JsonOptions);
     }
 
-    private async Task<(LeaveWindowCheck? Value, string? Error)> CheckMyLeaveWindowCoreAsync(
-        DateOnly startDate,
-        DateOnly endDate,
-        string authorization,
-        CancellationToken cancellationToken,
-        IReadOnlyList<AgentHoliday>? knownHolidays = null,
-        bool allowNoWorkingDays = false)
-    {
-        IReadOnlyList<AgentHoliday> holidayList;
-        if (knownHolidays is not null)
-        {
-            holidayList = knownHolidays;
-        }
-        else
-        {
-            // Lấy ngày lễ dư thêm 14 ngày để có thể xác định ngày làm việc quay lại sau kỳ nghỉ.
-            using var holidaysRequest = CreateRequest(
-                HttpMethod.Get,
-                $"/api/v1/holidays?from={startDate:yyyy-MM-dd}&to={endDate.AddDays(14):yyyy-MM-dd}&authoritative=true",
-                authorization);
-            var (holidays, holidaysError) = await SendJsonAsync<AgentHoliday[]>(
-                AgentHttpClients.Hr,
-                holidaysRequest,
-                cancellationToken);
-            if (holidaysError is not null)
-            {
-                return (null, holidaysError);
-            }
-
-            holidayList = holidays ?? [];
-        }
-        var daysByYear = CalculateWorkingDaysByYear(startDate, endDate, holidayList);
-        // Tra cứu lịch vẫn hợp lệ khi toàn bộ khoảng ngày là cuối tuần/ngày lễ.
-        // Chỉ luồng chuẩn bị đơn nghỉ mới cần từ chối khoảng có 0 ngày làm việc.
-        if (daysByYear.Count == 0 && !allowNoWorkingDays)
-        {
-            return (null, Error("no_working_days", "Khoảng thời gian không có ngày làm việc."));
-        }
-
-        // API lịch giới hạn 62 ngày mỗi lần gọi; chia nhỏ để kiểm tra đủ cả khoảng tối đa 366 ngày.
-        var requests = new List<AgentLeaveRequest>();
-        var chunkStart = startDate;
-        while (chunkStart <= endDate)
-        {
-            var chunkEnd = chunkStart.AddDays(Math.Min(61, endDate.DayNumber - chunkStart.DayNumber));
-            using var calendarRequest = CreateRequest(
-                HttpMethod.Get,
-                $"/api/v1/leave-requests/calendar?from={chunkStart:yyyy-MM-dd}&to={chunkEnd:yyyy-MM-dd}",
-                authorization);
-            var (calendarItems, calendarError) = await SendJsonAsync<AgentLeaveRequest[]>(
-                AgentHttpClients.Leave,
-                calendarRequest,
-                cancellationToken);
-            if (calendarError is not null)
-            {
-                return (null, calendarError);
-            }
-
-            requests.AddRange(calendarItems ?? []);
-            chunkStart = chunkEnd.AddDays(1);
-        }
-
-        var overlapping = requests
-            .Where(item =>
-                item.Status is 0 or 1 &&
-                item.StartDate <= endDate &&
-                item.EndDate >= startDate)
-            .DistinctBy(item => item.Id)
-            .OrderBy(item => item.StartDate)
-            .ToArray();
-        var holidayDates = holidayList.Select(item => item.HolidayDate).ToHashSet();
-        var returnDate = endDate.AddDays(1);
-        var searchLimit = endDate.AddDays(14);
-        while (returnDate <= searchLimit &&
-               (returnDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
-                holidayDates.Contains(returnDate)))
-        {
-            returnDate = returnDate.AddDays(1);
-        }
-
-        if (returnDate > searchLimit)
-        {
-            return (null, Error("return_date_unavailable", "Không thể xác định ngày làm việc quay lại."));
-        }
-
-        return (new LeaveWindowCheck(daysByYear, returnDate, overlapping), null);
-    }
-
     private async Task<(T? Value, string? Error)> SendJsonAsync<T>(
         string clientName,
         HttpRequestMessage request,
@@ -611,47 +407,26 @@ public sealed class AgentDownstreamClient(
         }
     }
 
-    private static Dictionary<int, decimal> CalculateWorkingDaysByYear(
-        DateOnly startDate,
-        DateOnly endDate,
-        IReadOnlyList<AgentHoliday> holidays)
+    private static bool TryParseIsoDate(string? value, out DateOnly date) =>
+        DateOnly.TryParseExact(
+            value?.Trim(),
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out date);
+
+    private static string NormalizeLeaveTypeName(string value)
     {
-        var holidaysByDate = holidays.Select(item => item.HolidayDate).ToHashSet();
-        var result = new Dictionary<int, decimal>();
-        var date = startDate;
-        while (true)
+        var decomposed = value.Trim().Replace('đ', 'd').Replace('Đ', 'D')
+            .Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        foreach (var character in decomposed)
         {
-            if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) &&
-                !holidaysByDate.Contains(date))
-            {
-                result[date.Year] = result.GetValueOrDefault(date.Year) + 1m;
-            }
-
-            if (date == endDate)
-            {
-                break;
-            }
-
-            date = date.AddDays(1);
+            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+                builder.Append(character);
         }
 
-        return result;
-    }
-
-    private static bool TryParseBusinessDate(
-        string value,
-        DateOnly businessToday,
-        out DateOnly date)
-    {
-        var dates = VietnameseDateParser.ExtractDates(value, businessToday);
-        if (dates.Count == 1)
-        {
-            date = dates[0].Date;
-            return true;
-        }
-
-        date = default;
-        return false;
+        return builder.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
     }
 
     private async Task<(AgentLeaveType[]? Value, string? Error)> GetActiveLeaveTypesAsync(
@@ -681,7 +456,7 @@ public sealed class AgentDownstreamClient(
         IEnumerable<AgentLeaveType> activeTypes,
         string query)
     {
-        var normalizedQuery = VietnameseDateParser.NormalizeVietnamese(query);
+        var normalizedQuery = NormalizeLeaveTypeName(query);
         if (normalizedQuery.Length == 0)
         {
             return [];
@@ -689,10 +464,10 @@ public sealed class AgentDownstreamClient(
 
         return activeTypes
             .Where(item =>
-                VietnameseDateParser.NormalizeVietnamese(item.Name).Contains(normalizedQuery, StringComparison.Ordinal) ||
-                VietnameseDateParser.NormalizeVietnamese(item.Code).Contains(normalizedQuery, StringComparison.Ordinal) ||
+                NormalizeLeaveTypeName(item.Name).Contains(normalizedQuery, StringComparison.Ordinal) ||
+                NormalizeLeaveTypeName(item.Code).Contains(normalizedQuery, StringComparison.Ordinal) ||
                 GetLeaveTypeAliases(item)
-                    .Any(alias => VietnameseDateParser.NormalizeVietnamese(alias).Contains(normalizedQuery, StringComparison.Ordinal)))
+                    .Any(alias => NormalizeLeaveTypeName(alias).Contains(normalizedQuery, StringComparison.Ordinal)))
             .ToArray();
     }
 
@@ -767,18 +542,24 @@ public sealed class AgentDownstreamClient(
         DateOnly EndDate,
         string Reason);
 
-    private sealed record AgentHoliday(DateOnly HolidayDate);
+    private sealed record LeaveWindowCheckRequest(
+        DateOnly StartDate,
+        int? WorkingDays,
+        DateOnly? EndDate,
+        bool AllowPastDates);
 
-    private sealed record LeaveWindowCheck(
-        Dictionary<int, decimal> WorkingDaysByYear,
-        DateOnly ReturnDate,
-        AgentLeaveRequest[] Overlapping);
-
-    private sealed record AgentLeaveRequest(
-        Guid Id,
+    private sealed record AgentLeaveWindowCheckResponse(
         DateOnly StartDate,
         DateOnly EndDate,
-        int Status);
+        decimal WorkingDays,
+        IReadOnlyDictionary<int, decimal> WorkingDaysByYear,
+        DateOnly ReturnDate,
+        IReadOnlyList<LeaveWindowNonWorkingDay> NonWorkingDays,
+        IReadOnlyList<LeaveWindowOverlap> Overlapping);
+
+    private sealed record LeaveWindowNonWorkingDay(DateOnly Date, string Reason);
+
+    private sealed record LeaveWindowOverlap(DateOnly StartDate, DateOnly EndDate, string Status);
 
     private sealed record CreatePendingLeaveActionRequest(
         int LeaveTypeId,
