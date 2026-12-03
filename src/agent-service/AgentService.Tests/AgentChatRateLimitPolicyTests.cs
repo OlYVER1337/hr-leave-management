@@ -1,27 +1,80 @@
+using System.Text.Json;
 using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using AgentService.Api.RateLimiting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace AgentService.Tests;
 
 public sealed class AgentChatRateLimitPolicyTests
 {
     [Fact]
-    public void TokenBucket_AllowsTwelveRequestsAndRejectsTheThirteenth()
+    public async Task PartitionedLimiter_AllowsTwelveRequestsAndRejectsThirteenthWith429AndRetryAfter()
     {
-        using var limiter = new TokenBucketRateLimiter(
-            AgentChatRateLimitPolicy.CreateOptions());
+        using var limiter = PartitionedRateLimiter.Create<HttpContext, string>(
+            AgentChatRateLimitPolicy.CreatePartition);
+        var employee = CreateContext(Guid.NewGuid(), IPAddress.Parse("192.0.2.10"));
 
         for (var i = 0; i < 12; i++)
         {
-            using var lease = limiter.AttemptAcquire();
+            using var lease = limiter.AttemptAcquire(employee);
             Assert.True(lease.IsAcquired);
         }
 
-        using var rejectedLease = limiter.AttemptAcquire();
+        using var rejectedLease = limiter.AttemptAcquire(employee);
         Assert.False(rejectedLease.IsAcquired);
+
+        var options = new RateLimiterOptions();
+        AgentChatRateLimitPolicy.Configure(options);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, options.RejectionStatusCode);
+
+        using var responseBody = new MemoryStream();
+        var responseContext = new DefaultHttpContext();
+        responseContext.Response.Body = responseBody;
+        await options.OnRejected!(
+            new OnRejectedContext
+            {
+                HttpContext = responseContext,
+                Lease = rejectedLease
+            },
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status429TooManyRequests, responseContext.Response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            responseContext.Response.ContentType?.Split(';', 2)[0]);
+        Assert.True(int.TryParse(
+            responseContext.Response.Headers["Retry-After"].ToString(),
+            out var retryAfterSeconds));
+        Assert.True(retryAfterSeconds > 0);
+
+        responseBody.Position = 0;
+        using var problem = await JsonDocument.ParseAsync(responseBody);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("Quá nhiều yêu cầu", problem.RootElement.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public void PartitionedLimiter_UsesAnIndependentBucketForEachEmployee()
+    {
+        using var limiter = PartitionedRateLimiter.Create<HttpContext, string>(
+            AgentChatRateLimitPolicy.CreatePartition);
+        var firstEmployee = CreateContext(Guid.NewGuid(), IPAddress.Parse("192.0.2.10"));
+        var secondEmployee = CreateContext(Guid.NewGuid(), IPAddress.Parse("192.0.2.10"));
+
+        for (var i = 0; i < 12; i++)
+        {
+            using var lease = limiter.AttemptAcquire(firstEmployee);
+            Assert.True(lease.IsAcquired);
+        }
+
+        using var firstEmployeeRejected = limiter.AttemptAcquire(firstEmployee);
+        Assert.False(firstEmployeeRejected.IsAcquired);
+
+        using var secondEmployeeLease = limiter.AttemptAcquire(secondEmployee);
+        Assert.True(secondEmployeeLease.IsAcquired);
     }
 
     [Fact]
