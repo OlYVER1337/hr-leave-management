@@ -16,22 +16,9 @@ internal static class AgentErrorMapper
             "Kết nối tới công cụ nghiệp vụ phản hồi quá thời gian.",
             StatusCodes.Status504GatewayTimeout);
 
-    internal static bool IsTransient(Exception exception)
-    {
-        if (EnumerateExceptions(exception).Any(item =>
-                item is TimeoutException or OperationCanceledException))
-        {
-            return true;
-        }
-
-        var statusCode = FindHttpStatusCode(exception);
-        if (statusCode.HasValue)
-        {
-            return statusCode.Value is 408 or 429 or >= 500 and <= 599;
-        }
-
-        return EnumerateExceptions(exception).Any(item => item is HttpRequestException);
-    }
+    internal static bool IsTransient(Exception exception) =>
+        Classify(GetExceptionChain(exception)).Code is
+            "timeout" or "rate_limited" or "upstream_error";
 
     internal static string GetFailureCode(Exception exception) =>
         Classify(exception).Code;
@@ -60,9 +47,10 @@ internal static class AgentErrorMapper
         Exception exception,
         ILogger logger)
     {
-        var failure = Classify(exception);
+        var exceptionChain = GetExceptionChain(exception);
+        var failure = Classify(exceptionChain);
         var referenceId = Guid.NewGuid().ToString("N")[..12];
-        var upstreamStatusCode = FindHttpStatusCode(exception);
+        var upstreamStatusCode = FindHttpStatusCode(exceptionChain);
 
         logger.LogError(
             "Agent provider failure referenceId={ReferenceId}, errorCode={ErrorCode}, exceptionType={ExceptionType}, upstreamStatusCode={UpstreamStatusCode}.",
@@ -78,16 +66,14 @@ internal static class AgentErrorMapper
             referenceId);
     }
 
-    private static FailureClassification Classify(Exception exception)
+    private static FailureClassification Classify(IReadOnlyCollection<Exception> chain)
     {
-        var chain = EnumerateExceptions(exception).ToArray();
-
         if (chain.Any(item => item is TimeoutException or OperationCanceledException))
         {
             return FailureClassification.Timeout;
         }
 
-        var statusCode = FindHttpStatusCode(exception);
+        var statusCode = FindHttpStatusCode(chain);
         if (statusCode.HasValue)
         {
             return statusCode.Value switch
@@ -104,8 +90,11 @@ internal static class AgentErrorMapper
             : FailureClassification.InternalError;
     }
 
-    private static int? FindHttpStatusCode(Exception exception) =>
-        EnumerateExceptions(exception)
+    private static Exception[] GetExceptionChain(Exception exception) =>
+        EnumerateExceptions(exception).ToArray();
+
+    private static int? FindHttpStatusCode(IEnumerable<Exception> exceptions) =>
+        exceptions
             .Select(item => item switch
             {
                 Google.GenAI.ClientError clientError => (int?)clientError.StatusCode,
