@@ -12,6 +12,7 @@ public sealed class AuthenticationService(
     IPasswordHasher passwordHasher,
     IJwtTokenGenerator jwtTokenGenerator,
     IRefreshTokenRepository refreshTokenRepository,
+    IAgentRepository agentRepository,
     IUnitOfWork unitOfWork,
     AuthorizationService authorizationService,
     TimeProvider timeProvider)
@@ -89,18 +90,32 @@ public sealed class AuthenticationService(
 
     public async Task RevokeAsync(
         string? token,
+        Guid? authenticatedEmployeeId,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(token))
-        {
+        if (string.IsNullOrWhiteSpace(token) && !authenticatedEmployeeId.HasValue)
             return;
-        }
 
-        await refreshTokenRepository.RevokeAsync(
-            HashToken(token),
-            timeProvider.GetUtcNow().UtcDateTime,
-            cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var revokedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var employeeIds = new HashSet<Guid>();
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                var tokenEmployeeId = await refreshTokenRepository.RevokeAsync(
+                    HashToken(token),
+                    revokedAtUtc,
+                    ct);
+                if (tokenEmployeeId.HasValue)
+                    employeeIds.Add(tokenEmployeeId.Value);
+            }
+
+            if (authenticatedEmployeeId is { } employeeId && employeeId != Guid.Empty)
+                employeeIds.Add(employeeId);
+
+            foreach (var employeeId in employeeIds)
+                await agentRepository.RevokeSessionsAsync(employeeId, revokedAtUtc, ct);
+        }, cancellationToken);
     }
 
     public async Task RevokeAllAsync(
