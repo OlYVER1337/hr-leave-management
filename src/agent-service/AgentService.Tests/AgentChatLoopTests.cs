@@ -1370,15 +1370,17 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_DoesNotRetryProposalToolAfterTransientFailure()
     {
         var proposalInvocations = 0;
-        var proposalTool = AIFunctionFactory.Create(
-            (string leaveTypeName, string startDate, string endDate, string reason) =>
+        Func<string, string, string, string, string> proposalHandler =
+            (leaveTypeName, startDate, endDate, reason) =>
             {
                 proposalInvocations++;
                 throw new HttpRequestException(
                     "temporary downstream failure",
                     null,
                     HttpStatusCode.ServiceUnavailable);
-            },
+            };
+        var proposalTool = AIFunctionFactory.Create(
+            proposalHandler,
             "propose_create_leave_request");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "proposal-call",
