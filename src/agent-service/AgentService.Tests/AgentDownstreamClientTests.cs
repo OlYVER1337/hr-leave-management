@@ -255,6 +255,31 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("2026-12-04", proposal.RootElement.GetProperty("endDate").GetString());
     }
 
+    [Theory]
+    [InlineData("phép thường niên", 1)]
+    [InlineData("ốm đau", 2)]
+    [InlineData("không hưởng lương", 3)]
+    public async Task ProposeCreateLeaveActionAsync_ResolvesNormalizedLeaveTypeAliases(
+        string leaveTypeName,
+        int expectedLeaveTypeId)
+    {
+        var handler = CreateProposalHandler();
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            leaveTypeName,
+            "2026-12-02",
+            "2026-12-04",
+            "Kiểm thử alias loại nghỉ",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
+        using var validation = JsonDocument.Parse(handler.LeaveValidationBody!);
+        Assert.Equal(expectedLeaveTypeId, validation.RootElement.GetProperty("leaveTypeId").GetInt32());
+    }
+
     [Fact]
     public async Task ProposeCreateLeaveActionAsync_StopsWhenLeaveServiceValidationFindsConflict()
     {
