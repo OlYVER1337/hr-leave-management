@@ -263,6 +263,20 @@ public sealed class AgentDownstreamClient(
                 .SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
+                var requestUri = request.RequestUri;
+                var requestPath = requestUri is null
+                    ? "(unknown)"
+                    : requestUri.IsAbsoluteUri
+                        ? requestUri.AbsolutePath
+                        : requestUri.OriginalString.Split('?', 2)[0];
+
+                logger.LogWarning(
+                    "Agent downstream request failed: client={ClientName}, method={Method}, path={Path}, status={StatusCode}.",
+                    clientName,
+                    request.Method.Method,
+                    requestPath,
+                    (int)response.StatusCode);
+
                 return (null, ErrorForStatus(response.StatusCode));
             }
 
