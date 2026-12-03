@@ -1632,7 +1632,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         var service = new LeaveRequestService(
             repository.Object,
             hrClient.Object,
-            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 2, 16, 30, 0, TimeSpan.Zero)));
 
         await Assert.ThrowsAsync<LeaveValidationException>(() =>
             service.CheckWindowAsync(
