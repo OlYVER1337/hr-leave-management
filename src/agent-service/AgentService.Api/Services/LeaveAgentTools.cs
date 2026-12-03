@@ -12,7 +12,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     public string GetToday() => downstreamClient.GetToday();
 
     [McpServerTool(Name = "get_my_balances")]
-    [Description("Đọc số dư phép của nhân viên đang đăng nhập theo chính sách HR, bao gồm số dư nghỉ ốm (SICK) nếu có. Khi hỏi số ngày còn lại của một loại nghỉ, phải dùng kết quả thực tế; không suy luận loại nghỉ đó không có quota. Bỏ qua year nếu người dùng hỏi năm nay hoặc không nêu năm. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0.")]
+    [Description("Đọc số dư của các loại nghỉ có quota theo chính sách HR, bao gồm nghỉ ốm (SICK) nếu HR có cấu hình. Khi hỏi số ngày còn lại của SICK/ANNUAL, phải dùng kết quả thực tế; không suy luận SICK không có quota. UNPAID không trừ số dư. Bỏ qua year nếu người dùng hỏi năm nay hoặc không nêu năm. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0.")]
     public Task<string> GetMyBalances(
         [Description("Năm cụ thể cần tra cứu; để trống để dùng năm hiện tại")] int? year = null,
         CancellationToken cancellationToken = default) =>
