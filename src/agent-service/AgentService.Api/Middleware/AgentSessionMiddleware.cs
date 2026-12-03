@@ -39,7 +39,7 @@ public sealed class AgentSessionMiddleware(
             {
                 await WriteProblemAsync(
                     context,
-                    (int)response.StatusCode,
+                    StatusCodes.Status401Unauthorized,
                     "Agent session is expired, revoked, or no longer authorized.");
                 return;
             }
