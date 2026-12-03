@@ -3,15 +3,21 @@ namespace LeaveService.Application.Common;
 public abstract class LeaveAppException(string code, string message, int statusCode)
     : Exception(message)
 {
-    public string Code { get; } = code;
+    public virtual string Code { get; } = code;
     public int StatusCode { get; } = statusCode;
 }
 
 public sealed class LeaveNotFoundException(string message)
     : LeaveAppException("Not found", message, 404);
 
-public sealed class LeaveConflictException(string message)
+public class LeaveConflictException(string message)
     : LeaveAppException("Conflict", message, 409);
+
+public sealed class LeaveRequestOverlapException(string message)
+    : LeaveConflictException(message)
+{
+    public override string Code => "leave_request_overlap";
+}
 
 public sealed class LeaveUnauthorizedException(string message)
     : LeaveAppException("Unauthorized", message, 401);
