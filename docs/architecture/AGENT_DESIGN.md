@@ -218,10 +218,10 @@ Không cần thêm PayloadHash vì repository hiện đã so sánh trực tiếp
 **Allowlist áp dụng cho Agent token:**
 
 - HR: GET kiểm tra session hiện hành, ngày lễ và danh mục HR; POST tạo PendingAction, confirm/cancel, claim /{id}/execution/claim và ghi kết quả /{id}/result. Các GET action cũ /{id}/confirmed, /{id}/idempotency và POST confirm-pending không còn thuộc flow.
-- Leave: GET /api/v1/leave-balances/mine, GET /api/v1/leave-requests/mine, GET /api/v1/leave-requests/calendar, POST /api/v1/leave-requests sau xác nhận với Idempotency-Key.
+- Leave: GET /api/v1/leave-balances/mine, GET /api/v1/leave-requests/mine, GET /api/v1/leave-requests/calendar, POST /api/v1/leave-requests/check-window, POST /api/v1/leave-requests sau xác nhận với Idempotency-Key.
 - Các route khác mặc định bị từ chối với agent token.
 
-**Calendar Self-scope đã được giới hạn:** Leave AgentAudienceGateMiddleware allowlist GET calendar; LeaveRequestsController ép LeaveAccess thành leaves.read:Self khi token_use=agent, bất kể token có scope Team/All. Như vậy calendar trả cho tool chỉ thuộc nhân viên đang đăng nhập. AgentDownstreamClient chỉ chuyển cho LLM khoảng ngày và trạng thái Pending/Approved; không chuyển reason, employee ID, approver ID hoặc mã đơn.
+**Calendar Self-scope đã được giới hạn:** Leave AgentAudienceGateMiddleware allowlist GET calendar và POST check-window; LeaveRequestsController ép LeaveAccess thành leaves.read:Self khi token_use=agent, bất kể token có scope Team/All. Như vậy cả lịch và các đơn trùng chỉ thuộc nhân viên đang đăng nhập. AgentDownstreamClient chỉ chuyển cho LLM ngày, số ngày làm việc, ngày nghỉ theo lịch HR và trạng thái Pending/Approved; không chuyển reason của đơn, employee ID, approver ID hoặc mã đơn.
 
 Agent gọi một lần POST /api/v1/leave-requests/check-window. Leave Service tự lấy HR holidays và lịch nghỉ, trả kết quả đầy đủ trong giới hạn 366 ngày; Agent không chia đoạn hoặc tự ghép lịch.
 
@@ -269,7 +269,7 @@ Agent host dùng chung Jwt__SigningKey và Jwt__Issuer với HR/Leave; signing k
 - MCP công bố 5 tool: get_today, get_my_balances, check_working_day_calendar, check_my_leave_window và propose_create_leave_request. find_leave_type và calculate_numbers đã được loại khỏi tool list; logic resolve loại nghỉ nằm trong proposal backend.
 - Mọi request hợp lệ đều đi qua LLM; không dùng bộ từ khóa để chặn hoặc định tuyến trước model. `IsSupportedIntent` chỉ còn là telemetry legacy: ghi log match/no-match và độ dài tin nhắn, không ghi nội dung, không chọn tool và không thay đổi luồng xử lý. System prompt hướng dẫn model chào hỏi, tự giới thiệu, từ chối chủ đề ngoài phạm vi và chỉ gọi tool khi cần nghiệp vụ nghỉ phép.
 - check_working_day_calendar dùng cho tra cứu lịch HR độc lập với ngày ISO, kể cả ngày quá khứ; check_my_leave_window nhận startDate ISO và đúng một trong workingDays hoặc endDate ISO, chỉ dùng cho kỳ nghỉ bắt đầu từ hôm nay trở đi. Leave Service tự tính workingDays, endDate, returnDate và overlapping.
-- Cả check window và proposal dùng cùng helper tính ngày làm việc theo năm trong AgentDownstreamClient. Proposal tự lấy lại dữ liệu authoritative và kiểm tra overlap/số dư trước khi tạo PendingAction; khi thực thi, Leave Service tiếp tục tự tính lại ngày phân bổ theo năm, policy snapshot, balance và overlap. Kết quả preflight của Agent không thay thế validation cuối tại Leave Service.
+- Tool check window chỉ gọi POST check-window; proposal chỉ gọi POST validate. Leave Service owns việc tính ngày làm việc và kiểm tra đơn trùng/số dư trước khi tạo PendingAction; khi thực thi, Leave Service kiểm tra lại trong transaction. Kết quả preflight không thay thế validation cuối.
 - Agent tool gọi Leave Service check-window; controller ép scope Self với agent token. LLM chỉ nhận ngày, ngày làm việc, lý do non-working và trạng thái Pending/Approved; không nhận employee ID, approver ID hoặc UUID.
 - Leave GET /api/v1/leave-balances/mine chỉ đọc; POST /mine/synchronize đã tách sẵn để đồng bộ. Không cần sửa GET hoặc tạo endpoint mới.
 - HR confirm chỉ được gọi từ thao tác nút trên thẻ; chat text như “xác nhận”, “đồng ý”, “tạo đi” không gọi execute. HR confirm idempotent, Agent execute claim nguyên tử trước khi gửi Leave.
@@ -297,7 +297,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | 8 | “Tạo đơn nghỉ phép” | Hỏi đúng các slot còn thiếu; không hỏi lại thông tin đã có trong lịch sử. | Host |
 | 9 | Yêu cầu “nghỉ 2 ngày từ mai” | LLM chuẩn hóa ngày thành ISO; Leave Service check-window tính ngày kết thúc theo ngày làm việc và ngày lễ HR. | MCP/Leave |
 | 10 | Khoảng ngày vắt qua năm | Trả workingDaysByYear đúng từng năm; không gộp số ngày vào một năm. | MCP/Leave |
-| 11 | Khoảng ngày dài hơn 62 ngày | Calendar được chia đoạn <=62 ngày; kết quả phải đầy đủ hoặc báo lỗi rõ ràng, không trả một phần như thể hoàn tất. | MCP/Leave |
+| 11 | Khoảng ngày dài hơn 366 ngày | Leave Service check-window từ chối ngoài giới hạn 366 ngày lịch; không chia đoạn hoặc trả lịch một phần. | Leave |
 | 12 | Calendar được gọi bằng agent token có scope rộng | Dữ liệu trả cho LLM vẫn chỉ thuộc employee hiện tại; không lộ Team/All. | Leave/MCP |
 | 13 | Model đề xuất loại nghỉ không tồn tại/đã inactive | Backend đối chiếu danh mục HR authoritative và từ chối; không tạo PendingAction. | MCP/HR |
 | 14 | Đề xuất vượt số dư hoặc trùng lịch | Trả lỗi nghiệp vụ; không tạo PendingAction/thẻ xác nhận. | MCP/Leave |
@@ -373,7 +373,7 @@ Không triển khai RAG. Không tạo Assistant API mới, database thứ ba, de
 - HR claim action nguyên tử trước khi Agent gọi Leave; dùng Executing/OutcomeUnknown và Idempotency-Key = PendingAction.Id để retry/đối soát.
 - Agent token hiện tại aud=agent, sid và quyền hiện hành; không dùng delegated-token audience mới.
 - GET leave-balances/mine chỉ đọc; POST mine/synchronize đã tách sẵn.
-- Leave check-window được allowlist cho Agent; controller ép access Self và xử lý lịch tối đa 366 ngày.
+- Leave POST check-window được allowlist cho Agent; controller ép access Self và xử lý lịch tối đa 366 ngày.
 - Session bị thu hồi khi các luồng logout/password/deactivate/Manager role thay đổi; kiểm tra session cũng phát hiện quyền không còn khớp.
 - Không thêm PayloadHash vì Leave repository đã so payload trực tiếp trong transaction Serializable.
 - Không áp dụng RAG; không dùng search_hr_policy hoặc vector database.
