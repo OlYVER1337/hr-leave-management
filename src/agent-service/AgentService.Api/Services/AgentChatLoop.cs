@@ -264,7 +264,21 @@ public sealed class AgentChatLoop(
                     try
                     {
                         toolResult = await AgentRetryPolicy.ExecuteAsync(
-                            async token => await tool.InvokeAsync(arguments, token),
+                            async token =>
+                            {
+                                var result = await tool.InvokeAsync(arguments, token);
+                                if (IsReadOnlyTool(call.Name))
+                                {
+                                    var resultText = AgentToolResultParser.ToResultText(result);
+                                    if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _) &&
+                                        AgentErrorMapper.TryCreateTransientToolException(toolErrorCode, out var transientException))
+                                    {
+                                        throw transientException;
+                                    }
+                                }
+
+                                return result;
+                            },
                             $"MCP tool {call.Name}",
                             retryAllowed: IsReadOnlyTool(call.Name),
                             cancellationToken,
