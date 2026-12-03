@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.AI;
 using Google.GenAI;
+using Google.GenAI.Types;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
 
@@ -64,7 +65,13 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 // Dùng Gemini API qua adapter IChatClient để giữ nguyên AgentChatLoop và MCP tools.
-builder.Services.AddSingleton(_ => new Client(apiKey: geminiApiKey));
+builder.Services.AddSingleton(_ => new Client(
+    apiKey: geminiApiKey,
+    httpOptions: new HttpOptions
+    {
+        // Retry do Agent quản lý; tắt retry mặc định của SDK để giới hạn tổng số lần thử.
+        RetryOptions = new HttpRetryOptions { Attempts = 1 }
+    }));
 builder.Services.AddSingleton<IChatClient>(serviceProvider =>
     serviceProvider.GetRequiredService<Client>().AsIChatClient(geminiModel));
 builder.Services.AddHttpClient(AgentHttpClients.Hr, client =>
