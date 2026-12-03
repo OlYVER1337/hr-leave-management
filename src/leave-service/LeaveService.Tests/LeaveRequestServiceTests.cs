@@ -1559,6 +1559,27 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
     }
 
+    [Fact]
+    public async Task CheckWindowAsync_RejectsPastStartDateForLeaveProposalBeforeCallingDependencies()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.CheckWindowAsync(
+                Guid.NewGuid(),
+                "Bearer token",
+                new LeaveAccess([new LeavePermissionGrant("leaves.read", ["Self"])]),
+                new LeaveWindowCheckRequest(new DateOnly(2026, 12, 1), 1, null)));
+
+        repository.VerifyNoOtherCalls();
+        hrClient.VerifyNoOtherCalls();
+    }
+
     // Calendar dùng repository projection riêng, chỉ truy vấn đúng team hiện tại và khoảng ngày.
     [Fact]
     public async Task GetCalendarAsync_UsesScopedProjectionAndDateRange()
