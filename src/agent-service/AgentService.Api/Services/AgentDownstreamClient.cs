@@ -15,22 +15,10 @@ public sealed class AgentDownstreamClient(
     ILogger<AgentDownstreamClient> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
-
     public string GetToday()
     {
-        var today = DateOnly.FromDateTime(
-            timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
-        var weekday = today.DayOfWeek switch
-        {
-            DayOfWeek.Monday => "Thứ hai",
-            DayOfWeek.Tuesday => "Thứ ba",
-            DayOfWeek.Wednesday => "Thứ tư",
-            DayOfWeek.Thursday => "Thứ năm",
-            DayOfWeek.Friday => "Thứ sáu",
-            DayOfWeek.Saturday => "Thứ bảy",
-            _ => "Chủ nhật"
-        };
+        var today = VietnameseDateContext.Today(timeProvider);
+        var weekday = VietnameseDateContext.GetWeekday(today, capitalize: true);
 
         return JsonSerializer.Serialize(new
         {
