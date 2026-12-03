@@ -36,6 +36,32 @@ public sealed class AgentAudienceGateMiddlewareTests
     }
 
     [Fact]
+    public async Task AllowsLeaveValidationForAgentTokenAfterValidatingSession()
+    {
+        var nextCalled = false;
+        var sessionHandler = new SessionHandler();
+        using var client = new HttpClient(sessionHandler)
+        {
+            BaseAddress = new Uri("http://hr.test")
+        };
+        var middleware = new AgentAudienceGateMiddleware(
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            },
+            new SingleClientFactory(client),
+            NullLogger<AgentAudienceGateMiddleware>.Instance);
+        var context = CreateAgentContext(HttpMethods.Post, "/api/v1/leave-requests/validate");
+
+        await middleware.InvokeAsync(context);
+
+        Assert.True(nextCalled);
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal("/api/v1/agent-sessions/current", sessionHandler.LastRequestPath);
+    }
+
+    [Fact]
     public async Task BlocksUnlistedAgentRouteBeforeValidatingSession()
     {
         var nextCalled = false;
