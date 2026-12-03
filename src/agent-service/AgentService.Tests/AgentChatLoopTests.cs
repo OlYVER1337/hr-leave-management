@@ -629,7 +629,7 @@ public sealed class AgentChatLoopTests
                 ["startDate"] = "2026-12-02",
                 ["endDate"] = "2026-12-10",
                 ["reason"] = "bị ốm"
-            }))));
+            })));
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(proposal),
