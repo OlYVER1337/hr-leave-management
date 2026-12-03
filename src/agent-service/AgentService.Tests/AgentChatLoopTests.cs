@@ -1178,10 +1178,10 @@ public sealed class AgentChatLoopTests
             {
                 attempts++;
                 return attempts == 1
-                    ? Task.FromException<ChatResponse>(new HttpRequestException(
+                    ? Task.FromException<ChatResponse>(new Google.GenAI.ClientError(
                         "rate limit",
-                        null,
-                        HttpStatusCode.TooManyRequests))
+                        (int)HttpStatusCode.TooManyRequests,
+                        "RESOURCE_EXHAUSTED"))
                     : Task.FromResult(new ChatResponse(
                         new ChatMessage(ChatRole.Assistant, "Chào bạn.")));
             });
@@ -1324,7 +1324,7 @@ public sealed class AgentChatLoopTests
             () =>
             {
                 toolInvocations++;
-                if (toolInvocations == 1)
+                if (toolInvocations <= 2)
                 {
                     throw new HttpRequestException(
                         "temporary downstream failure",
@@ -1362,7 +1362,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal("completed", result.Status);
         Assert.Equal("Hôm nay là thứ năm.", result.Text);
-        Assert.Equal(2, toolInvocations);
+        Assert.Equal(3, toolInvocations);
         Assert.Equal(2, modelCalls);
     }
 
