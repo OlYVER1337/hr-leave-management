@@ -121,12 +121,16 @@ public sealed class AgentChatLoop(
         }
         catch (HttpRequestException exception)
         {
-            logger.LogError(exception, "The MCP tool server is unavailable.");
+            logger.LogError(
+                "The MCP tool server is unavailable; exceptionType={ExceptionType}.",
+                exception.GetType().Name);
             throw AgentErrorMapper.MapMcpUnavailable();
         }
         catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(exception, "Connecting to the MCP tool server timed out.");
+            logger.LogError(
+                "Connecting to the MCP tool server timed out; exceptionType={ExceptionType}.",
+                exception.GetType().Name);
             throw AgentErrorMapper.MapMcpTimeout();
         }
         finally
