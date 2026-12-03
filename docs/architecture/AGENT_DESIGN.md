@@ -22,7 +22,7 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 2. **LLM được suy luận loại nghỉ từ ngữ cảnh.** Người dùng không bắt buộc phải nêu mã hoặc tên loại nghỉ. Khi lý do thể hiện rõ loại nghỉ, Agent tự suy luận và tiếp tục; ví dụ “xin nghỉ 2 ngày từ mai vì ốm” được hiểu là nghỉ ốm (SICK). Chỉ hỏi lại khi ngữ cảnh thực sự mơ hồ hoặc có nhiều loại nghỉ phù hợp.
 3. **Thông tin loại nghỉ được ưu tiên theo ý định rõ ràng.** Nếu người dùng nêu rõ “nghỉ phép năm” thì giữ ANNUAL, kể cả khi lý do là bị ốm. Không để lý do ghi đè loại nghỉ mà người dùng đã chỉ định.
 4. **Ứng dụng thực thi tool.** LLM chỉ phát sinh tool call và tham số; Agent host kiểm tra schema, thực thi qua MCP, nhận kết quả và gửi lại đúng message role=tool với tool_call_id tương ứng.
-5. **Backend kiểm tra xác định.** LLM có thể suy luận tên loại nghỉ và chuẩn hóa yêu cầu, nhưng backend phải xác thực loại nghỉ đang hoạt động với danh mục HR, kiểm tra ngày, lịch, số dư, trùng lịch và quyền trước khi tạo PendingAction.
+5. **Backend kiểm tra xác định.** Agent chỉ chuẩn hóa ngày tự nhiên và giải quyết tên loại nghỉ. Leave Service dùng chung bước chuẩn bị của luồng tạo đơn để xác thực nhân viên, loại nghỉ, lịch HR, ngày làm việc, chính sách, số dư và đơn trùng qua `POST /api/v1/leave-requests/validate` trước khi HR tạo PendingAction.
 6. **Quyền do API quyết định.** Agent không có bảng quyền riêng. HR và Leave kiểm tra quyền, scope và nghiệp vụ như với mọi request.
 7. **Token không đi qua LLM.** LLM chỉ nhận schema và kết quả tool tối thiểu; không nhận token, sid, employee ID hoặc thông tin xác thực.
 8. **Đề xuất tách khỏi thực thi.** propose_create_leave_request chỉ tạo PendingAction ở HR và trả awaiting_confirmation. Không tool nào được gọi POST /leave-requests để tạo đơn thật.
@@ -42,10 +42,10 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 | MCP client | Kết nối tới MCP endpoint, lấy tools/list và gọi tools/call; chuyển tiếp Authorization của request hiện tại qua header HTTP. |
 | LLM | Hiểu ngôn ngữ tự nhiên, duy trì ngữ cảnh, suy luận loại nghỉ khi có đủ dấu hiệu và chọn tool. Không nhận token/employee ID, không có tool tạo LeaveRequest hay xác nhận PendingAction. |
 | HR Service | Nguồn dữ liệu loại nghỉ, ngày lễ, AgentSession và PendingAction; kiểm tra quyền và xác nhận action theo ID từ nút trên thẻ. |
-| Leave Service | Nguồn dữ liệu số dư, lịch nghỉ và nghiệp vụ tạo LeaveRequest sau khi action được xác nhận; dùng idempotency để chống tạo trùng. |
-| Bộ kiểm tra ngày/nghiệp vụ | Kiểm tra lại ngày chuẩn hóa, số ngày làm việc và dữ liệu do model truyền vào; không làm bộ phân tích ý định hoặc tự chọn loại nghỉ. |
+| Leave Service | Nguồn authoritative cho kiểm tra đề xuất và tạo LeaveRequest; dùng chung nghiệp vụ validate/create và idempotency để chống tạo trùng. |
+| AgentDownstreamClient | Chuẩn hóa ngày tự nhiên, phân giải loại nghỉ theo catalog HR và gọi API validate; không tự tính ngày làm việc, kiểm tra số dư hoặc đơn trùng khi đề xuất. |
 
-**Ranh giới bắt buộc:** MCP không thay thế HR/Leave service. Tool là lớp gọi API và tái sử dụng nghiệp vụ hiện có; không tạo bản sao nghiệp vụ hoặc database mới. Không dùng in-process HrService/LeaveService để bỏ qua API và authorization.
+**Ranh giới bắt buộc:** MCP không thay thế HR/Leave service. Tool là lớp gọi API và tái sử dụng nghiệp vụ hiện có; không tạo bản sao nghiệp vụ hoặc database mới. Luồng đề xuất gọi Leave Service validate; luồng xác nhận gọi API tạo đơn, nơi kiểm tra được thực hiện lại trong transaction. Không dùng in-process HrService/LeaveService để bỏ qua API và authorization.
 
 
 ## 4. Tool

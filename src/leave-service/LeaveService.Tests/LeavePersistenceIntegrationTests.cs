@@ -157,6 +157,64 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
             item => item.EmployeeId == employeeId && item.LeaveTypeId == 2 && item.Year == 2027));
     }
 
+    [LeaveSqlFact]
+    public async Task ValidateCreateAsync_UsesOverlapAndBalanceRulesWithoutWriting()
+    {
+        var overlapEmployeeId = Guid.NewGuid();
+        var insufficientEmployeeId = Guid.NewGuid();
+        var validEmployeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 12, 7);
+        var endDate = new DateOnly(2026, 12, 8);
+
+        await using (var seedContext = _fixture.CreateContext())
+        {
+            seedContext.LeaveRequests.Add(new LeaveRequest
+            {
+                EmployeeId = overlapEmployeeId,
+                DepartmentId = 1,
+                LeaveTypeId = 2,
+                StartDate = startDate,
+                EndDate = endDate,
+                TotalDays = 2m,
+                Reason = "Existing pending request",
+                Status = LeaveRequestStatus.Pending,
+                CreatedAtUtc = DateTime.UtcNow
+            });
+            seedContext.LeaveBalances.Add(new LeaveBalance
+            {
+                EmployeeId = insufficientEmployeeId,
+                LeaveTypeId = 2,
+                Year = 2026,
+                PolicyDays = 12m,
+                Used = 10m,
+                Pending = 1m
+            });
+            await seedContext.SaveChangesAsync();
+        }
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var repository = new LeaveRequestRepository(context);
+            await Assert.ThrowsAsync<LeaveConflictException>(() =>
+                repository.ValidateCreateAsync(
+                    overlapEmployeeId, 2, startDate, endDate,
+                    [new AnnualLeaveAllocation(2026, 2m, 12m)]));
+            await Assert.ThrowsAsync<LeaveConflictException>(() =>
+                repository.ValidateCreateAsync(
+                    insufficientEmployeeId, 2, startDate, endDate,
+                    [new AnnualLeaveAllocation(2026, 2m, 12m)]));
+            await repository.ValidateCreateAsync(
+                validEmployeeId, 2, startDate, endDate,
+                [new AnnualLeaveAllocation(2026, 2m, 12m)]);
+        }
+
+        await using var verifyContext = _fixture.CreateContext();
+        Assert.False(await verifyContext.LeaveRequests.AnyAsync(
+            item => item.EmployeeId == validEmployeeId));
+        Assert.False(await verifyContext.LeaveBalances.AnyAsync(
+            item => item.EmployeeId == validEmployeeId));
+    }
+
     // Kiểm tra SQL transaction lưu request, history và tăng Pending cùng nhau; không được chỉ lưu một phần.
     [LeaveSqlFact]
     public async Task CreateAsync_PersistsRequestHistoryAndPendingBalanceAtomically()

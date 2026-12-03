@@ -321,24 +321,29 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task ProposeCreateLeaveActionAsync_StillRejectsPastStartDate()
+    public async Task ProposeCreateLeaveActionAsync_DelegatesPastDateValidationToLeaveService()
     {
-        var handler = CreateProposalHandler();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/validate" => JsonResponse(
+                    """{"title":"Validation failed","detail":"Invalid request data"}""",
+                    HttpStatusCode.UnprocessableEntity),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "nghỉ phép năm",
-            "30/11",
-            "1/12",
-            "Kiểm thử ngày quá khứ",
-            CancellationToken.None);
+            "nghỉ phép năm", "30/11", "1/12", "Kiểm thử ngày quá khứ", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("invalid_request", json.RootElement.GetProperty("code").GetString());
+        Assert.Equal("business_rule", json.RootElement.GetProperty("code").GetString());
         Assert.Null(handler.PendingActionBody);
-        Assert.Null(handler.LastPathAndQuery);
+        Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -461,6 +466,17 @@ public sealed class AgentDownstreamClientTests
         Assert.Contains("2026-12-04", summary);
         Assert.Contains("3 ngày làm việc", summary);
         Assert.Contains("Bị bệnh", summary);
+        Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestedPathAndQueries, path =>
+            path.StartsWith("/api/v1/holidays", StringComparison.Ordinal) ||
+            path.StartsWith("/api/v1/leave-balances", StringComparison.Ordinal) ||
+            path.StartsWith("/api/v1/leave-requests/calendar", StringComparison.Ordinal));
+        using var validation = JsonDocument.Parse(handler.LeaveValidationBody!);
+        Assert.Equal(2, validation.RootElement.GetProperty("leaveTypeId").GetInt32());
+        Assert.Equal("2026-12-02", validation.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-04", validation.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal("Bị bệnh", validation.RootElement.GetProperty("reason").GetString());
 
         using var proposal = JsonDocument.Parse(handler.PendingActionBody!);
         Assert.Equal("2026-12-02", proposal.RootElement.GetProperty("startDate").GetString());
@@ -468,42 +484,33 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task ProposeCreateLeaveActionAsync_ReportsOverlappingRequestBeforeInsufficientBalance()
+    public async Task ProposeCreateLeaveActionAsync_StopsWhenLeaveServiceValidationFindsConflict()
     {
-        var handler = new TestHandler((request, _) =>
-        {
-            var response = request.RequestUri!.AbsolutePath switch
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
-                "/api/v1/holidays" => JsonResponse("[]"),
-                // Số dư đã hết vì đơn đầu tiên đang giữ phép ở trạng thái chờ duyệt.
-                "/api/v1/leave-balances/mine" => JsonResponse(
-                    """[{"leaveTypeId":1,"year":2026,"entitled":12,"used":0,"pending":7,"available":5}]"""),
-                "/api/v1/leave-requests/calendar" => CreateExistingRequestResponse(),
+                "/api/v1/leave-requests/validate" => JsonResponse(
+                    """{"title":"Conflict","detail":"The requested dates overlap another leave request."}""",
+                    HttpStatusCode.Conflict),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            };
-            return Task.FromResult(response);
-        });
+            }));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "phép năm",
-            "2026-12-02",
-            "2026-12-10",
-            "Nghỉ ốm",
-            CancellationToken.None);
+            "phép năm", "2026-12-02", "2026-12-10", "Nghỉ phép", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("overlapping_request", json.RootElement.GetProperty("code").GetString());
+        Assert.Equal("conflict", json.RootElement.GetProperty("code").GetString());
         Assert.Null(handler.PendingActionBody);
-    }
-
-    private static HttpResponseMessage CreateExistingRequestResponse()
-    {
-        return JsonResponse(
-            """[{"id":"e6c1b4e1-92c5-4cc4-8b5e-e877f6bce301","startDate":"2026-12-02","endDate":"2026-12-10","status":0}]""");
+        Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestedPathAndQueries, path =>
+            path.StartsWith("/api/v1/holidays", StringComparison.Ordinal) ||
+            path.StartsWith("/api/v1/leave-balances", StringComparison.Ordinal) ||
+            path.StartsWith("/api/v1/leave-requests/calendar", StringComparison.Ordinal));
     }
 
     private static TestHandler CreateProposalHandler()
@@ -515,13 +522,8 @@ public sealed class AgentDownstreamClientTests
             {
                 case "/api/v1/leave-types":
                     return JsonResponse(ActiveLeaveTypesJson);
-                case "/api/v1/holidays":
-                    return JsonResponse("[]");
-                case "/api/v1/leave-balances/mine":
-                    return JsonResponse(
-                        """[{"leaveTypeId":2,"year":2026,"entitled":12,"used":0,"pending":0,"available":12}]""");
-                case "/api/v1/leave-requests/calendar":
-                    return JsonResponse("[]");
+                case "/api/v1/leave-requests/validate":
+                    return JsonResponse("""{"workingDays":3}""");
                 case "/api/v1/agent-actions":
                     return JsonResponse(
                         $$"""{"id":"{{actionId}}","actionType":"LEAVE_CREATE","summary":"Test proposal","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
@@ -573,12 +575,23 @@ public sealed class AgentDownstreamClientTests
 
         public string? PendingActionBody { get; private set; }
 
+        public string? LeaveValidationBody { get; private set; }
+
+        public List<string> RequestedPathAndQueries { get; } = [];
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             LastPathAndQuery = request.RequestUri?.PathAndQuery;
             FirstPathAndQuery ??= LastPathAndQuery;
+            if (LastPathAndQuery is not null)
+                RequestedPathAndQueries.Add(LastPathAndQuery);
+            if (request.RequestUri?.AbsolutePath == "/api/v1/leave-requests/validate" &&
+                request.Method == HttpMethod.Post)
+            {
+                LeaveValidationBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            }
             if (request.RequestUri?.AbsolutePath == "/api/v1/agent-actions" &&
                 request.Method == HttpMethod.Post)
             {

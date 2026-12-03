@@ -135,7 +135,8 @@ Body mẫu cho POST/PUT:
 | GET /api/v1/leave-requests/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD | leaves.read:Self/Team/All | Calendar; cần đủ from/to, tối đa 62 ngày |
 | GET /api/v1/leave-requests/{id} | leaves.read:Self/Team/All | Chi tiết đơn kèm `history`; request ngoài scope trả 404 |
 | GET /api/v1/leave-requests/mine?page=1&pageSize=20 | leaves.read:Self/All | Chỉ request của caller |
-| POST /api/v1/leave-requests | leaves.create:Self | Tạo request cho caller |
+| POST /api/v1/leave-requests/validate | leaves.create:Self | Kiểm tra trước khi tạo bằng cùng nghiệp vụ của luồng tạo; không ghi LeaveRequest hoặc giữ số dư |
+| POST /api/v1/leave-requests | leaves.create:Self | Tạo request cho caller; kiểm tra xung đột và số dư lại trong transaction |
 | GET /api/v1/leave-requests/pending-approval?page=1&pageSize=20 | leaves.decide:Team/All | Inbox; Team lấy từ reporting line hiện tại ở HR |
 | GET /api/v1/leave-requests/summary | leaves.decide:Team/All | Pending theo decide scope; Approved/Total theo read scope, null nếu thiếu leaves.read |
 | PATCH /api/v1/leave-requests/{id}/decision | leaves.decide:Team/All | decision=approve/reject và note tùy chọn |

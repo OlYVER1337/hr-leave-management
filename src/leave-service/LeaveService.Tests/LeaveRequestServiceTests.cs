@@ -10,6 +10,51 @@ namespace LeaveService.Tests;
 
 public sealed class LeaveRequestServiceTests
 {
+    [Fact]
+    public async Task ValidateAsync_UsesCreateBusinessRulesWithoutCreatingRequest()
+    {
+        var employeeId = Guid.NewGuid();
+        var utcNow = new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero);
+        var startDate = new DateOnly(2026, 12, 2);
+        var endDate = new DateOnly(2026, 12, 4);
+        var employee = new HrEmployeeSnapshot(
+            employeeId, "E1", "Employee", "Employee", true, 7, null);
+        var leaveType = new HrLeaveType(3, "UNPAID", "Nghỉ không lương", false, false, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ValidateCreateAsync(
+                employeeId, leaveType.Id, startDate, endDate,
+                It.Is<IReadOnlyList<AnnualLeaveAllocation>>(allocations => allocations.Count == 0),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(
+                employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        hrClient.Setup(item => item.GetLeaveTypeAsync(
+                leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var service = new LeaveRequestService(
+            repository.Object, hrClient.Object, new FixedTimeProvider(utcNow));
+
+        var result = await service.ValidateAsync(
+            employeeId, "Bearer token",
+            new CreateLeaveRequest(leaveType.Id, startDate, endDate, "Preview only"));
+
+        Assert.Equal(3m, result.WorkingDays);
+        repository.Verify(item => item.ValidateCreateAsync(
+            employeeId, leaveType.Id, startDate, endDate,
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.CreateAsync(
+            It.IsAny<LeaveRequest>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<LeaveRequestHistory>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // Mô phỏng hợp đồng HR: với năm và asOfDate, trả đúng một chính sách mỗi loại nghỉ
     // (phiên bản EffectiveFrom mới nhất nhưng không sau asOfDate, trong đúng năm).
     private static IReadOnlyList<HrLeavePolicy> EffectiveForHr(
