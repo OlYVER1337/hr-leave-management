@@ -442,6 +442,8 @@ public sealed class LeaveRequestService(
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanRead)
             throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
+        if (request.StartDate == default)
+            throw Invalid("startDate", "Start date is required.");
 
         if (!request.EndDate.HasValue &&
             request.StartDate > DateOnly.MaxValue.AddDays(-379))
