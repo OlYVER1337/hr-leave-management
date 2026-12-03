@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
 namespace AgentService.Api.Services;
@@ -146,19 +147,30 @@ internal static class AgentResponseProtector
             }
         }
 
-        return TryParseJsonObjectOrArray(candidate);
+        return TryParseEmbeddedJsonObjectOrArray(text);
     }
 
-    private static bool TryParseJsonObjectOrArray(string candidate)
+    private static bool TryParseJsonObjectOrArray(string candidate) =>
+        TryParseEmbeddedJsonObjectOrArray(candidate.Trim());
+
+    private static bool TryParseEmbeddedJsonObjectOrArray(string candidate)
     {
-        if (candidate.Length == 0 || candidate[0] is not ('{' or '['))
+        var startIndex = candidate.IndexOfAny(['{', '[']);
+        if (startIndex < 0)
         {
             return false;
         }
 
         try
         {
-            using var document = JsonDocument.Parse(candidate);
+            var utf8 = Encoding.UTF8.GetBytes(candidate[startIndex..]);
+            var reader = new Utf8JsonReader(utf8);
+            if (!reader.Read() || reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.StartArray))
+            {
+                return false;
+            }
+
+            using var document = JsonDocument.ParseValue(ref reader);
             return document.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
         }
         catch (JsonException)
