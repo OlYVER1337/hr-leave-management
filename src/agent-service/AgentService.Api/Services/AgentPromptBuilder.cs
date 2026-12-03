@@ -1,12 +1,9 @@
-using System.Globalization;
 using AgentService.Application;
 
 namespace AgentService.Api.Services;
 
 public sealed class AgentPromptBuilder(TimeProvider timeProvider)
 {
-    private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
-
     private const string SystemPrompt =
         "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
         "Phạm vi hỗ trợ duy nhất là nghiệp vụ nghỉ phép của nhân viên: tra cứu số dư phép, kiểm tra ngày làm việc và các đơn nghỉ bị trùng trong khoảng ngày cụ thể, chuẩn bị đề xuất nghỉ và hướng dẫn xác nhận đơn. Không phải chatbot đa năng. Nếu người dùng hỏi nội dung ngoài phạm vi này, từ chối ngắn gọn và chỉ nhắc các chức năng được hỗ trợ; tuyệt đối không viết mã, giải bài toán hoặc trả lời chủ đề ngoài nghiệp vụ nghỉ phép. " +
@@ -36,24 +33,10 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
 
     public string BuildSystemPrompt()
     {
-        var today = DateOnly.FromDateTime(
-            timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
+        var today = VietnameseDateContext.Today(timeProvider);
         var tomorrow = today.AddDays(1);
         var dayAfterTomorrow = today.AddDays(2);
-        var daysSinceMonday = ((int)today.DayOfWeek + 6) % 7;
-        var thisMonday = today.AddDays(-daysSinceMonday);
-        var currentWeek = string.Join(
-            ", ",
-            new[]
-            {
-                $"thứ hai {thisMonday:yyyy-MM-dd}",
-                $"thứ ba {thisMonday.AddDays(1):yyyy-MM-dd}",
-                $"thứ tư {thisMonday.AddDays(2):yyyy-MM-dd}",
-                $"thứ năm {thisMonday.AddDays(3):yyyy-MM-dd}",
-                $"thứ sáu {thisMonday.AddDays(4):yyyy-MM-dd}",
-                $"thứ bảy {thisMonday.AddDays(5):yyyy-MM-dd}",
-                $"chủ nhật {thisMonday.AddDays(6):yyyy-MM-dd}"
-            });
+        var currentWeek = VietnameseDateContext.GetCurrentWeek(today);
         return string.Concat(
             SystemPrompt,
             " Ngày hiện tại theo giờ Việt Nam (UTC+07:00) là ",
@@ -68,6 +51,5 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
             currentWeek,
             ".");
     }
-
 
 }
