@@ -1,5 +1,3 @@
-using Google.GenAI;
-
 namespace AgentService.Api.Services;
 
 internal static class AgentErrorMapper
@@ -62,7 +60,7 @@ internal static class AgentErrorMapper
     {
         var chain = EnumerateExceptions(exception).ToArray();
 
-        if (chain.Any(item => item is TimeoutException or TaskCanceledException))
+        if (chain.Any(item => item is TimeoutException or OperationCanceledException))
         {
             return FailureClassification.Timeout;
         }
