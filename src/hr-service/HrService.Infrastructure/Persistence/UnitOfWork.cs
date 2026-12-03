@@ -1,4 +1,5 @@
 using HrService.Application.Abstractions;
+using Microsoft.EntityFrameworkCore;
 
 namespace HrService.Infrastructure.Persistence;
 
