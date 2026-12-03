@@ -30,7 +30,7 @@ public sealed class AgentSessionMiddlewareTests
 
         await middleware.InvokeAsync(context);
 
-        Assert.Equal((int)hrStatusCode, context.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
         Assert.Contains("expired, revoked", await ReadBodyAsync(context));
     }
 
