@@ -15,7 +15,6 @@ public sealed class AgentChatLoop(
     AgentPromptBuilder promptBuilder,
     ILogger<AgentChatLoop> logger)
 {
-    private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
     private static readonly string[] SupportedIntentPhrases =
     [
         "so du phep",
