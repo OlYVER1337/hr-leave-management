@@ -181,6 +181,62 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
+    public async Task IsCurrentAsync_RejectsActiveSessionWhenManagerApprovalGrantWasRemoved()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var now = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+
+        // DB session is deliberately still active: this simulates a role update path
+        // that changed permissions but did not call RevokeSessionsAsync.
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid,
+                employeeId,
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = now.UtcDateTime.AddMinutes(13)
+            });
+        repository.Setup(item => item.RevokeSessionsAsync(
+                employeeId,
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var tokenAuthorization = await CreateAuthorizationService(
+            ("leaves.read", "Self"),
+            ("leaves.read", "Team"),
+            ("leaves.decide", "Team"))
+            .GetEffectiveAuthorizationAsync(employeeId);
+        var service = new AgentSessionService(
+            repository.Object,
+            new Mock<IJwtTokenGenerator>().Object,
+            CreateAuthorizationService(
+                ("leaves.read", "Self"),
+                ("leaves.create", "Self"),
+                ("leaves.cancel", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(now));
+
+        var result = await service.IsCurrentAsync(employeeId, sid, tokenAuthorization);
+
+        Assert.False(result);
+        repository.Verify(item => item.GetValidSessionAsync(
+            sid,
+            employeeId,
+            now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.RevokeSessionsAsync(
+            employeeId,
+            now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task IsCurrentAsync_RevokesSessionsWhenEmployeeIsInactive()
     {
         var employeeId = Guid.NewGuid();
