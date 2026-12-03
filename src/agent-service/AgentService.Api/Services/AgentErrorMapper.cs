@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace AgentService.Api.Services;
 
 internal static class AgentErrorMapper
@@ -33,6 +35,26 @@ internal static class AgentErrorMapper
 
     internal static string GetFailureCode(Exception exception) =>
         Classify(exception).Code;
+
+    internal static bool TryCreateTransientToolException(
+        string toolErrorCode,
+        out Exception exception)
+    {
+        exception = toolErrorCode switch
+        {
+            "downstream_rate_limited" =>
+                new HttpRequestException("Downstream tool was rate limited.", null, (HttpStatusCode)429),
+            "downstream_upstream_error" =>
+                new HttpRequestException("Downstream service returned a server error.", null, HttpStatusCode.ServiceUnavailable),
+            "downstream_unavailable" =>
+                new HttpRequestException("Downstream service is unavailable."),
+            "downstream_timeout" =>
+                new TimeoutException("Downstream service timed out."),
+            _ => null!
+        };
+
+        return exception is not null;
+    }
 
     internal static AgentChatLoopException MapProviderFailure(
         Exception exception,
