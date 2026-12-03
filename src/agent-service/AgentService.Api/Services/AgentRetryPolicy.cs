@@ -19,19 +19,22 @@ internal static class AgentRetryPolicy
             {
                 return await operation(cancellationToken);
             }
-            catch (Exception exception) when (
-                !cancellationToken.IsCancellationRequested &&
-                retryAllowed &&
-                retryCount < MaxRetries &&
-                AgentErrorMapper.IsTransient(exception))
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
+                if (!retryAllowed ||
+                    retryCount >= MaxRetries ||
+                    !AgentErrorMapper.TryGetTransientFailureCode(exception, out var failureCode))
+                {
+                    throw;
+                }
+
                 retryCount++;
                 var delay = TimeSpan.FromMilliseconds(200 * (1 << (retryCount - 1)));
 
                 logger.LogWarning(
                     "Agent transient failure for {OperationName}; category={FailureCategory}; retry={RetryNumber}/{MaxRetries}.",
                     operationName,
-                    AgentErrorMapper.GetFailureCode(exception),
+                    failureCode,
                     retryCount,
                     MaxRetries);
 
