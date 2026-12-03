@@ -244,9 +244,7 @@ public sealed class AgentChatLoop(
 
                     if (call.Name == "get_my_balances")
                     {
-                        var hasStructuredBalance = AgentToolResultParser.TryFormatBalanceResult(resultText, out var balanceMessage);
-                        if (!hasStructuredBalance &&
-                            !AgentToolResultParser.TryGetPlainToolText(resultText, out balanceMessage))
+                        if (!AgentToolResultParser.TryGetPlainToolText(resultText, out var balanceMessage))
                         {
                             logger.LogWarning(
                                 "The balance tool returned an unsupported payload shape: {PayloadShape}.",
