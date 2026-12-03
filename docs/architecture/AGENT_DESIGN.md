@@ -22,7 +22,7 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 2. **LLM được suy luận loại nghỉ từ ngữ cảnh.** Người dùng không bắt buộc phải nêu mã hoặc tên loại nghỉ. Khi lý do thể hiện rõ loại nghỉ, Agent tự suy luận và tiếp tục; ví dụ “xin nghỉ 2 ngày từ mai vì ốm” được hiểu là nghỉ ốm (SICK). Chỉ hỏi lại khi ngữ cảnh thực sự mơ hồ hoặc có nhiều loại nghỉ phù hợp.
 3. **Thông tin loại nghỉ được ưu tiên theo ý định rõ ràng.** Nếu người dùng nêu rõ “nghỉ phép năm” thì giữ ANNUAL, kể cả khi lý do là bị ốm. Không để lý do ghi đè loại nghỉ mà người dùng đã chỉ định.
 4. **Ứng dụng thực thi tool.** LLM chỉ phát sinh tool call và tham số; Agent host kiểm tra schema, thực thi qua MCP, nhận kết quả và gửi lại đúng message role=tool với tool_call_id tương ứng.
-5. **Backend kiểm tra xác định.** Agent chỉ chuẩn hóa ngày tự nhiên và giải quyết tên loại nghỉ. Leave Service dùng chung bước chuẩn bị của luồng tạo đơn để xác thực nhân viên, loại nghỉ, lịch HR, ngày làm việc, chính sách, số dư và đơn trùng qua `POST /api/v1/leave-requests/validate` trước khi HR tạo PendingAction.
+5. **Backend kiểm tra xác định.** Agent chỉ chuẩn hóa ngày tự nhiên thành ISO và giải quyết tên loại nghỉ. Leave Service sở hữu kiểm tra lịch qua `POST /api/v1/leave-requests/check-window` và kiểm tra trước khi đề xuất qua `POST /api/v1/leave-requests/validate`; hai API dùng chung nguồn HR/Leave hiện có.
 6. **Quyền do API quyết định.** Agent không có bảng quyền riêng. HR và Leave kiểm tra quyền, scope và nghiệp vụ như với mọi request.
 7. **Token không đi qua LLM.** LLM chỉ nhận schema và kết quả tool tối thiểu; không nhận token, sid, employee ID hoặc thông tin xác thực.
 8. **Đề xuất tách khỏi thực thi.** propose_create_leave_request chỉ tạo PendingAction ở HR và trả awaiting_confirmation. Không tool nào được gọi POST /leave-requests để tạo đơn thật.
@@ -42,23 +42,23 @@ Trong lát cắt này: đọc số dư và tạo đơn nghỉ của chính mình
 | MCP client | Kết nối tới MCP endpoint, lấy tools/list và gọi tools/call; chuyển tiếp Authorization của request hiện tại qua header HTTP. |
 | LLM | Hiểu ngôn ngữ tự nhiên, duy trì ngữ cảnh, suy luận loại nghỉ khi có đủ dấu hiệu và chọn tool. Không nhận token/employee ID, không có tool tạo LeaveRequest hay xác nhận PendingAction. |
 | HR Service | Nguồn dữ liệu loại nghỉ, ngày lễ, AgentSession và PendingAction; kiểm tra quyền và xác nhận action theo ID từ nút trên thẻ. |
-| Leave Service | Nguồn authoritative cho kiểm tra đề xuất và tạo LeaveRequest; dùng chung nghiệp vụ validate/create và idempotency để chống tạo trùng. |
-| AgentDownstreamClient | Chuẩn hóa ngày tự nhiên, phân giải loại nghỉ theo catalog HR và gọi API validate; không tự tính ngày làm việc, kiểm tra số dư hoặc đơn trùng khi đề xuất. |
+| Leave Service | Nguồn authoritative cho kiểm tra lịch, validate đề xuất và tạo LeaveRequest; dùng HR holidays, lịch nghỉ, chính sách và số dư hiện có. |
+| AgentDownstreamClient | Chỉ nhận ngày ISO, phân giải tên loại nghỉ theo catalog HR và chuyển tiếp API; không giữ bộ phân tích ngày, tính ngày làm việc, ngày lễ, ngày quay lại, số dư hoặc đơn trùng. |
 
-**Ranh giới bắt buộc:** MCP không thay thế HR/Leave service. Tool là lớp gọi API và tái sử dụng nghiệp vụ hiện có; không tạo bản sao nghiệp vụ hoặc database mới. Luồng đề xuất gọi Leave Service validate; luồng xác nhận gọi API tạo đơn, nơi kiểm tra được thực hiện lại trong transaction. Không dùng in-process HrService/LeaveService để bỏ qua API và authorization.
+**Ranh giới bắt buộc:** MCP không thay thế HR/Leave service. Tool là lớp gọi API và tái sử dụng nghiệp vụ hiện có; không tạo bản sao nghiệp vụ hoặc database mới. Tool tra cứu lịch gọi Leave Service check-window; luồng đề xuất gọi validate; luồng xác nhận gọi API tạo đơn, nơi kiểm tra được thực hiện lại trong transaction. Không dùng in-process HrService/LeaveService để bỏ qua API và authorization.
 
 
 ## 4. Tool
 
-Agent hiện công bố **5 tool**. `check_working_day_calendar` phục vụ tra cứu lịch HR độc lập và cho phép ngày quá khứ; `check_my_leave_window` chỉ dùng để kiểm tra trước khi tạo đề xuất và vẫn chặn ngày bắt đầu trong quá khứ. ReadOnly/Destructive là metadata mô tả tác động; metadata không thay thế authorization hoặc validation ở backend.
+Agent hiện công bố **5 tool**. Hai tool tra lịch chuyển ngày ISO sang Leave Service check-window; `check_working_day_calendar` cho phép tra cứu ngày quá khứ, còn `check_my_leave_window` chỉ dùng cho kỳ nghỉ bắt đầu từ hôm nay trở đi. ReadOnly/Destructive là metadata mô tả tác động; metadata không thay thế authorization hoặc validation ở backend.
 
 | # | Tool | Metadata | Đầu vào | Hành vi và đầu ra | Ghi dữ liệu |
 |---|---|---|---|---|---|
 | 1 | get_today | ReadOnly = true, Destructive = false | Không | Dùng TimeProvider hiện có, trả ngày hiện tại và thứ trong tuần theo giờ Việt Nam (UTC+07). Chỉ gọi khi cần giải quyết ngày tương đối như “ngày mai”, “thứ Hai tuần sau”. | Không |
 | 2 | get_my_balances | ReadOnly = true, Destructive = false | year tùy chọn | Đọc số dư của nhân viên đang đăng nhập. Bỏ trống year để dùng năm hiện tại. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0. | Không |
-| 3 | check_working_day_calendar | ReadOnly = true, Destructive = false | startDate, endDate | Tra cứu ngày làm việc/ngày nghỉ theo lịch HR cho một ngày hoặc khoảng ngày; cho phép ngày quá khứ. Trả số ngày làm việc và đơn nghỉ trùng của chính nhân viên. | Không |
-| 4 | check_my_leave_window | ReadOnly = true, Destructive = false | startDate và đúng một trong workingDays hoặc endDate | Dùng khi người dùng đang dự định nghỉ hoặc chuẩn bị đề xuất. Backend yêu cầu ngày bắt đầu từ hôm nay trở đi; nếu có workingDays, backend tự tính endDate theo ngày làm việc và ngày lễ HR; nếu có endDate, backend chuẩn hóa khoảng ngày. Trả startDate, endDate, workingDays, workingDaysByYear, returnDate và các khoảng trùng lịch tối thiểu của chính người dùng. | Không |
-| 5 | propose_create_leave_request | ReadOnly = false, Destructive = false | leaveTypeName, startDate, endDate, reason | Backend đối chiếu loại nghỉ với danh mục HR, kiểm tra lại quyền, ngày, ngày lễ, số dư và trùng lịch; chỉ tạo PendingAction và trả awaiting_confirmation. Không tạo LeaveRequest. | Chỉ ghi PendingAction |
+| 3 | check_working_day_calendar | ReadOnly = true, Destructive = false | startDate, endDate (ISO yyyy-MM-dd) | Chuyển tiếp Leave Service check-window để tra cứu lịch HR cho một ngày hoặc khoảng ngày, kể cả ngày quá khứ. Trả ngày không làm việc, số ngày làm việc và đơn nghỉ trùng trong scope được cấp. | Không |
+| 4 | check_my_leave_window | ReadOnly = true, Destructive = false | startDate (ISO), workingDays hoặc endDate (ISO) | Chuyển tiếp Leave Service check-window để tính endDate khi có workingDays, kiểm tra ngày lễ HR, ngày làm việc, ngày quay lại và đơn trùng; ngày bắt đầu phải từ hôm nay trở đi. | Không |
+| 5 | propose_create_leave_request | ReadOnly = false, Destructive = false | leaveTypeName, startDate/endDate (ISO), reason | Backend đối chiếu loại nghỉ với HR và gọi Leave Service validate để kiểm tra lại quyền, lịch, số dư và đơn trùng; chỉ tạo PendingAction, không tạo LeaveRequest. | Chỉ ghi PendingAction |
 
 ### Quy tắc suy luận loại nghỉ
 
@@ -70,12 +70,12 @@ Agent hiện công bố **5 tool**. `check_working_day_calendar` phục vụ tra
 
 ### Quy tắc ngày và lịch
 
-- Nếu người dùng nêu ngày tương đối, LLM gọi get_today trước khi chuẩn hóa.
-- Nếu chỉ tra cứu ngày làm việc/ngày nghỉ theo lịch HR, LLM gọi check_working_day_calendar; công cụ này cho phép tra cứu ngày trong quá khứ.
-- Nếu người dùng đang dự định nghỉ và nêu số ngày nghỉ, LLM gọi check_my_leave_window với startDate + workingDays để backend tính endDate theo ngày làm việc.
-- Nếu người dùng đang dự định nghỉ và nêu sẵn ngày bắt đầu/kết thúc, LLM gọi check_my_leave_window với startDate + endDate; ngày bắt đầu phải từ hôm nay trở đi.
+- Nếu người dùng nêu ngày tương đối, LLM dùng ngày Việt Nam trong system prompt hoặc gọi get_today rồi chuẩn hóa thành ISO yyyy-MM-dd trước khi gọi tool.
+- Nếu chỉ tra cứu ngày làm việc/ngày nghỉ theo lịch HR, LLM gọi check_working_day_calendar với ngày ISO; công cụ này cho phép tra cứu ngày trong quá khứ.
+- Nếu người dùng đang dự định nghỉ và nêu số ngày nghỉ, LLM gọi check_my_leave_window với startDate ISO + workingDays; Leave Service tính endDate theo lịch HR.
+- Nếu người dùng đang dự định nghỉ và nêu sẵn ngày bắt đầu/kết thúc, LLM chuẩn hóa hai ngày ISO rồi gọi check_my_leave_window; ngày bắt đầu phải từ hôm nay trở đi.
 - Kết quả cần giữ phân bổ theo năm trong workingDaysByYear để kiểm tra số dư đúng từng năm; returnDate là ngày làm việc tiếp theo sau kỳ nghỉ.
-- Nếu khoảng ngày vượt giới hạn 62 ngày/lần của Leave calendar API, tool phải chia thành các đoạn không quá 62 ngày và ghép kết quả đầy đủ; không được âm thầm trả lịch một phần.
+- Leave Service check-window xử lý lịch trong một lần gọi, tối đa 366 ngày lịch; Agent không chia đoạn hoặc tự ghép kết quả.
 - propose_create_leave_request phải tự kiểm tra lại dữ liệu tại thời điểm tạo PendingAction; không tin kết quả tool trước đó hoặc kết quả do LLM tự tính.
 
 **Không giữ các tool sau:** find_leave_type (backend proposal đã tự resolve tên loại nghỉ với HR), calculate_numbers (không phải nghiệp vụ riêng cần MCP tool), add_working_days (đã gộp vào check_my_leave_window), create_leave_request ghi trực tiếp, search_hr_policy/RAG và các tool CRUD tổng quát.
@@ -151,7 +151,7 @@ Token bị từ chối (401) khi hết hạn, khi đăng xuất, khi đổi quy�
 1. Người dùng gửi yêu cầu; frontend chuyển conversation history tới AgentService.Api cùng Bearer agent token.
 2. Agent host gửi system prompt, lịch sử hội thoại và tool list cho LLM.
 3. LLM trích xuất dữ liệu từ toàn bộ hội thoại. Nếu người dùng nói “xin nghỉ 2 ngày từ mai vì ốm”, LLM tự suy luận SICK; không hỏi lại loại nghỉ.
-4. Với ngày tương đối, LLM gọi get_today khi cần mốc giờ Việt Nam. Nếu người dùng nêu thời lượng, gọi check_my_leave_window với startDate + workingDays; nếu nêu ngày kết thúc, dùng startDate + endDate. Backend tính/chuẩn hóa endDate và kiểm tra lịch.
+4. Với ngày tương đối, LLM chuẩn hóa ngày theo mốc giờ Việt Nam thành ISO yyyy-MM-dd. Nếu người dùng nêu thời lượng, gọi check_my_leave_window với startDate + workingDays; nếu nêu ngày kết thúc, dùng startDate + endDate. Leave Service tính/kiểm tra lịch.
 5. Khi check_my_leave_window trả thành công và không có đơn trùng, LLM dùng startDate/endDate đã chuẩn hóa trong kết quả để gọi propose_create_leave_request với leaveTypeName. Backend tự resolve tên loại nghỉ với HR và kiểm tra lại toàn bộ điều kiện.
 6. MCP tool gọi HR tạo PendingAction; không gọi Leave để tạo đơn thật. Nếu kết quả là awaiting_confirmation, Agent host dừng loop và trả thẻ do server tạo.
 7. Người dùng bấm nút Xác nhận trên thẻ. Web gọi HR confirm theo action ID; HR kiểm tra employee, sid, expiry và trạng thái.
@@ -223,7 +223,7 @@ Không cần thêm PayloadHash vì repository hiện đã so sánh trực tiếp
 
 **Calendar Self-scope đã được giới hạn:** Leave AgentAudienceGateMiddleware allowlist GET calendar; LeaveRequestsController ép LeaveAccess thành leaves.read:Self khi token_use=agent, bất kể token có scope Team/All. Như vậy calendar trả cho tool chỉ thuộc nhân viên đang đăng nhập. AgentDownstreamClient chỉ chuyển cho LLM khoảng ngày và trạng thái Pending/Approved; không chuyển reason, employee ID, approver ID hoặc mã đơn.
 
-Calendar API giới hạn 62 ngày mỗi request; AgentDownstreamClient chia khoảng tối đa 366 ngày thành các đoạn không quá 62 ngày và fail closed nếu một đoạn lỗi. HR holidays được lấy qua API authoritative; output lịch không bị cắt một phần khi truy vấn thất bại.
+Agent gọi một lần POST /api/v1/leave-requests/check-window. Leave Service tự lấy HR holidays và lịch nghỉ, trả kết quả đầy đủ trong giới hạn 366 ngày; Agent không chia đoạn hoặc tự ghép lịch.
 
 **Thu hồi phiên:** phiên bị thu hồi khi logout, đổi/reset mật khẩu, deactivate tài khoản và cấp/gỡ role Manager; AgentSessionService.IsCurrentAsync còn so quyền hiện tại với token và thu hồi toàn bộ phiên khi phát hiện quyền đã đổi hoặc tài khoản inactive.
 
@@ -268,9 +268,9 @@ Agent host dùng chung Jwt__SigningKey và Jwt__Issuer với HR/Leave; signing k
 - AgentService.Api hiện host LLM, Agent Loop, MCP client và MCP server Stateless. Không tạo Assistant API hoặc MCP service mới.
 - MCP công bố 5 tool: get_today, get_my_balances, check_working_day_calendar, check_my_leave_window và propose_create_leave_request. find_leave_type và calculate_numbers đã được loại khỏi tool list; logic resolve loại nghỉ nằm trong proposal backend.
 - Mọi request hợp lệ đều đi qua LLM; không dùng bộ từ khóa để chặn hoặc định tuyến trước model. `IsSupportedIntent` chỉ còn là telemetry legacy: ghi log match/no-match và độ dài tin nhắn, không ghi nội dung, không chọn tool và không thay đổi luồng xử lý. System prompt hướng dẫn model chào hỏi, tự giới thiệu, từ chối chủ đề ngoài phạm vi và chỉ gọi tool khi cần nghiệp vụ nghỉ phép.
-- check_working_day_calendar dùng cho tra cứu lịch HR độc lập, kể cả ngày quá khứ; check_my_leave_window nhận startDate và đúng một trong workingDays hoặc endDate, chỉ dùng cho kỳ nghỉ bắt đầu từ hôm nay trở đi. Với thời lượng, backend lấy HR holidays và tự tính ngày kết thúc trong giới hạn 366 ngày lịch; với ngày kết thúc, backend chuẩn hóa trực tiếp. Hai công cụ trả workingDays, workingDaysByYear, returnDate và overlapping khi kiểm tra thành công.
+- check_working_day_calendar dùng cho tra cứu lịch HR độc lập với ngày ISO, kể cả ngày quá khứ; check_my_leave_window nhận startDate ISO và đúng một trong workingDays hoặc endDate ISO, chỉ dùng cho kỳ nghỉ bắt đầu từ hôm nay trở đi. Leave Service tự tính workingDays, endDate, returnDate và overlapping.
 - Cả check window và proposal dùng cùng helper tính ngày làm việc theo năm trong AgentDownstreamClient. Proposal tự lấy lại dữ liệu authoritative và kiểm tra overlap/số dư trước khi tạo PendingAction; khi thực thi, Leave Service tiếp tục tự tính lại ngày phân bổ theo năm, policy snapshot, balance và overlap. Kết quả preflight của Agent không thay thế validation cuối tại Leave Service.
-- Agent tool gọi HR GET holidays authoritative và Leave GET calendar. Leave allowlist calendar cho Agent; controller ép scope Self, dù token có Team/All. Agent chia calendar thành các đoạn <=62 ngày và không đưa metadata nhạy cảm cho LLM.
+- Agent tool gọi Leave Service check-window; controller ép scope Self với agent token. LLM chỉ nhận ngày, ngày làm việc, lý do non-working và trạng thái Pending/Approved; không nhận employee ID, approver ID hoặc UUID.
 - Leave GET /api/v1/leave-balances/mine chỉ đọc; POST /mine/synchronize đã tách sẵn để đồng bộ. Không cần sửa GET hoặc tạo endpoint mới.
 - HR confirm chỉ được gọi từ thao tác nút trên thẻ; chat text như “xác nhận”, “đồng ý”, “tạo đi” không gọi execute. HR confirm idempotent, Agent execute claim nguyên tử trước khi gửi Leave.
 - PendingAgentAction có Executing/OutcomeUnknown, ExecutionStartedAtUtc và LeaveRequestId; claim lease 2 phút, ghi Succeeded/Failed/OutcomeUnknown theo kết quả Leave. Nút trên thẻ hỗ trợ thử đối soát lại cùng action/idempotency key.
@@ -295,7 +295,7 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 | 6 | “Tôi có việc riêng cần nghỉ” | Nếu không đủ căn cứ phân biệt ANNUAL/UNPAID thì hỏi lại; không tự tạo proposal. | Host |
 | 7 | “Nghỉ ốm từ 13/12 đến 15/12, lý do sức khỏe” | Suy luận SICK; không hỏi lại lý do; kiểm tra lịch và số dư rồi mới trả thẻ nếu hợp lệ. | Host/MCP |
 | 8 | “Tạo đơn nghỉ phép” | Hỏi đúng các slot còn thiếu; không hỏi lại thông tin đã có trong lịch sử. | Host |
-| 9 | Yêu cầu “nghỉ 2 ngày từ mai” | get_today trả ngày theo UTC+07; check_my_leave_window tính ngày kết thúc theo ngày làm việc và ngày lễ HR. | MCP |
+| 9 | Yêu cầu “nghỉ 2 ngày từ mai” | LLM chuẩn hóa ngày thành ISO; Leave Service check-window tính ngày kết thúc theo ngày làm việc và ngày lễ HR. | MCP/Leave |
 | 10 | Khoảng ngày vắt qua năm | Trả workingDaysByYear đúng từng năm; không gộp số ngày vào một năm. | MCP/Leave |
 | 11 | Khoảng ngày dài hơn 62 ngày | Calendar được chia đoạn <=62 ngày; kết quả phải đầy đủ hoặc báo lỗi rõ ràng, không trả một phần như thể hoàn tất. | MCP/Leave |
 | 12 | Calendar được gọi bằng agent token có scope rộng | Dữ liệu trả cho LLM vẫn chỉ thuộc employee hiện tại; không lộ Team/All. | Leave/MCP |
@@ -344,8 +344,8 @@ Các test dưới đây là ma trận nghiệm thu. Một phần đã có unit/r
 
 1. Công bố 5 tool nghiệp vụ; không thêm find_leave_type, calculate_numbers, tool tạo LeaveRequest trực tiếp hoặc CRUD tổng quát.
 2. Agent LLM điều khiển hội thoại và lựa chọn tool. Không còn bộ lọc từ khóa chặn trước LLM; IsSupportedIntent chỉ ghi log đo độ bao phủ. Lời chào, câu hỏi nhận diện trợ lý và câu ngoài phạm vi đều đi qua LLM; câu ngoài phạm vi được prompt hướng dẫn từ chối và không gọi tool.
-3. check_working_day_calendar tra cứu lịch HR cho ngày đơn lẻ/khoảng ngày và cho phép ngày quá khứ; check_my_leave_window hỗ trợ startDate + workingDays hoặc startDate + endDate cho kỳ nghỉ từ hôm nay trở đi.
-4. Calendar agent được giới hạn Self; Agent chia truy vấn thành đoạn <=62 ngày để hỗ trợ khoảng tối đa 366 ngày.
+3. check_working_day_calendar tra cứu lịch HR với ngày ISO và cho phép ngày quá khứ; check_my_leave_window hỗ trợ startDate ISO + workingDays hoặc startDate/endDate ISO cho kỳ nghỉ từ hôm nay trở đi. Cả hai gọi Leave Service check-window.
+4. Calendar agent được giới hạn Self; Leave Service xử lý truy vấn tối đa 366 ngày trong một lần gọi check-window.
 5. Bỏ xác nhận qua chat; frontend chỉ thực thi từ nút trên thẻ. HR confirmation idempotent, Agent claim action nguyên tử trước khi gọi Leave.
 6. Thêm trạng thái Executing/OutcomeUnknown, lease claim 2 phút, lưu ExecutionStartedAtUtc/LeaveRequestId và retry cùng Idempotency-Key.
 7. Thu hồi agent sessions khi logout, đổi/reset mật khẩu, deactivate, cấp/gỡ Manager role; phát hiện quyền thay đổi cũng thu hồi phiên.
@@ -367,13 +367,13 @@ Không triển khai RAG. Không tạo Assistant API mới, database thứ ba, de
 - Bộ tool hiện tại gồm 5 tool: get_today, get_my_balances, check_working_day_calendar, check_my_leave_window, propose_create_leave_request.
 - LLM tự suy luận loại nghỉ từ ngữ cảnh rõ ràng. “Xin nghỉ 2 ngày từ mai vì ốm” suy luận SICK; nếu người dùng nói rõ ANNUAL thì giữ ANNUAL.
 - Proposal nhận leaveTypeName, backend đối chiếu danh mục HR authoritative và lấy ID nội bộ.
-- check_working_day_calendar dùng để tra cứu lịch ngày làm việc/ngày nghỉ, kể cả ngày trong quá khứ; check_my_leave_window vẫn yêu cầu ngày bắt đầu từ hôm nay trở đi và nhận startDate cùng workingDays hoặc endDate.
+- check_working_day_calendar dùng để tra cứu lịch với ngày ISO, kể cả ngày trong quá khứ; check_my_leave_window vẫn yêu cầu ngày bắt đầu từ hôm nay trở đi và nhận ngày ISO cùng workingDays hoặc endDate.
 - Dùng AgentService.Api, MCP Stateless và API HR/Leave hiện có; không tạo Assistant API/MCP server mới.
 - Chỉ xác nhận qua nút trên thẻ; nội dung chat không thực thi PendingAction.
 - HR claim action nguyên tử trước khi Agent gọi Leave; dùng Executing/OutcomeUnknown và Idempotency-Key = PendingAction.Id để retry/đối soát.
 - Agent token hiện tại aud=agent, sid và quyền hiện hành; không dùng delegated-token audience mới.
 - GET leave-balances/mine chỉ đọc; POST mine/synchronize đã tách sẵn.
-- Calendar API được allowlist cho Agent nhưng controller ép access Self; các truy vấn được chia <=62 ngày.
+- Leave check-window được allowlist cho Agent; controller ép access Self và xử lý lịch tối đa 366 ngày.
 - Session bị thu hồi khi các luồng logout/password/deactivate/Manager role thay đổi; kiểm tra session cũng phát hiện quyền không còn khớp.
 - Không thêm PayloadHash vì Leave repository đã so payload trực tiếp trong transaction Serializable.
 - Không áp dụng RAG; không dùng search_hr_policy hoặc vector database.
