@@ -165,7 +165,24 @@ public sealed class AgentChatLoop(
             ChatResponse response;
             try
             {
-                response = await chatClient.GetResponseAsync(messages, chatOptions, cancellationToken);
+                response = await AgentRetryPolicy.ExecuteAsync(
+                    token => chatClient.GetResponseAsync(messages, chatOptions, token),
+                    "LLM inference",
+                    retryAllowed: true,
+                    cancellationToken,
+                    logger);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (AgentChatLoopException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                throw AgentErrorMapper.MapProviderFailure(exception, logger);
             }
             finally
             {
@@ -246,7 +263,24 @@ public sealed class AgentChatLoop(
                     var toolTimer = Stopwatch.StartNew();
                     try
                     {
-                        toolResult = await tool.InvokeAsync(arguments, cancellationToken);
+                        toolResult = await AgentRetryPolicy.ExecuteAsync(
+                            async token => await tool.InvokeAsync(arguments, token),
+                            $"MCP tool {call.Name}",
+                            retryAllowed: IsReadOnlyTool(call.Name),
+                            cancellationToken,
+                            logger);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (AgentChatLoopException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        throw AgentErrorMapper.MapProviderFailure(exception, logger);
                     }
                     finally
                     {
@@ -336,6 +370,13 @@ public sealed class AgentChatLoop(
             "iteration_limit",
             "Trợ lý đã đạt giới hạn xử lý. Vui lòng chia nhỏ yêu cầu.");
     }
+
+    private static bool IsReadOnlyTool(string toolName) =>
+        toolName is
+            "get_today" or
+            "get_my_balances" or
+            "check_working_day_calendar" or
+            "check_my_leave_window";
 
     private static bool IsSupportedIntent(
         string message,
