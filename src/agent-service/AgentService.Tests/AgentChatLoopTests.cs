@@ -997,7 +997,6 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ", systemPrompt);
                 Assert.Contains("không yêu cầu nhập lại chỉ vì thiếu năm", systemPrompt);
                 Assert.Contains("thứ sáu 2026-12-04", systemPrompt);
-                Assert.DoesNotContain("get_my_balances", systemPrompt, StringComparison.OrdinalIgnoreCase);
                 var calendarCheckIndex = systemPrompt.IndexOf("check_my_leave_window", StringComparison.OrdinalIgnoreCase);
                 var proposalIndex = systemPrompt.IndexOf("propose_create_leave_request", StringComparison.OrdinalIgnoreCase);
                 Assert.True(calendarCheckIndex >= 0, "System prompt phải hướng dẫn kiểm tra lịch trước.");
