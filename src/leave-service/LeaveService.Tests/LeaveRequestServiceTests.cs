@@ -55,6 +55,87 @@ public sealed class LeaveRequestServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task ValidateAsync_ReturnsSpecificErrorWhenNoEffectivePolicyExistsForYear()
+    {
+        var employeeId = Guid.NewGuid();
+        var date = new DateOnly(2027, 1, 4);
+        var leaveType = new HrLeaveType(4, "ANNUAL", "Annual leave", true, true, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrEmployeeSnapshot(employeeId, "E1", "Employee", "Employee", true, 7, null));
+        hrClient.Setup(item => item.GetLeaveTypeAsync(leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(date, date, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        hrClient.Setup(item => item.GetLeavePoliciesAsync(
+                2027, new DateOnly(2027, 1, 1), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var exception = await Assert.ThrowsAsync<LeaveNoPolicyForYearException>(() =>
+            service.ValidateAsync(
+                employeeId,
+                "Bearer token",
+                new CreateLeaveRequest(leaveType.Id, date, date, "Missing policy")));
+
+        Assert.Equal("no_policy_for_year", exception.Code);
+        Assert.Equal(422, exception.StatusCode);
+        Assert.Equal(leaveType.Id, exception.LeaveTypeId);
+        Assert.Equal(2027, exception.Year);
+        Assert.Equal(new DateOnly(2027, 1, 1), exception.AsOfDate);
+        repository.Verify(item => item.ValidateCreateAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_PreservesBusinessRuleCodeWhenBalanceIsInsufficient()
+    {
+        var employeeId = Guid.NewGuid();
+        var date = new DateOnly(2026, 12, 2);
+        var leaveType = new HrLeaveType(1, "ANNUAL", "Annual leave", true, true, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ValidateCreateAsync(
+                employeeId, leaveType.Id, date, date,
+                It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new LeaveInsufficientBalanceException(2026, 1m, 2m));
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrEmployeeSnapshot(employeeId, "E1", "Employee", "Employee", true, 7, null));
+        hrClient.Setup(item => item.GetLeaveTypeAsync(leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(date, date, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        hrClient.Setup(item => item.GetLeavePoliciesAsync(
+                2026, It.IsAny<DateOnly>(), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HrLeavePolicy(10, 1, "ANNUAL", "Annual leave", 2026, 12m, new DateOnly(2026, 1, 1))]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var exception = await Assert.ThrowsAsync<LeaveInsufficientBalanceException>(() =>
+            service.ValidateAsync(
+                employeeId,
+                "Bearer token",
+                new CreateLeaveRequest(leaveType.Id, date, date, "Insufficient balance")));
+
+        Assert.Equal("business_rule", exception.Code);
+        Assert.Equal(422, exception.StatusCode);
+    }
+
     // Mô phỏng hợp đồng HR: với năm và asOfDate, trả đúng một chính sách mỗi loại nghỉ
     // (phiên bản EffectiveFrom mới nhất nhưng không sau asOfDate, trong đúng năm).
     private static IReadOnlyList<HrLeavePolicy> EffectiveForHr(

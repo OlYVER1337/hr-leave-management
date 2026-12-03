@@ -182,8 +182,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
     private static void EnsureSufficientBalance(decimal available, AnnualLeaveAllocation allocation)
     {
         if (allocation.Days > available)
-            throw new LeaveConflictException(
-                $"Insufficient leave balance for {allocation.Year}. Available: {available:0.0}; requested: {allocation.Days:0.0}.");
+            throw new LeaveInsufficientBalanceException(allocation.Year, available, allocation.Days);
     }
 
     public Task<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)> TransitionAsync(

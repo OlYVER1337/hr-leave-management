@@ -213,33 +213,33 @@ public sealed class AgentChatLoop(
                     }
 
                     var resultText = AgentToolResultParser.ToResultText(toolResult);
-                    if (call.Name == "propose_create_leave_request")
-                    {
-                        if (AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction))
-                        {
-                            return new AgentChatResponse(
-                                "awaiting_confirmation",
-                                "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
-                                pendingAction);
-                        }
-
-                        if (AgentToolResultParser.TryReadToolErrorMessage(resultText) is null)
-                        {
-                            logger.LogError("The proposal tool returned an invalid response.");
-                            throw new AgentChatLoopException(
-                                "invalid_proposal_response",
-                                "Không thể xác minh kết quả chuẩn bị đơn nghỉ. Chưa tạo đơn.",
-                                StatusCodes.Status502BadGateway);
-                        }
-                    }
-
-                    var toolErrorMessage = AgentToolResultParser.TryReadToolErrorMessage(resultText);
-                    if (toolErrorMessage is not null &&
-                        call.Name is not ("propose_create_leave_request" or "check_my_leave_window"))
+                    if (call.Name == "propose_create_leave_request" &&
+                        AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction))
                     {
                         return new AgentChatResponse(
+                            "awaiting_confirmation",
+                            "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            pendingAction);
+                    }
+
+                    if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _))
+                    {
+                        logger.LogWarning(
+                            "Agent tool returned mapped error: tool={ToolName}, errorCode={ErrorCode}.",
+                            call.Name,
+                            toolErrorCode);
+                        return new AgentChatResponse(
                             "completed",
-                            AgentResponseProtector.Protect(toolErrorMessage));
+                            AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
+                    }
+
+                    if (call.Name == "propose_create_leave_request")
+                    {
+                        logger.LogError("The proposal tool returned an invalid response.");
+                        throw new AgentChatLoopException(
+                            "invalid_proposal_response",
+                            "Không thể xác minh kết quả chuẩn bị đơn nghỉ. Chưa tạo đơn.",
+                            StatusCodes.Status502BadGateway);
                     }
 
                     if (call.Name == "get_my_balances")

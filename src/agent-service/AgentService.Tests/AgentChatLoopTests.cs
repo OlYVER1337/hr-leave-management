@@ -842,64 +842,51 @@ public sealed class AgentChatLoopTests
         Assert.Single(chatClient.Invocations);
     }
 
-    [Fact]
-    public async Task RunAsync_ReturnsCalendarToolErrorsToModelForNaturalExplanation()
+    [Theory]
+    [InlineData("forbidden", "Hệ thống từ chối thao tác này vì tài khoản của bạn không có quyền thực hiện. Vui lòng liên hệ HR nếu cần.")]
+    [InlineData("business_rule", "Số ngày bạn xin vượt số dư còn lại.")]
+    [InlineData("no_policy_for_year", "Chưa có chính sách nghỉ cho năm này.")]
+    public async Task RunAsync_ReturnsFixedToolErrorMessageWithoutSendingErrorToModel(string errorCode, string expectedMessage)
     {
-        IReadOnlyList<ChatMessage>? secondTurnMessages = null;
-        var toolErrorPayload =
-            """{"status":"error","code":"invalid_date_range","message":"Khoảng nghỉ không hợp lệ."}""";
+        var toolError = JsonSerializer.Serialize(new
+        {
+            status = "error",
+            code = errorCode,
+            message = "UNTRUSTED TOOL MESSAGE MUST NOT REACH USER"
+        });
         var mcpResult = JsonSerializer.Serialize(new
         {
-            content = new[] { new { type = "text", text = toolErrorPayload } },
+            content = new[] { new { type = "text", text = toolError } },
             isError = false
         });
         var windowTool = AIFunctionFactory.Create(
-            (string startDate, string endDate) =>
-                JsonDocument.Parse(mcpResult).RootElement.Clone(),
+            (string startDate, string endDate) => JsonDocument.Parse(mcpResult).RootElement.Clone(),
             "check_my_leave_window");
         var chatClient = new Mock<IChatClient>();
-        var responseCount = 0;
         chatClient
             .Setup(client => client.GetResponseAsync(
                 It.IsAny<IEnumerable<ChatMessage>>(),
                 It.IsAny<ChatOptions>(),
                 It.IsAny<CancellationToken>()))
-            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
-            {
-                responseCount++;
-                if (responseCount == 1)
+            .Returns(Task.FromResult(new ChatResponse(CreateToolCall(
+                "calendar-call",
+                "check_my_leave_window",
+                new Dictionary<string, object?>
                 {
-                    return Task.FromResult(new ChatResponse(CreateToolCall(
-                        "calendar-call",
-                        "check_my_leave_window",
-                        new Dictionary<string, object?>
-                        {
-                            ["startDate"] = "ngày mai",
-                            ["endDate"] = "ngày kia"
-                        })));
-                }
+                    ["startDate"] = "2026-12-04",
+                    ["endDate"] = "2026-12-10"
+                }))));
 
-                secondTurnMessages = messages.ToArray();
-                return Task.FromResult(new ChatResponse(
-                    new ChatMessage(ChatRole.Assistant, "Khoảng nghỉ chưa hợp lệ nên tôi chưa chuẩn bị đề xuất.")));
-            });
-        var loop = CreateLoop(
-            chatClient.Object,
-            new FakeMcpSessionFactory(windowTool),
-            new AgentHostOptions());
-
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(windowTool), new AgentHostOptions());
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn nghỉ ốm ngày mai đến ngày kia.")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn nghỉ ốm từ ngày 4/12 đến ngày 10/12.")]),
             "Bearer agent-token",
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Contains("chưa hợp lệ", result.Text);
-        Assert.Equal(2, responseCount);
-        Assert.Contains(
-            secondTurnMessages!,
-            message => message.Role == ChatRole.Tool &&
-                       message.Contents.OfType<FunctionResultContent>().Any());
+        Assert.Equal(expectedMessage, result.Text);
+        Assert.DoesNotContain("UNTRUSTED", result.Text, StringComparison.Ordinal);
+        Assert.Single(chatClient.Invocations);
     }
 
     [Fact]

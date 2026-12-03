@@ -192,10 +192,38 @@ public sealed class AgentDownstreamClientTests
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("business_rule", json.RootElement.GetProperty("code").GetString());
+        Assert.Equal("invalid_leave_request", json.RootElement.GetProperty("code").GetString());
         Assert.Null(handler.PendingActionBody);
         Assert.Contains(handler.RequestedPathAndQueries,
             path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, """{"title":"Unauthorized"}""", "unauthorized")]
+    [InlineData(HttpStatusCode.Forbidden, """{"title":"Forbidden"}""", "forbidden")]
+    [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"business_rule"}""", "business_rule")]
+    [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"no_policy_for_year"}""", "no_policy_for_year")]
+    [InlineData(HttpStatusCode.UnprocessableEntity, """{"title":"Validation failed"}""", "invalid_leave_request")]
+    public async Task ProposeCreateLeaveActionAsync_MapsProblemDetailsToSpecificErrorCodes(
+        HttpStatusCode statusCode, string problem, string expectedCode)
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/validate" => JsonResponse(problem, statusCode),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "ANNUAL", "2026-12-04", "2026-12-10", "Kiểm thử mã lỗi", CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(expectedCode, json.RootElement.GetProperty("code").GetString());
+        Assert.Null(handler.PendingActionBody);
     }
 
     [Fact]

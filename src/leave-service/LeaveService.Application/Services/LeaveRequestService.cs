@@ -116,9 +116,7 @@ public sealed class LeaveRequestService(
                 var policies = await hrClient.GetLeavePoliciesAsync(
                     year, policyAsOfDate, authorization, cancellationToken);
                 var policy = policies.FirstOrDefault(item => item.LeaveTypeId == leaveType.Id)
-                    ?? throw Invalid(
-                        "leaveTypeId",
-                        $"No leave policy version is effective for leave type '{leaveType.Id}' in {year} on {policyAsOfDate}.");
+                    ?? throw new LeaveNoPolicyForYearException(leaveType.Id, year, policyAsOfDate);
                 allocations.Add(new AnnualLeaveAllocation(year, days, policy.DaysPerYear, policy.Id));
             }
         }

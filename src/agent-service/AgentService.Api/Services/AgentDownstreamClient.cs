@@ -277,7 +277,10 @@ public sealed class AgentDownstreamClient(
                     requestPath,
                     (int)response.StatusCode);
 
-                return (null, ErrorForStatus(response.StatusCode));
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                var problemCode = ReadProblemCode(body);
+                var errorCode = AgentErrorMapper.MapDownstreamErrorCode(response.StatusCode, problemCode);
+                return (null, Error(errorCode, AgentErrorMapper.GetToolErrorMessage(errorCode)));
             }
 
             var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
@@ -370,18 +373,26 @@ public sealed class AgentDownstreamClient(
         return request;
     }
 
-    private static string ErrorForStatus(HttpStatusCode statusCode) =>
-        (int)statusCode switch
+    private static string? ReadProblemCode(string body)
+    {
+        try
         {
-            401 or 403 => Error("forbidden", "Yêu cầu không được cấp quyền."),
-            404 => Error("not_found", "Không tìm thấy dữ liệu được yêu cầu."),
-            408 => Error("downstream_timeout", "Dịch vụ cần thiết phản hồi quá thời gian."),
-            409 => Error("conflict", "Dữ liệu đã thay đổi hoặc xung đột với yêu cầu."),
-            422 => Error("business_rule", "Yêu cầu không đáp ứng quy tắc nghiệp vụ."),
-            429 => Error("downstream_rate_limited", "Dịch vụ đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau."),
-            >= 500 and <= 599 => Error("downstream_upstream_error", "Dịch vụ cần thiết hiện không khả dụng."),
-            _ => Error("downstream_error", "Dịch vụ cần thiết không thể xử lý yêu cầu.")
-        };
+            using var document = JsonDocument.Parse(body);
+            foreach (var propertyName in new[] { "code", "title" })
+            {
+                if (AgentToolResultParser.TryGetPropertyIgnoreCase(document.RootElement, propertyName, out var value) &&
+                    value.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(value.GetString()))
+                    return value.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+            // The HTTP status remains sufficient when upstream does not return ProblemDetails.
+        }
+
+        return null;
+    }
 
     private static string Error(string code, string message) =>
         JsonSerializer.Serialize(new { status = "error", code, message }, JsonOptions);
