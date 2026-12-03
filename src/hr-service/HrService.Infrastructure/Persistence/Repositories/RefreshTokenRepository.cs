@@ -60,17 +60,25 @@ public sealed class RefreshTokenRepository(HrDbContext dbContext) : IRefreshToke
         });
     }
 
-    public async Task RevokeAsync(
+    public async Task<Guid?> RevokeAsync(
         string tokenHash,
         DateTime revokedAtUtc,
         CancellationToken cancellationToken = default)
     {
-        var token = await dbContext.RefreshTokens
-            .FirstOrDefaultAsync(item => item.TokenHash == tokenHash, cancellationToken);
-        if (token is not null && !token.RevokedAtUtc.HasValue)
-        {
-            token.RevokedAtUtc = revokedAtUtc;
-        }
+        var employeeId = await dbContext.RefreshTokens
+            .AsNoTracking()
+            .Where(token => token.TokenHash == tokenHash && token.RevokedAtUtc == null)
+            .Select(token => (Guid?)token.EmployeeId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (!employeeId.HasValue)
+            return null;
+
+        var updated = await dbContext.RefreshTokens
+            .Where(token => token.TokenHash == tokenHash && token.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(token => token.RevokedAtUtc, revokedAtUtc),
+                cancellationToken);
+        return updated == 1 ? employeeId : null;
     }
 
     public async Task RevokeAllAsync(
