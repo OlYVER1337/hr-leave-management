@@ -106,7 +106,7 @@ public sealed class AgentDownstreamClient(
 
     public async Task<string> GetMyBalancesSummaryAsync(int? year, CancellationToken cancellationToken)
     {
-        var requestedYear = year ?? timeProvider.GetUtcNow().ToOffset(BusinessOffset).Year;
+        var requestedYear = year ?? VietnameseDateContext.Today(timeProvider).Year;
         if (requestedYear is < 2000 or > 2100)
             return "Năm cần tra cứu phải nằm trong khoảng 2000–2100.";
 
