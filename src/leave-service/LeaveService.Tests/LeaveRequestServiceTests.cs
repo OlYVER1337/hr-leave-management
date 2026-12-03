@@ -1478,6 +1478,87 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             Times.Once);
     }
 
+    [Fact]
+    public async Task CheckWindowAsync_CalculatesCalendarAndReturnsOverlappingRequests()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 12, 2);
+        var endDate = new DateOnly(2026, 12, 4);
+        var holidayDate = new DateOnly(2026, 12, 3);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Self"])
+        ]);
+        var overlapping = new LeaveCalendarItemResponse(
+            Guid.NewGuid(), employeeId, null, 7, 1,
+            startDate, startDate, 1m, "Existing request",
+            LeaveRequestStatus.Pending, DateTime.UtcNow);
+
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId, access, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                startDate, endDate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([overlapping]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate.AddDays(14), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HrHoliday(1, holidayDate, "Holiday")]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId, "Bearer token", access,
+            new LeaveWindowCheckRequest(startDate, null, endDate),
+            CancellationToken.None);
+
+        Assert.Equal(startDate, result.StartDate);
+        Assert.Equal(endDate, result.EndDate);
+        Assert.Equal(2m, result.WorkingDays);
+        Assert.Equal(2m, result.WorkingDaysByYear[2026]);
+        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
+        Assert.Single(result.NonWorkingDays);
+        Assert.Equal(holidayDate, result.NonWorkingDays[0].Date);
+        Assert.Equal("HRHoliday", result.NonWorkingDays[0].Reason);
+        Assert.Single(result.Overlapping);
+        Assert.Equal("Pending", result.Overlapping[0].Status);
+    }
+
+    [Fact]
+    public async Task CheckWindowAsync_ResolvesEndDateFromWorkingDaysUsingHrHolidays()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 12, 2);
+        var endDate = new DateOnly(2026, 12, 4);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Self"])
+        ]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId, access, It.IsAny<IReadOnlyCollection<Guid>>(),
+                startDate, endDate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, startDate.AddDays(379), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HrHoliday(1, new DateOnly(2026, 12, 3), "Holiday")]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId, "Bearer token", access,
+            new LeaveWindowCheckRequest(startDate, 2, null),
+            CancellationToken.None);
+
+        Assert.Equal(endDate, result.EndDate);
+        Assert.Equal(2m, result.WorkingDays);
+        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
+    }
+
     // Calendar dùng repository projection riêng, chỉ truy vấn đúng team hiện tại và khoảng ngày.
     [Fact]
     public async Task GetCalendarAsync_UsesScopedProjectionAndDateRange()
