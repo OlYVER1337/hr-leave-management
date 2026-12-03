@@ -199,7 +199,7 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
                 repository.ValidateCreateAsync(
                     overlapEmployeeId, 2, startDate, endDate,
                     [new AnnualLeaveAllocation(2026, 2m, 12m)]));
-            await Assert.ThrowsAsync<LeaveConflictException>(() =>
+            await Assert.ThrowsAsync<LeaveInsufficientBalanceException>(() =>
                 repository.ValidateCreateAsync(
                     insufficientEmployeeId, 2, startDate, endDate,
                     [new AnnualLeaveAllocation(2026, 2m, 12m)]));
@@ -278,7 +278,7 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
                 CreatedAtUtc = DateTime.UtcNow
             }));
 
-        await Assert.ThrowsAsync<LeaveConflictException>(() => repository.CreateAsync(
+        await Assert.ThrowsAsync<LeaveInsufficientBalanceException>(() => repository.CreateAsync(
             new LeaveRequest
             {
                 EmployeeId = employeeId,
@@ -401,7 +401,8 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
                     });
                 return true;
             }
-            catch (LeaveConflictException)
+            catch (Exception exception) when (
+                exception is LeaveConflictException or LeaveInsufficientBalanceException)
             {
                 return false;
             }
@@ -506,7 +507,7 @@ public sealed class LeavePersistenceIntegrationTests : IClassFixture<LeaveSqlInt
 
         await using (var context = _fixture.CreateContext())
         {
-            await Assert.ThrowsAsync<LeaveConflictException>(() =>
+            await Assert.ThrowsAsync<LeaveInsufficientBalanceException>(() =>
                 new LeaveRequestRepository(context).CreateAsync(
                     request,
                     [new AnnualLeaveAllocation(2027, 1m, 7m)],
