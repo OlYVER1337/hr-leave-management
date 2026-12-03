@@ -2,9 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using AgentService.Application;
 
 namespace AgentService.Api.Services;
@@ -17,9 +15,6 @@ public sealed class AgentDownstreamClient(
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
-    private static readonly Regex VietnameseSlashDatePattern = new(
-        @"^\d{1,2}/\d{1,2}(?:/\d{4})?$",
-        RegexOptions.Compiled);
 
     public string GetToday()
     {
@@ -718,132 +713,15 @@ public sealed class AgentDownstreamClient(
         DateOnly businessToday,
         out DateOnly date)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        var dates = VietnameseDateParser.ExtractDates(value, businessToday);
+        if (dates.Count == 1)
         {
-            date = default;
-            return false;
-        }
-
-        var normalized = value.Trim();
-        if (DateOnly.TryParseExact(
-                normalized,
-                ["yyyy-MM-dd", "yyyy-M-d"],
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out date))
-        {
-            return true;
-        }
-
-        if (VietnameseSlashDatePattern.IsMatch(normalized))
-        {
-            var slashDate = normalized.Contains('/') &&
-                            normalized.Count(character => character == '/') == 1
-                ? $"{normalized}/{businessToday.Year.ToString(CultureInfo.InvariantCulture)}"
-                : normalized;
-            return DateOnly.TryParseExact(
-                slashDate,
-                ["d/M/yyyy", "dd/MM/yyyy"],
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out date);
-        }
-
-        switch (normalized.ToLowerInvariant())
-        {
-            case "hôm nay":
-            case "ngày hôm nay":
-            case "today":
-                date = businessToday;
-                return true;
-            case "mai":
-            case "ngày mai":
-            case "tomorrow":
-                date = businessToday.AddDays(1);
-                return true;
-            case "mốt":
-            case "ngày mốt":
-            case "ngày kia":
-            case "day after tomorrow":
-                date = businessToday.AddDays(2);
-                return true;
-        }
-
-        if (TryParseWeekdayDate(normalized, businessToday, out date))
-        {
-            return true;
-        }
-
-        // Hỗ trợ các cách diễn đạt có thêm từ ngữ như "ngày 3/12" hoặc
-        // "bắt đầu từ ngày 03/12/2026", nhưng chỉ chấp nhận đúng một ngày.
-        var extractedDates = VietnameseDateParser.ExtractDates(normalized, businessToday);
-        if (extractedDates.Count == 1)
-        {
-            date = extractedDates[0].Date;
+            date = dates[0].Date;
             return true;
         }
 
         date = default;
         return false;
-    }
-
-    private static bool TryParseWeekdayDate(
-        string value,
-        DateOnly businessToday,
-        out DateOnly date)
-    {
-        var normalized = NormalizeLeaveTypeSearch(value);
-        var endsThisWeek = normalized.Contains("het tuan nay", StringComparison.Ordinal) ||
-                           normalized.Contains("cuoi tuan nay", StringComparison.Ordinal);
-        var weekOffset = normalized.Contains("tuan nay", StringComparison.Ordinal)
-            ? 0
-            : normalized.Contains("tuan sau", StringComparison.Ordinal) ||
-              normalized.Contains("tuan toi", StringComparison.Ordinal)
-                ? 1
-                : -1;
-        if (weekOffset < 0)
-        {
-            date = default;
-            return false;
-        }
-
-        DayOfWeek targetDay;
-        if (endsThisWeek)
-            targetDay = DayOfWeek.Sunday;
-        else if (normalized.Contains("chu nhat", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Sunday;
-        else if (normalized.Contains("thu bay", StringComparison.Ordinal) ||
-                 normalized.Contains("thu 7", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Saturday;
-        else if (normalized.Contains("thu sau", StringComparison.Ordinal) ||
-                 normalized.Contains("thu 6", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Friday;
-        else if (normalized.Contains("thu nam", StringComparison.Ordinal) ||
-                 normalized.Contains("thu 5", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Thursday;
-        else if (normalized.Contains("thu tu", StringComparison.Ordinal) ||
-                 normalized.Contains("thu 4", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Wednesday;
-        else if (normalized.Contains("thu ba", StringComparison.Ordinal) ||
-                 normalized.Contains("thu 3", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Tuesday;
-        else if (normalized.Contains("thu hai", StringComparison.Ordinal) ||
-                 normalized.Contains("thu 2", StringComparison.Ordinal))
-            targetDay = DayOfWeek.Monday;
-        else
-        {
-            date = default;
-            return false;
-        }
-
-        var daysSinceMonday = ((int)businessToday.DayOfWeek + 6) % 7;
-        var daysAfterMonday = targetDay == DayOfWeek.Sunday
-            ? 6
-            : (int)targetDay - 1;
-        date = businessToday
-            .AddDays(-daysSinceMonday)
-            .AddDays(weekOffset * 7 + daysAfterMonday);
-        return true;
     }
 
     private async Task<(AgentLeaveType[]? Value, string? Error)> GetActiveLeaveTypesAsync(
@@ -873,7 +751,7 @@ public sealed class AgentDownstreamClient(
         IEnumerable<AgentLeaveType> activeTypes,
         string query)
     {
-        var normalizedQuery = NormalizeLeaveTypeSearch(query);
+        var normalizedQuery = VietnameseDateParser.NormalizeVietnamese(query);
         if (normalizedQuery.Length == 0)
         {
             return [];
@@ -881,10 +759,10 @@ public sealed class AgentDownstreamClient(
 
         return activeTypes
             .Where(item =>
-                NormalizeLeaveTypeSearch(item.Name).Contains(normalizedQuery, StringComparison.Ordinal) ||
-                NormalizeLeaveTypeSearch(item.Code).Contains(normalizedQuery, StringComparison.Ordinal) ||
+                VietnameseDateParser.NormalizeVietnamese(item.Name).Contains(normalizedQuery, StringComparison.Ordinal) ||
+                VietnameseDateParser.NormalizeVietnamese(item.Code).Contains(normalizedQuery, StringComparison.Ordinal) ||
                 GetLeaveTypeAliases(item)
-                    .Any(alias => NormalizeLeaveTypeSearch(alias).Contains(normalizedQuery, StringComparison.Ordinal)))
+                    .Any(alias => VietnameseDateParser.NormalizeVietnamese(alias).Contains(normalizedQuery, StringComparison.Ordinal)))
             .ToArray();
     }
 
@@ -897,16 +775,6 @@ public sealed class AgentDownstreamClient(
             _ => []
         };
 
-    private static string NormalizeLeaveTypeSearch(string value)
-    {
-        var decomposed = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-        var withoutDiacritics = new string(decomposed
-            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-            .ToArray());
-        return withoutDiacritics
-            .Normalize(NormalizationForm.FormC)
-            .Replace('đ', 'd');
-    }
 
     private bool TryGetAuthorization(out string authorization)
     {
@@ -959,7 +827,6 @@ public sealed class AgentDownstreamClient(
         int Id,
         string Code,
         string Name,
-        bool IsPaid,
         bool DeductsBalance,
         bool IsActive);
 
