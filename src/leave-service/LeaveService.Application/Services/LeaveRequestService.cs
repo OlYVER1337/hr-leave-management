@@ -443,8 +443,9 @@ public sealed class LeaveRequestService(
         if (!access.CanRead)
             throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
 
-        if (request.StartDate.Year is < 2000 or > 2100)
-            throw Invalid("startDate", "The start date must be within the supported year range.");
+        if (!request.EndDate.HasValue &&
+            request.StartDate > DateOnly.MaxValue.AddDays(-379))
+            throw Invalid("startDate", "The requested working-day window exceeds the supported date range.");
         if (!request.AllowPastDates && request.StartDate < BusinessToday())
             throw Invalid("startDate", "Start date must be today or later.");
         if (request.WorkingDays.HasValue == request.EndDate.HasValue)
@@ -520,8 +521,8 @@ public sealed class LeaveRequestService(
     {
         if (endDate < startDate)
             throw Invalid("endDate", "The end date must not be earlier than the start date.");
-        if (endDate.Year is < 2000 or > 2100)
-            throw Invalid("endDate", "The end date must be within the supported year range.");
+        if (endDate > DateOnly.MaxValue.AddDays(-14))
+            throw Invalid("endDate", "The end date is too close to the maximum supported date.");
         if (endDate.DayNumber - startDate.DayNumber + 1 > MaximumRangeDays)
             throw Invalid("endDate", $"A leave window cannot span more than {MaximumRangeDays} calendar days.");
     }
