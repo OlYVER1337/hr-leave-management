@@ -36,7 +36,7 @@ public static class AgentChatRateLimitPolicy
         {
             var response = context.HttpContext.Response;
             response.ContentType = "application/problem+json";
-            response.Headers.RetryAfter = "60";
+            response.Headers["Retry-After"] = "60";
             await response.WriteAsJsonAsync(new ProblemDetails
             {
                 Status = StatusCodes.Status429TooManyRequests,
