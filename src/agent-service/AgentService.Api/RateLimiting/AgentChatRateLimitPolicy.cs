@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
@@ -36,7 +37,12 @@ public static class AgentChatRateLimitPolicy
         {
             var response = context.HttpContext.Response;
             response.ContentType = "application/problem+json";
-            response.Headers["Retry-After"] = "60";
+            var retryAfterSeconds = context.Lease.TryGetMetadata(
+                MetadataName.RetryAfter,
+                out var retryAfter)
+                ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                : 60;
+            response.Headers["Retry-After"] = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
             await response.WriteAsJsonAsync(new ProblemDetails
             {
                 Status = StatusCodes.Status429TooManyRequests,
