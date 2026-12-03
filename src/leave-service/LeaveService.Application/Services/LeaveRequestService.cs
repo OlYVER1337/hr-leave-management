@@ -22,12 +22,63 @@ public sealed class LeaveRequestService(
         CancellationToken cancellationToken = default) =>
         CreateAsync(employeeId, authorization, request, null, cancellationToken);
 
+    public async Task<LeaveRequestValidationResponse> ValidateAsync(
+        Guid employeeId,
+        string authorization,
+        CreateLeaveRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var prepared = await PrepareCreateAsync(
+            employeeId, authorization, request, null, cancellationToken);
+        await repository.ValidateCreateAsync(
+            prepared.Employee.Id, request.LeaveTypeId, request.StartDate, request.EndDate,
+            prepared.Allocations, cancellationToken);
+        return new LeaveRequestValidationResponse(prepared.TotalDays);
+    }
+
     public async Task<LeaveRequestResponse> CreateAsync(
         Guid employeeId,
         string authorization,
         CreateLeaveRequest request,
         Guid? clientRequestId,
         CancellationToken cancellationToken = default)
+    {
+        var prepared = await PrepareCreateAsync(
+            employeeId, authorization, request, clientRequestId, cancellationToken);
+        var entity = new LeaveRequest
+        {
+            EmployeeId = prepared.Employee.Id,
+            ClientRequestId = clientRequestId,
+            ApproverId = prepared.Employee.ManagerId,
+            DepartmentId = prepared.Employee.DepartmentId,
+            LeaveTypeId = prepared.LeaveType.Id,
+            StartDate = request.StartDate,
+            EndDate = request.EndDate,
+            TotalDays = prepared.TotalDays,
+            Reason = request.Reason.Trim(),
+            Status = LeaveRequestStatus.Pending,
+            CreatedAtUtc = prepared.CreatedAtUtc
+        };
+        var history = new LeaveRequestHistory
+        {
+            LeaveRequestId = entity.Id,
+            ActorId = prepared.Employee.Id,
+            Action = "Created",
+            ToStatus = LeaveRequestStatus.Pending,
+            CreatedAtUtc = prepared.CreatedAtUtc
+        };
+
+        var (created, balances) = await repository.CreateAsync(
+            entity, prepared.Allocations, history, cancellationToken);
+        return ToResponse(created, balances);
+    }
+
+    private async Task<PreparedLeaveRequest> PrepareCreateAsync(
+        Guid employeeId,
+        string authorization,
+        CreateLeaveRequest request,
+        Guid? clientRequestId,
+        CancellationToken cancellationToken)
     {
         if (clientRequestId == Guid.Empty)
             throw Invalid("idempotencyKey", "Idempotency key must be a non-empty GUID.");
@@ -37,54 +88,33 @@ public sealed class LeaveRequestService(
         ValidateRequest(request, createdAtBusinessDate);
         if (clientRequestId.HasValue)
             await ValidateConfirmedAgentActionAsync(
-                clientRequestId.Value,
-                authorization,
-                request,
-                cancellationToken);
+                clientRequestId.Value, authorization, request, cancellationToken);
 
-        var employee = await hrClient.GetEmployeeAsync(
-            employeeId,
-            authorization,
-            cancellationToken);
+        var employee = await hrClient.GetEmployeeAsync(employeeId, authorization, cancellationToken);
         if (!employee.IsActive)
-        {
             throw new LeaveConflictException("Inactive employees cannot submit leave requests.");
-        }
 
-        var leaveType = await hrClient.GetLeaveTypeAsync(
-            request.LeaveTypeId,
-            authorization,
-            cancellationToken);
+        var leaveType = await hrClient.GetLeaveTypeAsync(request.LeaveTypeId, authorization, cancellationToken);
         if (!leaveType.IsActive)
-        {
             throw new LeaveConflictException("The selected leave type is inactive.");
-        }
 
         var holidays = await hrClient.GetHolidaysAsync(
-            request.StartDate,
-            request.EndDate,
-            authorization,
-            cancellationToken);
+            request.StartDate, request.EndDate, authorization, cancellationToken);
         var daysByYear = CalculateDaysByYear(request.StartDate, request.EndDate, holidays);
         if (daysByYear.Count == 0)
-        {
             throw Invalid("startDate", "The requested period contains no working days.");
-        }
 
         var allocations = new List<AnnualLeaveAllocation>();
         if (leaveType.DeductsBalance)
         {
-            foreach (var (year, days) in daysByYear.Where(_ => leaveType.DeductsBalance))
+            foreach (var (year, days) in daysByYear)
             {
                 var firstPolicyDate = new DateOnly(year, 1, 1);
                 var policyAsOfDate = createdAtBusinessDate > firstPolicyDate
                     ? createdAtBusinessDate
                     : firstPolicyDate;
                 var policies = await hrClient.GetLeavePoliciesAsync(
-                    year,
-                    policyAsOfDate,
-                    authorization,
-                    cancellationToken);
+                    year, policyAsOfDate, authorization, cancellationToken);
                 var policy = policies.FirstOrDefault(item => item.LeaveTypeId == leaveType.Id)
                     ?? throw Invalid(
                         "leaveTypeId",
@@ -93,38 +123,16 @@ public sealed class LeaveRequestService(
             }
         }
 
-        var totalDays = daysByYear.Values.Sum();
-        var createdAtUtc = createdAt.UtcDateTime;
-        var entity = new LeaveRequest
-        {
-            EmployeeId = employee.Id,
-            ClientRequestId = clientRequestId,
-            ApproverId = employee.ManagerId,
-            DepartmentId = employee.DepartmentId,
-            LeaveTypeId = leaveType.Id,
-            StartDate = request.StartDate,
-            EndDate = request.EndDate,
-            TotalDays = totalDays,
-            Reason = request.Reason.Trim(),
-            Status = LeaveRequestStatus.Pending,
-            CreatedAtUtc = createdAtUtc
-        };
-        var history = new LeaveRequestHistory
-        {
-            LeaveRequestId = entity.Id,
-            ActorId = employee.Id,
-            Action = "Created",
-            ToStatus = LeaveRequestStatus.Pending,
-            CreatedAtUtc = createdAtUtc
-        };
-
-        var (created, balances) = await repository.CreateAsync(
-            entity,
-            allocations,
-            history,
-            cancellationToken);
-        return ToResponse(created, balances);
+        return new PreparedLeaveRequest(
+            employee, leaveType, allocations, daysByYear.Values.Sum(), createdAt.UtcDateTime);
     }
+
+    private sealed record PreparedLeaveRequest(
+        HrEmployeeSnapshot Employee,
+        HrLeaveType LeaveType,
+        IReadOnlyList<AnnualLeaveAllocation> Allocations,
+        decimal TotalDays,
+        DateTime CreatedAtUtc);
 
     private async Task ValidateConfirmedAgentActionAsync(
         Guid actionId,

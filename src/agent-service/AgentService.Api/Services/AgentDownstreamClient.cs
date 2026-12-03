@@ -404,133 +404,67 @@ public sealed class AgentDownstreamClient(
         if (string.IsNullOrWhiteSpace(leaveTypeName) ||
             !TryParseBusinessDate(startDateText, businessToday, out var startDate) ||
             !TryParseBusinessDate(endDateText, businessToday, out var endDate) ||
-            endDate < startDate ||
-            endDate.DayNumber - startDate.DayNumber + 1 > 366 ||
-            startDate < businessToday ||
             string.IsNullOrWhiteSpace(reason) ||
             reason.Trim().Length > 1000)
         {
             return Error(
                 "invalid_request",
-                "Thông tin đơn nghỉ không hợp lệ; ngày có thể theo yyyy-MM-dd, dd/MM/yyyy, dd/MM, ngày tương đối hoặc thứ trong tuần; khoảng nghỉ tối đa 366 ngày và lý do tối đa 1000 ký tự.");
+                "Cần loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do hợp lệ để chuẩn bị đề xuất.");
         }
 
         if (!TryGetAuthorization(out var authorization))
-        {
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
-        }
 
         var (activeTypes, typesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
         if (typesError is not null)
-        {
             return typesError;
-        }
 
         var matchingTypes = FindMatchingLeaveTypes(activeTypes ?? [], leaveTypeName);
         if (matchingTypes.Length == 0)
         {
-            return JsonSerializer.Serialize(
-                new
-                {
-                    status = "error",
-                    code = "leave_type_not_found",
-                    message = "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
-                    availableTypes = (activeTypes ?? []).Select(item => item.Name)
-                },
-                JsonOptions);
+            return JsonSerializer.Serialize(new
+            {
+                status = "error",
+                code = "leave_type_not_found",
+                message = "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
+                availableTypes = (activeTypes ?? []).Select(item => item.Name)
+            }, JsonOptions);
         }
 
         if (matchingTypes.Length > 1)
         {
-            return JsonSerializer.Serialize(
-                new
-                {
-                    status = "error",
-                    code = "ambiguous_leave_type",
-                    message = "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
-                    matches = matchingTypes.Select(item => item.Name)
-                },
-                JsonOptions);
+            return JsonSerializer.Serialize(new
+            {
+                status = "error",
+                code = "ambiguous_leave_type",
+                message = "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
+                matches = matchingTypes.Select(item => item.Name)
+            }, JsonOptions);
         }
 
         var leaveType = matchingTypes[0];
-        var leaveTypeId = leaveType.Id;
-        var (window, windowError) = await CheckMyLeaveWindowCoreAsync(
-            startDate,
-            endDate,
+        using var validationRequest = CreateRequest(
+            HttpMethod.Post,
+            "/api/v1/leave-requests/validate",
             authorization,
-            cancellationToken);
-        if (windowError is not null)
-        {
-            return windowError;
-        }
-
-        var daysByYear = window!.WorkingDaysByYear;
-        if (window.Overlapping.Length > 0)
-        {
-            return Error(
-                "overlapping_request",
-                "Khoảng thời gian trùng với một đơn đang chờ hoặc đã được duyệt.");
-        }
-
-        if (leaveType.DeductsBalance)
-        {
-            foreach (var (year, requestedDays) in daysByYear)
-            {
-                using var balancesRequest = CreateRequest(
-                    HttpMethod.Get,
-                    $"/api/v1/leave-balances/mine?year={year}",
-                    authorization);
-                var (balances, balancesError) = await SendJsonAsync<AgentLeaveBalance[]>(
-                    AgentHttpClients.Leave,
-                    balancesRequest,
-                    cancellationToken);
-                if (balancesError is not null)
-                {
-                    return balancesError;
-                }
-
-                var balance = (balances ?? []).SingleOrDefault(item =>
-                    item.LeaveTypeId == leaveTypeId && item.Year == year);
-                if (balance is null)
-                {
-                    return Error("balance_unavailable", $"Không thể xác minh số dư phép năm {year}.");
-                }
-
-                if (balance.Available < requestedDays)
-                {
-                    return Error(
-                        "insufficient_balance",
-                        $"Số dư hiện tại không đủ cho {requestedDays} ngày làm việc trong năm {year}.");
-                }
-            }
-        }
+            new CreateLeaveRequest(leaveType.Id, startDate, endDate, reason.Trim()));
+        var (validation, validationError) = await SendJsonAsync<AgentLeaveValidationResponse>(
+            AgentHttpClients.Leave, validationRequest, cancellationToken);
+        if (validationError is not null)
+            return validationError;
+        if (validation is null || validation.WorkingDays <= 0)
+            return Error("invalid_response", "Leave Service không trả về số ngày làm việc hợp lệ.");
 
         var pendingRequest = new CreatePendingLeaveActionRequest(
-            leaveTypeId,
-            leaveType.Name,
-            startDate,
-            endDate,
-            daysByYear.Values.Sum(),
-            reason.Trim());
+            leaveType.Id, leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim());
         using var pendingActionRequest = CreateRequest(
-            HttpMethod.Post,
-            "/api/v1/agent-actions",
-            authorization,
-            pendingRequest);
+            HttpMethod.Post, "/api/v1/agent-actions", authorization, pendingRequest);
         var (action, actionError) = await SendJsonAsync<PendingAgentActionResponse>(
-            AgentHttpClients.Hr,
-            pendingActionRequest,
-            cancellationToken);
+            AgentHttpClients.Hr, pendingActionRequest, cancellationToken);
         if (actionError is not null)
-        {
             return actionError;
-        }
-
         if (action is null)
-        {
             return Error("invalid_response", "HR không trả về thông tin đề xuất hợp lệ.");
-        }
 
         return JsonSerializer.Serialize(new
         {
@@ -539,11 +473,7 @@ public sealed class AgentDownstreamClient(
             summary = string.Format(
                 CultureInfo.InvariantCulture,
                 "{0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
-                leaveType.Name,
-                startDate,
-                endDate,
-                daysByYear.Values.Sum(),
-                reason.Trim()),
+                leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim()),
             expiresAtUtc = action.ExpiresAtUtc,
             actionStatus = action.Status
         }, JsonOptions);
@@ -827,8 +757,15 @@ public sealed class AgentDownstreamClient(
         int Id,
         string Code,
         string Name,
-        bool DeductsBalance,
         bool IsActive);
+
+    private sealed record AgentLeaveValidationResponse(decimal WorkingDays);
+
+    private sealed record CreateLeaveRequest(
+        int LeaveTypeId,
+        DateOnly StartDate,
+        DateOnly EndDate,
+        string Reason);
 
     private sealed record AgentHoliday(DateOnly HolidayDate);
 

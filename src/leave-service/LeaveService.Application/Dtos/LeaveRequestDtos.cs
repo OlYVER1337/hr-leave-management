@@ -9,6 +9,8 @@ public sealed record CreateLeaveRequest(
     DateOnly EndDate,
     string Reason);
 
+public sealed record LeaveRequestValidationResponse(decimal WorkingDays);
+
 public sealed record HrConfirmedAgentAction(
     Guid Id,
     string ActionType,

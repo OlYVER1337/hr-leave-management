@@ -46,17 +46,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             }
         }
 
-        var overlaps = await context.LeaveRequests.AnyAsync(
-            item => item.EmployeeId == request.EmployeeId &&
-                    (item.Status == LeaveRequestStatus.Pending ||
-                     item.Status == LeaveRequestStatus.Approved) &&
-                    item.StartDate <= request.EndDate &&
-                    item.EndDate >= request.StartDate,
-            cancellationToken);
-        if (overlaps)
-        {
-            throw new LeaveConflictException("The requested dates overlap another pending or approved leave request.");
-        }
+        await EnsureNoOverlapAsync(
+            request.EmployeeId, request.StartDate, request.EndDate, cancellationToken);
 
         // A retry re-adds the same entity graph; make sure allocations are not duplicated.
         request.YearAllocations.Clear();
@@ -87,12 +78,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
                 balance.PolicyDays = allocation.Entitled;
             }
 
-            var available = balance.Entitled - balance.Used - balance.Pending;
-            if (allocation.Days > available)
-            {
-                throw new LeaveConflictException(
-                    $"Insufficient leave balance for {allocation.Year}. Available: {available:0.0}; requested: {allocation.Days:0.0}.");
-            }
+            EnsureSufficientBalance(balance.Available, allocation);
 
             balance.Pending += allocation.Days;
             balances.Add(balance);
@@ -127,6 +113,78 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             () => CreateOnceAsync(request, allocations, history, cancellationToken),
             "Leave request conflicts with another concurrent update; retry the request.",
             cancellationToken);
+
+    public Task ValidateCreateAsync(
+        Guid employeeId,
+        int leaveTypeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        IReadOnlyList<AnnualLeaveAllocation> allocations,
+        CancellationToken cancellationToken = default) =>
+        ExecuteWithRetryAsync(async () =>
+        {
+            await ValidateCreateOnceAsync(
+                employeeId, leaveTypeId, startDate, endDate, allocations, cancellationToken);
+            return true;
+        }, "Leave request changed concurrently; retry validation.", cancellationToken);
+
+    private async Task ValidateCreateOnceAsync(
+        Guid employeeId,
+        int leaveTypeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        IReadOnlyList<AnnualLeaveAllocation> allocations,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+        await EnsureNoOverlapAsync(employeeId, startDate, endDate, cancellationToken);
+
+        foreach (var allocation in allocations)
+        {
+            var balance = await context.LeaveBalances.AsNoTracking().SingleOrDefaultAsync(
+                item => item.EmployeeId == employeeId &&
+                        item.LeaveTypeId == leaveTypeId &&
+                        item.Year == allocation.Year,
+                cancellationToken)
+                ?? new LeaveBalance
+                {
+                    EmployeeId = employeeId,
+                    LeaveTypeId = leaveTypeId,
+                    Year = allocation.Year
+                };
+
+            balance.PolicyDays = allocation.Entitled;
+            EnsureSufficientBalance(balance.Available, allocation);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task EnsureNoOverlapAsync(
+        Guid employeeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken cancellationToken)
+    {
+        var overlaps = await context.LeaveRequests.AnyAsync(
+            item => item.EmployeeId == employeeId &&
+                    (item.Status == LeaveRequestStatus.Pending ||
+                     item.Status == LeaveRequestStatus.Approved) &&
+                    item.StartDate <= endDate &&
+                    item.EndDate >= startDate,
+            cancellationToken);
+        if (overlaps)
+            throw new LeaveConflictException(
+                "The requested dates overlap another pending or approved leave request.");
+    }
+
+    private static void EnsureSufficientBalance(decimal available, AnnualLeaveAllocation allocation)
+    {
+        if (allocation.Days > available)
+            throw new LeaveConflictException(
+                $"Insufficient leave balance for {allocation.Year}. Available: {available:0.0}; requested: {allocation.Days:0.0}.");
+    }
 
     public Task<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)> TransitionAsync(
         Guid requestId,

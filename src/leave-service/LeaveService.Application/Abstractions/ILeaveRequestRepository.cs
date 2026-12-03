@@ -11,6 +11,14 @@ public interface ILeaveRequestRepository
         LeaveRequestHistory history,
         CancellationToken cancellationToken = default);
 
+    Task ValidateCreateAsync(
+        Guid employeeId,
+        int leaveTypeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        IReadOnlyList<AnnualLeaveAllocation> allocations,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListByEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default);
 

@@ -135,6 +135,22 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         return Ok(paged.Items);
     }
 
+    [HttpPost("validate")]
+    [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
+    public async Task<ActionResult<LeaveRequestValidationResponse>> Validate(
+        [FromBody] CreateLeaveRequest request,
+        CancellationToken cancellationToken)
+    {
+        var employeeId = GetCurrentEmployeeId();
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
+            return Unauthorized();
+
+        var result = await leaveRequestService.ValidateAsync(
+            employeeId.Value, authorization, request, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost]
     [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
     public async Task<ActionResult<LeaveRequestResponse>> Create(
