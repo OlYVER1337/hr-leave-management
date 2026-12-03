@@ -67,18 +67,18 @@ public sealed class RefreshTokenRepository(HrDbContext dbContext) : IRefreshToke
     {
         var employeeId = await dbContext.RefreshTokens
             .AsNoTracking()
-            .Where(token => token.TokenHash == tokenHash && token.RevokedAtUtc == null)
+            .Where(token => token.TokenHash == tokenHash)
             .Select(token => (Guid?)token.EmployeeId)
             .SingleOrDefaultAsync(cancellationToken);
         if (!employeeId.HasValue)
             return null;
 
-        var updated = await dbContext.RefreshTokens
+        await dbContext.RefreshTokens
             .Where(token => token.TokenHash == tokenHash && token.RevokedAtUtc == null)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(token => token.RevokedAtUtc, revokedAtUtc),
                 cancellationToken);
-        return updated == 1 ? employeeId : null;
+        return employeeId;
     }
 
     public async Task RevokeAllAsync(
