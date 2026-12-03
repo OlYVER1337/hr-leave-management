@@ -158,6 +158,91 @@ public sealed class AgentDownstreamClient(
         return $"Năm {requestedYear}, số dư phép của bạn: {string.Join("; ", lines)}.";
     }
 
+    public async Task<string> ProposeCreateLeaveActionAsync(
+        string leaveTypeName,
+        string startDateText,
+        string endDateText,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(leaveTypeName) ||
+            !TryParseIsoDate(startDateText, out var startDate) ||
+            !TryParseIsoDate(endDateText, out var endDate) ||
+            string.IsNullOrWhiteSpace(reason) ||
+            reason.Trim().Length > 1000)
+        {
+            return Error(
+                "invalid_request",
+                "Cần loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do hợp lệ để chuẩn bị đề xuất.");
+        }
+
+        if (!TryGetAuthorization(out var authorization))
+            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
+
+        var (activeTypes, typesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
+        if (typesError is not null)
+            return typesError;
+
+        var matchingTypes = FindMatchingLeaveTypes(activeTypes ?? [], leaveTypeName);
+        if (matchingTypes.Length == 0)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "error",
+                code = "leave_type_not_found",
+                message = "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
+                availableTypes = (activeTypes ?? []).Select(item => item.Name)
+            }, JsonOptions);
+        }
+
+        if (matchingTypes.Length > 1)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "error",
+                code = "ambiguous_leave_type",
+                message = "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
+                matches = matchingTypes.Select(item => item.Name)
+            }, JsonOptions);
+        }
+
+        var leaveType = matchingTypes[0];
+        using var validationRequest = CreateRequest(
+            HttpMethod.Post,
+            "/api/v1/leave-requests/validate",
+            authorization,
+            new CreateLeaveRequest(leaveType.Id, startDate, endDate, reason.Trim()));
+        var (validation, validationError) = await SendJsonAsync<AgentLeaveValidationResponse>(
+            AgentHttpClients.Leave, validationRequest, cancellationToken);
+        if (validationError is not null)
+            return validationError;
+        if (validation is null || validation.WorkingDays <= 0)
+            return Error("invalid_response", "Leave Service không trả về số ngày làm việc hợp lệ.");
+
+        var pendingRequest = new CreatePendingLeaveActionRequest(
+            leaveType.Id, leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim());
+        using var pendingActionRequest = CreateRequest(
+            HttpMethod.Post, "/api/v1/agent-actions", authorization, pendingRequest);
+        var (action, actionError) = await SendJsonAsync<PendingAgentActionResponse>(
+            AgentHttpClients.Hr, pendingActionRequest, cancellationToken);
+        if (actionError is not null)
+            return actionError;
+        if (action is null)
+            return Error("invalid_response", "HR không trả về thông tin đề xuất hợp lệ.");
+
+        return JsonSerializer.Serialize(new
+        {
+            status = "awaiting_confirmation",
+            id = action.Id,
+            summary = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
+                leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim()),
+            expiresAtUtc = action.ExpiresAtUtc,
+            actionStatus = action.Status
+        }, JsonOptions);
+    }
+
     private static string ReadErrorMessage(string error, string fallback)
     {
         try
