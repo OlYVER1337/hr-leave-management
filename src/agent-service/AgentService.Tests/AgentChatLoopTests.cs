@@ -485,6 +485,48 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_UsesBalanceToolForSickLeaveQuotaQuestion()
+    {
+        const string expected = "Năm 2026, số dư phép của bạn: Nghỉ ốm: còn 4 ngày (được cấp 10, đã dùng 0, đang chờ 6).";
+        int? requestedYear = 2027;
+        var balanceTool = AIFunctionFactory.Create(
+            (int? year) =>
+            {
+                requestedYear = year;
+                return expected;
+            },
+            "get_my_balances");
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, options, _) =>
+            {
+                var prompt = Assert.Single(messages, message => message.Role == ChatRole.System).Text;
+                Assert.Contains("Nghỉ ốm (SICK) không được xem như nghỉ không lương", prompt);
+                Assert.Contains("bắt buộc gọi get_my_balances cho năm hiện tại", prompt);
+                Assert.Contains(options.Tools!.OfType<AIFunction>(), tool => tool.Name == "get_my_balances");
+                return Task.FromResult(new ChatResponse(CreateToolCall(
+                    "sick-balance",
+                    "get_my_balances",
+                    new Dictionary<string, object?> { ["year"] = null })));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(balanceTool), new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Tôi còn bao nhiêu ngày nghỉ ốm?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(expected, result.Text);
+        Assert.Null(requestedYear);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsModelQuestionWhenLeaveDetailsAreMissing()
     {
         var proposalCalls = 0;
@@ -820,6 +862,44 @@ public sealed class AgentChatLoopTests
         Assert.Single(chatClient.Invocations);
     }
 
+    [Fact]
+    public async Task RunAsync_ReturnsConfirmedLeaveOverlapBeforePreparingProposal()
+    {
+        const string windowPayload = """{"status":"ok","startDate":"2026-12-14","endDate":"2026-12-28","workingDays":10,"workingDaysByYear":{"2026":10},"returnDate":"2026-12-29","nonWorkingDays":[],"overlapping":[{"startDate":"2026-12-16","endDate":"2026-12-18","status":"Pending"}]}""";
+        var windowTool = AIFunctionFactory.Create(
+            (string startDate, int? workingDays, string? endDate) => windowPayload,
+            "check_my_leave_window");
+        var proposalTool = AIFunctionFactory.Create(
+            (string leaveTypeCode, string startDate, string endDate, string reason) =>
+                throw new InvalidOperationException("Không được gọi proposal khi đã có đơn trùng."),
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "window-call",
+            "check_my_leave_window",
+            new Dictionary<string, object?>
+            {
+                ["startDate"] = "2026-12-14",
+                ["workingDays"] = 10,
+                ["endDate"] = null
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(windowTool, proposalTool),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Tôi muốn xin nghỉ 10 ngày làm việc từ 14/12 vì bị ốm.")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("14/12/2026", result.Text);
+        Assert.Contains("28/12/2026", result.Text);
+        Assert.Contains("16/12/2026", result.Text);
+        Assert.Contains("đang chờ duyệt", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(chatClient.Invocations);
+    }
+
     [Theory]
     [InlineData("unauthorized", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.")]
     [InlineData("forbidden", "Hệ thống từ chối thao tác này vì tài khoản của bạn không có quyền thực hiện. Vui lòng liên hệ HR nếu cần.")]
@@ -832,7 +912,8 @@ public sealed class AgentChatLoopTests
     [InlineData("leave_type_not_found", "Không tìm thấy loại nghỉ phù hợp. Vui lòng chọn một loại nghỉ trong danh mục.")]
     [InlineData("ambiguous_leave_type", "Có nhiều loại nghỉ phù hợp. Vui lòng chọn chính xác một loại nghỉ.")]
     [InlineData("not_found", "Không tìm thấy dữ liệu được yêu cầu.")]
-    [InlineData("conflict", "Yêu cầu bị trùng với dữ liệu hiện có hoặc dữ liệu đã thay đổi. Vui lòng kiểm tra lại.")]
+    [InlineData("leave_request_overlap", "Khoảng ngày bạn chọn trùng với một đơn nghỉ đang chờ duyệt hoặc đã được duyệt. Vui lòng kiểm tra lịch nghỉ và chọn khoảng ngày khác.")]
+    [InlineData("conflict", "Dữ liệu đã thay đổi hoặc yêu cầu xung đột với một thao tác khác. Vui lòng thử kiểm tra lại.")]
     [InlineData("duplicate_proposal_attempt", "Thông tin nghỉ này đã được kiểm tra. Vui lòng thay đổi thông tin trước khi gửi lại.")]
     [InlineData("tool_not_found", "Công cụ xử lý yêu cầu hiện không khả dụng.")]
     [InlineData("invalid_tool_arguments", "Thông tin gửi đến công cụ chưa hợp lệ. Vui lòng kiểm tra lại.")]
