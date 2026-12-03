@@ -219,64 +219,6 @@ internal static class AgentToolResultParser
         }
     }
 
-    internal static bool TryFormatBalanceResult(string result, out string responseText)
-    {
-        responseText = string.Empty;
-        try
-        {
-            using var document = JsonDocument.Parse(result);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !TryGetPropertyIgnoreCase(root, "status", out var status) ||
-                status.ValueKind != JsonValueKind.String ||
-                !TryGetInt32Property(root, "year", out var year))
-            {
-                return false;
-            }
-
-            if (string.Equals(status.GetString(), "no_data", StringComparison.OrdinalIgnoreCase))
-            {
-                responseText = $"Năm {year} chưa có dữ liệu số dư phép của bạn.";
-                return true;
-            }
-
-            if (!string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase) ||
-                !TryGetPropertyIgnoreCase(root, "balances", out var balances) ||
-                balances.ValueKind != JsonValueKind.Array)
-            {
-                return false;
-            }
-
-            var lines = new List<string>();
-            foreach (var balance in balances.EnumerateArray())
-            {
-                if (balance.ValueKind != JsonValueKind.Object ||
-                    !TryGetLeaveTypeName(balance, out var leaveTypeName) ||
-                    !TryGetDecimalProperty(balance, "available", out var availableDays) ||
-                    !TryGetDecimalProperty(balance, "entitled", out var entitledDays) ||
-                    !TryGetDecimalProperty(balance, "used", out var usedDays) ||
-                    !TryGetDecimalProperty(balance, "pending", out var pendingDays))
-                {
-                    return false;
-                }
-
-                lines.Add(
-                    $"{leaveTypeName}: còn {FormatBalance(availableDays)} ngày " +
-                    $"(được cấp {FormatBalance(entitledDays)}, đã dùng {FormatBalance(usedDays)}, " +
-                    $"đang chờ {FormatBalance(pendingDays)})");
-            }
-
-            responseText = lines.Count == 0
-                ? $"Năm {year} chưa có dữ liệu số dư phép của bạn."
-                : $"Năm {year}, số dư phép của bạn: {string.Join("; ", lines)}.";
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
     internal static bool TryFormatCalendarResult(string result, out string responseText)
     {
         responseText = string.Empty;
@@ -404,37 +346,6 @@ internal static class AgentToolResultParser
     internal static string FormatCalendarDate(DateOnly date) =>
         date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-    internal static bool TryGetLeaveTypeName(JsonElement balance, out string name)
-    {
-        foreach (var propertyName in new[] { "leaveType", "leaveTypeName", "typeName" })
-        {
-            if (!TryGetPropertyIgnoreCase(balance, propertyName, out var value))
-            {
-                continue;
-            }
-
-            if (value.ValueKind == JsonValueKind.String &&
-                !string.IsNullOrWhiteSpace(value.GetString()))
-            {
-                name = value.GetString()!.Trim();
-                return true;
-            }
-
-            if (value.ValueKind == JsonValueKind.Object &&
-                (TryGetPropertyIgnoreCase(value, "name", out var nestedName) ||
-                 TryGetPropertyIgnoreCase(value, "displayName", out nestedName)) &&
-                nestedName.ValueKind == JsonValueKind.String &&
-                !string.IsNullOrWhiteSpace(nestedName.GetString()))
-            {
-                name = nestedName.GetString()!.Trim();
-                return true;
-            }
-        }
-
-        name = string.Empty;
-        return false;
-    }
-
     internal static bool TryGetDecimalProperty(JsonElement element, string propertyName, out decimal value)
     {
         value = default;
@@ -456,43 +367,16 @@ internal static class AgentToolResultParser
                    out value);
     }
 
-    internal static bool TryGetInt32Property(JsonElement element, string propertyName, out int value)
-    {
-        value = default;
-        if (!TryGetPropertyIgnoreCase(element, propertyName, out var property))
-        {
-            return false;
-        }
-
-        if (property.ValueKind == JsonValueKind.Number)
-        {
-            return property.TryGetInt32(out value);
-        }
-
-        return property.ValueKind == JsonValueKind.String &&
-               int.TryParse(property.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-    }
-
     internal static string DescribePayloadShape(string result)
     {
         try
         {
             using var document = JsonDocument.Parse(result);
             var root = document.RootElement;
-            var rootFields = root.ValueKind == JsonValueKind.Object
+            var shape = root.ValueKind == JsonValueKind.Object
                 ? string.Join(",", root.EnumerateObject().Select(property => property.Name).Take(20))
                 : root.ValueKind.ToString();
-            var balanceFields = string.Empty;
-            if (root.ValueKind == JsonValueKind.Object &&
-                TryGetPropertyIgnoreCase(root, "balances", out var balances) &&
-                balances.ValueKind == JsonValueKind.Array &&
-                balances.GetArrayLength() > 0 &&
-                balances[0].ValueKind == JsonValueKind.Object)
-            {
-                balanceFields = string.Join(",", balances[0].EnumerateObject().Select(property => property.Name).Take(20));
-            }
-
-            return $"root=[{rootFields}]; balance=[{balanceFields}]";
+            return $"root=[{shape}]";
         }
         catch (JsonException)
         {
@@ -505,6 +389,5 @@ internal static class AgentToolResultParser
 
     internal static string ToolError(string code, string message) =>
         JsonSerializer.Serialize(new { status = "error", code, message });
-
 
 }
