@@ -33,6 +33,12 @@ if (agentOptions.MaxIterations is < 1 or > 20)
     throw new InvalidOperationException("Configuration 'Agent:MaxIterations' must be between 1 and 20.");
 }
 
+if (!float.IsFinite(agentOptions.Temperature) ||
+    agentOptions.Temperature is < 0f or > 2f)
+{
+    throw new InvalidOperationException("Configuration 'Agent:Temperature' must be between 0 and 2.");
+}
+
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins(webOrigin)
