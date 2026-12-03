@@ -1077,6 +1077,7 @@ public sealed class AgentChatLoopTests
 
     [Theory]
     [InlineData("Phản hồi chứa JSON nội bộ: {\"arguments\":{\"leaveTypeId\":2,\"startDate\":\"2026-12-02\"}}", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Thông tin trả về: {\"status\":\"ok\",\"message\":\"done\"}", "thông tin kỹ thuật nội bộ")]
     [InlineData("```json\n{\"status\":\"awaiting_confirmation\",\"actionId\":\"123\"}\n```", "thông tin kỹ thuật nội bộ")]
     [InlineData("Mã tham chiếu nội bộ: af9d5aeb-328e-4773-857c-bb0f7f8453ef", "thông tin kỹ thuật nội bộ")]
     [InlineData("Mã đơn là 123456", "thông tin kỹ thuật nội bộ")]
