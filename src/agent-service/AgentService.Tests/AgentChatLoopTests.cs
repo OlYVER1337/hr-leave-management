@@ -1210,10 +1210,7 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
             {
                 attempts++;
-                return Task.FromException<ChatResponse>(new HttpRequestException(
-                    "rate limit",
-                    null,
-                    HttpStatusCode.TooManyRequests));
+                return Task.FromException<ChatResponse>(new Google.GenAI.ClientError("rate limit", (int)HttpStatusCode.TooManyRequests, "RESOURCE_EXHAUSTED"));
             });
         var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
 
@@ -1225,7 +1222,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal(3, attempts);
         Assert.Equal("rate_limited", exception.Code);
-        Assert.Equal(StatusCodes.Status429TooManyRequests, exception.StatusCode);
+        Assert.Equal((int)HttpStatusCode.TooManyRequests, exception.StatusCode);
         Assert.Contains("thử lại sau", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(exception.ReferenceId);
         Assert.Equal(12, exception.ReferenceId!.Length);
@@ -1244,10 +1241,7 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
             {
                 attempts++;
-                return Task.FromException<ChatResponse>(new HttpRequestException(
-                    "upstream failure",
-                    null,
-                    HttpStatusCode.ServiceUnavailable));
+                return Task.FromException<ChatResponse>(new Google.GenAI.ServerError("upstream failure", (int)HttpStatusCode.ServiceUnavailable, "UNAVAILABLE"));
             });
         var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
 
@@ -1259,7 +1253,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal(3, attempts);
         Assert.Equal("upstream_error", exception.Code);
-        Assert.Equal(StatusCodes.Status502BadGateway, exception.StatusCode);
+        Assert.Equal((int)HttpStatusCode.BadGateway, exception.StatusCode);
         Assert.NotNull(exception.ReferenceId);
     }
 
@@ -1288,7 +1282,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal(3, attempts);
         Assert.Equal("timeout", exception.Code);
-        Assert.Equal(StatusCodes.Status504GatewayTimeout, exception.StatusCode);
+        Assert.Equal((int)HttpStatusCode.GatewayTimeout, exception.StatusCode);
     }
 
     [Fact]
@@ -1316,7 +1310,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal(1, attempts);
         Assert.Equal("internal_error", exception.Code);
-        Assert.Equal(StatusCodes.Status500InternalServerError, exception.StatusCode);
+        Assert.Equal((int)HttpStatusCode.InternalServerError, exception.StatusCode);
         Assert.NotNull(exception.ReferenceId);
         Assert.Contains(exception.ReferenceId!, exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("sensitive provider detail", exception.Message, StringComparison.Ordinal);
@@ -1437,7 +1431,7 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal(1, attempts);
         Assert.Equal("internal_error", exception.Code);
-        Assert.Equal(StatusCodes.Status500InternalServerError, exception.StatusCode);
+        Assert.Equal((int)HttpStatusCode.InternalServerError, exception.StatusCode);
         Assert.NotNull(exception.ReferenceId);
     }
 
