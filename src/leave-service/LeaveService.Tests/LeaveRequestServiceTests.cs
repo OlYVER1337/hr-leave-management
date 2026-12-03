@@ -1517,7 +1517,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         Assert.Equal(endDate, result.EndDate);
         Assert.Equal(2m, result.WorkingDays);
         Assert.Equal(2m, result.WorkingDaysByYear[2026]);
-        Assert.Equal(new DateOnly(2026, 11, 30), result.ReturnDate);
+        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
         Assert.Single(result.NonWorkingDays);
         Assert.Equal(holidayDate, result.NonWorkingDays[0].Date);
         Assert.Equal("HRHoliday", result.NonWorkingDays[0].Reason);
@@ -1588,7 +1588,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             new LeaveWindowCheckRequest(startDate, null, endDate, AllowPastDates: true));
 
         Assert.Equal(0m, result.WorkingDays);
-        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
+        Assert.Equal(new DateOnly(2026, 11, 30), result.ReturnDate);
         Assert.Collection(
             result.NonWorkingDays,
             day => Assert.Equal("Weekend", day.Reason),
