@@ -1560,6 +1560,43 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
     }
 
     [Fact]
+    public async Task CheckWindowAsync_AllowsCalendarWindowContainingOnlyWeekends()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 12, 5);
+        var endDate = new DateOnly(2026, 12, 6);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Self"])
+        ]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId, access, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                startDate, endDate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate.AddDays(14), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId, "Bearer token", access,
+            new LeaveWindowCheckRequest(startDate, null, endDate, AllowPastDates: true));
+
+        Assert.Equal(0m, result.WorkingDays);
+        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
+        Assert.Collection(
+            result.NonWorkingDays,
+            day => Assert.Equal("Weekend", day.Reason),
+            day => Assert.Equal("Weekend", day.Reason));
+        Assert.Empty(result.Overlapping);
+    }
+
+    [Fact]
     public async Task CheckWindowAsync_RejectsPastStartDateForLeaveProposalBeforeCallingDependencies()
     {
         var repository = new Mock<ILeaveRequestRepository>();
