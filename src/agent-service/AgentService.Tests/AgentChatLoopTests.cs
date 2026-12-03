@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Net;
 using System.Text.Json;
 using AgentService.Api.Services;
 using AgentService.Application;
@@ -1161,6 +1162,283 @@ public sealed class AgentChatLoopTests
         Assert.Single(
             chatClient.Invocations,
             item => item.Method.Name == nameof(IChatClient.GetResponseAsync));
+    }
+
+    [Fact]
+    public async Task RunAsync_RetriesModelAfterRateLimitAndReturnsSuccessfulResponse()
+    {
+        var attempts = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                attempts++;
+                return attempts == 1
+                    ? Task.FromException<ChatResponse>(new HttpRequestException(
+                        "rate limit",
+                        null,
+                        HttpStatusCode.TooManyRequests))
+                    : Task.FromResult(new ChatResponse(
+                        new ChatMessage(ChatRole.Assistant, "Chào bạn.")));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal("Chào bạn.", result.Text);
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task RunAsync_StopsAfterTwoRetriesAndMapsPersistentRateLimit()
+    {
+        var attempts = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                attempts++;
+                return Task.FromException<ChatResponse>(new HttpRequestException(
+                    "rate limit",
+                    null,
+                    HttpStatusCode.TooManyRequests));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal(3, attempts);
+        Assert.Equal("rate_limited", exception.Code);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, exception.StatusCode);
+        Assert.Contains("thử lại sau", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(exception.ReferenceId);
+        Assert.Equal(12, exception.ReferenceId!.Length);
+    }
+
+    [Fact]
+    public async Task RunAsync_MapsPersistentServerErrorToUpstreamErrorAfterTwoRetries()
+    {
+        var attempts = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                attempts++;
+                return Task.FromException<ChatResponse>(new HttpRequestException(
+                    "upstream failure",
+                    null,
+                    HttpStatusCode.ServiceUnavailable));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal(3, attempts);
+        Assert.Equal("upstream_error", exception.Code);
+        Assert.Equal(StatusCodes.Status502BadGateway, exception.StatusCode);
+        Assert.NotNull(exception.ReferenceId);
+    }
+
+    [Fact]
+    public async Task RunAsync_MapsPersistentTimeoutAfterTwoRetries()
+    {
+        var attempts = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                attempts++;
+                return Task.FromException<ChatResponse>(new TaskCanceledException("provider timeout"));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal(3, attempts);
+        Assert.Equal("timeout", exception.Code);
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task RunAsync_MapsUnexpectedProviderFailureToInternalErrorWithReference()
+    {
+        var attempts = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                attempts++;
+                return Task.FromException<ChatResponse>(new InvalidOperationException("sensitive provider detail"));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal(1, attempts);
+        Assert.Equal("internal_error", exception.Code);
+        Assert.Equal(StatusCodes.Status500InternalServerError, exception.StatusCode);
+        Assert.NotNull(exception.ReferenceId);
+        Assert.Contains(exception.ReferenceId!, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("sensitive provider detail", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RunAsync_RetriesTransientFailureForReadOnlyTool()
+    {
+        var toolInvocations = 0;
+        var todayTool = AIFunctionFactory.Create(
+            () =>
+            {
+                toolInvocations++;
+                if (toolInvocations == 1)
+                {
+                    throw new HttpRequestException(
+                        "temporary downstream failure",
+                        null,
+                        HttpStatusCode.ServiceUnavailable);
+                }
+
+                return """{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""";
+            },
+            "get_today");
+
+        var modelCalls = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                modelCalls++;
+                return Task.FromResult(modelCalls == 1
+                    ? new ChatResponse(CreateToolCall(
+                        "today-call",
+                        "get_today",
+                        new Dictionary<string, object?>()))
+                    : new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hôm nay là thứ năm.")));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(todayTool), new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Hôm nay là ngày nào?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal("Hôm nay là thứ năm.", result.Text);
+        Assert.Equal(2, toolInvocations);
+        Assert.Equal(2, modelCalls);
+    }
+
+    [Fact]
+    public async Task RunAsync_DoesNotRetryProposalToolAfterTransientFailure()
+    {
+        var proposalInvocations = 0;
+        var proposalTool = AIFunctionFactory.Create(
+            (string leaveTypeName, string startDate, string endDate, string reason) =>
+            {
+                proposalInvocations++;
+                throw new HttpRequestException(
+                    "temporary downstream failure",
+                    null,
+                    HttpStatusCode.ServiceUnavailable);
+            },
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "proposal-call",
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeName"] = "Nghỉ phép năm",
+                ["startDate"] = "2026-12-10",
+                ["endDate"] = "2026-12-11",
+                ["reason"] = "Việc gia đình"
+            })));
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(proposalTool), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "Tạo đề xuất nghỉ phép")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal(1, proposalInvocations);
+        Assert.Equal("upstream_error", exception.Code);
+        Assert.NotNull(exception.ReferenceId);
+    }
+
+    [Fact]
+    public async Task RunAsync_DoesNotRetryNonTransientClientError()
+    {
+        var attempts = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                attempts++;
+                return Task.FromException<ChatResponse>(new HttpRequestException(
+                    "invalid request",
+                    null,
+                    HttpStatusCode.BadRequest));
+            });
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal(1, attempts);
+        Assert.Equal("internal_error", exception.Code);
+        Assert.Equal(StatusCodes.Status500InternalServerError, exception.StatusCode);
+        Assert.NotNull(exception.ReferenceId);
     }
 
     [Fact]
