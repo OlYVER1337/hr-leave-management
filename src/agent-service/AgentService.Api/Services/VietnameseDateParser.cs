@@ -13,7 +13,7 @@ public static class VietnameseDateParser
         @"|(?<numeric>\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?\b)" +
         @"|(?<vietnamese>\bngày\s+\d{1,2}\s+tháng\s+\d{1,2}(?:\s+năm\s+\d{4})?\b)" +
         @"|(?<relative>\b(?:ngày\s+mốt|ngày\s+kia|ngày\s+mai|hôm\s+nay|mai|mốt|today|tomorrow|day\s+after\s+tomorrow)\b)" +
-        @"|(?<weekday>\b(?:thứ\s*(?:2|hai|3|ba|4|tư|tu|5|năm|6|sáu|sau|7|bảy|bay|chủ\s+nhật|cn))(?:\s+(?:tuần\s+(?:này|sau|tới)|tuan\s+(?:nay|sau|toi)))?\b)" +
+        @"|(?<weekday>\b(?:(?:tuần\s+(?:này|sau|tới)|tuan\s+(?:nay|sau|toi))\s+)?(?:thứ\s*(?:2|hai|3|ba|4|tư|tu|5|năm|6|sáu|sau|7|bảy|bay|chủ\s+nhật|cn))(?:\s+(?:tuần\s+(?:này|sau|tới)|tuan\s+(?:nay|sau|toi)))?\b)" +
         @"|(?<weekEnd>\b(?:(?:hết|cuối)\s+tuần\s+này|(?:het|cuoi)\s+tuan\s+nay)\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
