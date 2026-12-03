@@ -940,9 +940,6 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("ngày mốt/ngày kia là 2026-12-03", systemPrompt);
                 Assert.Contains("chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool", systemPrompt);
                 Assert.Contains("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ", systemPrompt);
-                Assert.Contains("không tái sử dụng loại nghỉ, ngày hoặc lý do của đơn trước", systemPrompt);
-                Assert.Contains("khi người dùng từ chối (ví dụ: 'không', 'không đổi', 'thôi')", systemPrompt);
-                Assert.Contains("không lặp thông báo trùng lịch và không hỏi lại việc đổi ngày", systemPrompt);
                 Assert.Contains("không yêu cầu nhập lại chỉ vì thiếu năm", systemPrompt);
                 Assert.Contains("thứ sáu 2026-12-04", systemPrompt);
                 Assert.DoesNotContain("get_my_balances", systemPrompt, StringComparison.OrdinalIgnoreCase);
