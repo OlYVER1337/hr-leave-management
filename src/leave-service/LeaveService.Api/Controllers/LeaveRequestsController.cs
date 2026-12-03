@@ -81,6 +81,25 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         return Ok(requests);
     }
 
+    [HttpPost("check-window")]
+    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    public async Task<ActionResult<LeaveWindowCheckResponse>> CheckWindow(
+        [FromBody] LeaveWindowCheckRequest request,
+        CancellationToken cancellationToken)
+    {
+        var employeeId = GetCurrentEmployeeId();
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
+            return Unauthorized();
+
+        var access = User.FindFirstValue("token_use") == "agent"
+            ? LeaveAccess.AgentCalendarSelfOnly
+            : LeaveAccess.FromClaims(User);
+        var result = await leaveRequestService.CheckWindowAsync(
+            employeeId.Value, authorization, access, request, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
     public async Task<ActionResult<LeaveRequestResponse>> GetById(
