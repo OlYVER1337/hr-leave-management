@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using System.Text;
+using AgentService.Api.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using AgentService.Api;
 using AgentService.Api.Middleware;
 using AgentService.Api.Services;
@@ -62,6 +64,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(AgentChatRateLimitPolicy.Configure);
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 // Dùng Gemini API qua adapter IChatClient để giữ nguyên AgentChatLoop và MCP tools.
@@ -98,8 +101,10 @@ builder.Services.AddMcpServer()
 
 var app = builder.Build();
 
+app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseMiddleware<AgentSessionMiddleware>();
 app.UseAuthorization();
 
@@ -149,7 +154,7 @@ app.MapPost("/api/v1/agent/chat", async (
                 ? null
                 : new Dictionary<string, object?> { ["referenceId"] = mappedException.ReferenceId });
     }
-}).RequireAuthorization();
+}).RequireAuthorization().RequireRateLimiting(AgentChatRateLimitPolicy.PolicyName);
 
 app.MapPost("/api/v1/agent-actions/{id:guid}/execute", async (
     Guid id,
