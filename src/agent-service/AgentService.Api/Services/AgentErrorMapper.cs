@@ -21,6 +21,8 @@ internal static class AgentErrorMapper
         if (statusCode == HttpStatusCode.UnprocessableEntity &&
             (code is "business_rule" or "no_policy_for_year"))
             return code;
+        if (statusCode == HttpStatusCode.Conflict && code == "leave_request_overlap")
+            return code;
 
         return (int)statusCode switch
         {
@@ -49,7 +51,8 @@ internal static class AgentErrorMapper
         "leave_type_not_found" => "Không tìm thấy loại nghỉ phù hợp. Vui lòng chọn một loại nghỉ trong danh mục.",
         "ambiguous_leave_type" => "Có nhiều loại nghỉ phù hợp. Vui lòng chọn chính xác một loại nghỉ.",
         "not_found" => "Không tìm thấy dữ liệu được yêu cầu.",
-        "conflict" => "Yêu cầu bị trùng với dữ liệu hiện có hoặc dữ liệu đã thay đổi. Vui lòng kiểm tra lại.",
+        "leave_request_overlap" => "Khoảng ngày bạn chọn trùng với một đơn nghỉ đang chờ duyệt hoặc đã được duyệt. Vui lòng kiểm tra lịch nghỉ và chọn khoảng ngày khác.",
+        "conflict" => "Dữ liệu đã thay đổi hoặc yêu cầu xung đột với một thao tác khác. Vui lòng thử kiểm tra lại.",
         "duplicate_proposal_attempt" => "Thông tin nghỉ này đã được kiểm tra. Vui lòng thay đổi thông tin trước khi gửi lại.",
         "tool_not_found" => "Công cụ xử lý yêu cầu hiện không khả dụng.",
         "invalid_tool_arguments" => "Thông tin gửi đến công cụ chưa hợp lệ. Vui lòng kiểm tra lại.",
