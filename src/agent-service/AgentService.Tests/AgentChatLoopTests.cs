@@ -869,9 +869,13 @@ public sealed class AgentChatLoopTests
         var windowTool = AIFunctionFactory.Create(
             (string startDate, int? workingDays, string? endDate) => windowPayload,
             "check_my_leave_window");
+        var proposalCalls = 0;
         var proposalTool = AIFunctionFactory.Create(
             (string leaveTypeCode, string startDate, string endDate, string reason) =>
-                throw new InvalidOperationException("Không được gọi proposal khi đã có đơn trùng."),
+            {
+                proposalCalls++;
+                return """{"status":"awaiting_confirmation"}""";
+            },
             "propose_create_leave_request");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "window-call",
@@ -897,6 +901,7 @@ public sealed class AgentChatLoopTests
         Assert.Contains("28/12/2026", result.Text);
         Assert.Contains("16/12/2026", result.Text);
         Assert.Contains("đang chờ duyệt", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, proposalCalls);
         Assert.Single(chatClient.Invocations);
     }
 
