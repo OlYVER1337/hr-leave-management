@@ -327,6 +327,29 @@ internal static class AgentToolResultParser
         }
     }
 
+    internal static bool TryFormatOverlappingLeaveWindow(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        if (!TryFormatCalendarResult(result, out var formatted))
+            return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            if (!TryGetPropertyIgnoreCase(document.RootElement, "overlapping", out var overlapping) ||
+                overlapping.ValueKind != JsonValueKind.Array ||
+                overlapping.GetArrayLength() == 0)
+                return false;
+
+            responseText = formatted;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     internal static bool TryGetDateOnlyProperty(
         JsonElement element,
         string propertyName,
