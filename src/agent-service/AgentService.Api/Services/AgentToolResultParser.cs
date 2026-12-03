@@ -157,24 +157,45 @@ internal static class AgentToolResultParser
         }
     }
 
-    internal static string? TryReadToolErrorMessage(string result)
+    internal static string? TryReadToolErrorMessage(string result) =>
+        TryReadToolError(result, out _, out var message)
+            ? message
+            : null;
+
+    internal static bool TryReadToolError(
+        string result,
+        out string code,
+        out string message)
     {
+        code = string.Empty;
+        message = string.Empty;
+
         try
         {
             using var document = JsonDocument.Parse(result);
             var root = document.RootElement;
-            return root.TryGetProperty("status", out var status) &&
-                   status.ValueKind == JsonValueKind.String &&
-                   status.GetString() == "error" &&
-                   root.TryGetProperty("message", out var message) &&
-                   message.ValueKind == JsonValueKind.String &&
-                   !string.IsNullOrWhiteSpace(message.GetString())
-                ? message.GetString()
-                : null;
+            if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "error", StringComparison.OrdinalIgnoreCase) ||
+                !TryGetPropertyIgnoreCase(root, "message", out var messageElement) ||
+                messageElement.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(messageElement.GetString()))
+            {
+                return false;
+            }
+
+            message = messageElement.GetString()!;
+            if (TryGetPropertyIgnoreCase(root, "code", out var codeElement) &&
+                codeElement.ValueKind == JsonValueKind.String)
+            {
+                code = codeElement.GetString() ?? string.Empty;
+            }
+
+            return true;
         }
         catch (JsonException)
         {
-            return null;
+            return false;
         }
     }
 
