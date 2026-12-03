@@ -843,9 +843,26 @@ public sealed class AgentChatLoopTests
     }
 
     [Theory]
+    [InlineData("unauthorized", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.")]
     [InlineData("forbidden", "Hệ thống từ chối thao tác này vì tài khoản của bạn không có quyền thực hiện. Vui lòng liên hệ HR nếu cần.")]
     [InlineData("business_rule", "Số ngày bạn xin vượt số dư còn lại.")]
     [InlineData("no_policy_for_year", "Chưa có chính sách nghỉ cho năm này.")]
+    [InlineData("invalid_leave_request", "Yêu cầu nghỉ chưa hợp lệ. Vui lòng kiểm tra loại nghỉ, ngày nghỉ và lý do.")]
+    [InlineData("invalid_request", "Thông tin ngày nghỉ hoặc lý do chưa hợp lệ. Vui lòng kiểm tra lại.")]
+    [InlineData("invalid_date_range", "Khoảng ngày nghỉ chưa hợp lệ. Vui lòng kiểm tra ngày bắt đầu và ngày kết thúc.")]
+    [InlineData("invalid_working_day_count", "Số ngày làm việc cần nghỉ chưa hợp lệ.")]
+    [InlineData("leave_type_not_found", "Không tìm thấy loại nghỉ phù hợp. Vui lòng chọn một loại nghỉ trong danh mục.")]
+    [InlineData("ambiguous_leave_type", "Có nhiều loại nghỉ phù hợp. Vui lòng chọn chính xác một loại nghỉ.")]
+    [InlineData("not_found", "Không tìm thấy dữ liệu được yêu cầu.")]
+    [InlineData("conflict", "Yêu cầu bị trùng với dữ liệu hiện có hoặc dữ liệu đã thay đổi. Vui lòng kiểm tra lại.")]
+    [InlineData("duplicate_proposal_attempt", "Thông tin nghỉ này đã được kiểm tra. Vui lòng thay đổi thông tin trước khi gửi lại.")]
+    [InlineData("tool_not_found", "Công cụ xử lý yêu cầu hiện không khả dụng.")]
+    [InlineData("invalid_tool_arguments", "Thông tin gửi đến công cụ chưa hợp lệ. Vui lòng kiểm tra lại.")]
+    [InlineData("downstream_timeout", "Dịch vụ xử lý yêu cầu phản hồi quá thời gian. Vui lòng thử lại.")]
+    [InlineData("downstream_rate_limited", "Dịch vụ đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau.")]
+    [InlineData("downstream_upstream_error", "Dịch vụ xử lý yêu cầu đang tạm thời gặp sự cố. Vui lòng thử lại sau.")]
+    [InlineData("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ. Vui lòng thử lại.")]
+    [InlineData("unknown_code", "Không thể xử lý yêu cầu nghỉ phép lúc này. Vui lòng thử lại hoặc liên hệ HR để được hỗ trợ.")]
     public async Task RunAsync_ReturnsFixedToolErrorMessageWithoutSendingErrorToModel(string errorCode, string expectedMessage)
     {
         var toolError = JsonSerializer.Serialize(new
@@ -886,6 +903,10 @@ public sealed class AgentChatLoopTests
         Assert.Equal("completed", result.Status);
         Assert.Equal(expectedMessage, result.Text);
         Assert.DoesNotContain("UNTRUSTED", result.Text, StringComparison.Ordinal);
+        if (errorCode == "forbidden")
+            Assert.Contains("quyền", result.Text, StringComparison.OrdinalIgnoreCase);
+        else
+            Assert.DoesNotContain("quyền", result.Text, StringComparison.OrdinalIgnoreCase);
         Assert.Single(chatClient.Invocations);
     }
 

@@ -12,8 +12,14 @@ internal static class AgentErrorMapper
 
     internal static string MapDownstreamErrorCode(HttpStatusCode statusCode, string? problemCode = null)
     {
+        if (statusCode == HttpStatusCode.Unauthorized)
+            return "unauthorized";
+        if (statusCode == HttpStatusCode.Forbidden)
+            return "forbidden";
+
         var code = problemCode?.Trim().ToLowerInvariant();
-        if (code is "business_rule" or "no_policy_for_year")
+        if (statusCode == HttpStatusCode.UnprocessableEntity &&
+            code is "business_rule" or "no_policy_for_year")
             return code;
 
         return (int)statusCode switch
@@ -45,6 +51,8 @@ internal static class AgentErrorMapper
         "not_found" => "Không tìm thấy dữ liệu được yêu cầu.",
         "conflict" => "Yêu cầu bị trùng với dữ liệu hiện có hoặc dữ liệu đã thay đổi. Vui lòng kiểm tra lại.",
         "duplicate_proposal_attempt" => "Thông tin nghỉ này đã được kiểm tra. Vui lòng thay đổi thông tin trước khi gửi lại.",
+        "tool_not_found" => "Công cụ xử lý yêu cầu hiện không khả dụng.",
+        "invalid_tool_arguments" => "Thông tin gửi đến công cụ chưa hợp lệ. Vui lòng kiểm tra lại.",
         "downstream_timeout" or "timeout" or "mcp_timeout" => "Dịch vụ xử lý yêu cầu phản hồi quá thời gian. Vui lòng thử lại.",
         "downstream_rate_limited" or "rate_limited" => "Dịch vụ đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau.",
         "downstream_upstream_error" or "upstream_error" or "downstream_unavailable" or "mcp_unavailable" =>
