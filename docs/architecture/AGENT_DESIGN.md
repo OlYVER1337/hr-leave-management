@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — lát cắt 1: tạo đơn nghỉ
 
-**Trạng thái:** Hoàn tất trên nhánh `fix/agent-leave-conversation-flow`. Đã xác nhận build thành công và test tại HEAD `97d6896`: HR Service 208 passed, 6 skipped, 0 failed (214 total); Agent Service 112 passed, 0 skipped, 0 failed. Logout thu hồi refresh token và Agent session trong cùng transaction; Agent API kiểm tra session/quyền hiện tại và giới hạn chat bằng token bucket 12 token, bổ sung 12 token mỗi phút.
+**Trạng thái:** Các chức năng đã được triển khai trên nhánh `fix/agent-leave-conversation-flow`. Logout thu hồi refresh token và Agent session trong cùng transaction; Agent API kiểm tra session/quyền hiện tại qua HR và giới hạn chat bằng token bucket 12 token, bổ sung 12 token mỗi phút. Kết quả test gần nhất được ghi nhận tại HEAD `97d6896` (HR: 208 passed, 6 skipped, 0 failed; Agent: 112 passed, 0 failed); đây là kết quả lịch sử, không đại diện cho HEAD `5234b4b`. Cần chạy lại HR, Leave và Agent trên HEAD mới nhất trước khi chốt số liệu kiểm thử trong báo cáo.
 **Phạm vi:** lát cắt tạo đơn nghỉ và tra cứu số dư. Không triển khai RAG trong đồ án; không sao chép các thành phần demo có danh tính giả lập hoặc thao tác ghi trực tiếp.
 
 ---
