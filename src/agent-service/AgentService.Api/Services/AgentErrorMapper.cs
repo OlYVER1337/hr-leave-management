@@ -16,12 +16,11 @@ internal static class AgentErrorMapper
             "Kết nối tới công cụ nghiệp vụ phản hồi quá thời gian.",
             StatusCodes.Status504GatewayTimeout);
 
-    internal static bool IsTransient(Exception exception) =>
-        Classify(GetExceptionChain(exception)).Code is
-            "timeout" or "rate_limited" or "upstream_error";
-
-    internal static string GetFailureCode(Exception exception) =>
-        Classify(GetExceptionChain(exception)).Code;
+    internal static bool TryGetTransientFailureCode(Exception exception, out string failureCode)
+    {
+        failureCode = Classify(GetExceptionChain(exception)).Code;
+        return failureCode is "timeout" or "rate_limited" or "upstream_error";
+    }
 
     internal static bool TryCreateTransientToolException(
         string toolErrorCode,
