@@ -131,193 +131,88 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task CheckMyLeaveWindowAsync_ReturnsWorkingDaysReturnDateAndOverlaps()
+    public async Task CheckMyLeaveWindowAsync_DelegatesWindowCheckToLeaveService()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
             {
-                "/api/v1/holidays" => JsonResponse(
-                    """[{"id":1,"holidayDate":"2026-12-03","name":"Ngày nghỉ lễ"}]"""),
-                "/api/v1/leave-requests/calendar" => JsonResponse(
-                    """[{"id":"e6c1b4e1-92c5-4cc4-8b5e-e877f6bce301","startDate":"2026-12-03","endDate":"2026-12-03","status":0}]"""),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"startDate":"2026-12-02","endDate":"2026-12-04","workingDays":2,"workingDaysByYear":{"2026":2},"returnDate":"2026-12-07","nonWorkingDays":[{"date":"2026-12-03","reason":"HRHoliday"}],"overlapping":[{"startDate":"2026-12-02","endDate":"2026-12-02","status":"Pending"}]}"""),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
         var result = await service.CheckMyLeaveWindowAsync(
-            "ngày mai",
-            workingDays: null,
-            endDateText: "thứ sáu tuần này",
-            cancellationToken: CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("2026-12-02", json.RootElement.GetProperty("startDate").GetString());
-        Assert.Equal("2026-12-04", json.RootElement.GetProperty("endDate").GetString());
-        Assert.Equal(2m, json.RootElement.GetProperty("workingDays").GetDecimal());
-        Assert.Equal("2026-12-07", json.RootElement.GetProperty("returnDate").GetString());
-        Assert.Single(json.RootElement.GetProperty("overlapping").EnumerateArray());
-        Assert.Equal("Pending", json.RootElement.GetProperty("overlapping")[0].GetProperty("status").GetString());
-        Assert.Contains("/api/v1/leave-requests/calendar?from=2026-12-02&to=2026-12-04", handler.LastPathAndQuery);
-    }
-
-    [Fact]
-    public async Task CheckWorkingDayCalendarAsync_ReturnsOneWorkingDayForSpecificBusinessDate()
-    {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/holidays" => JsonResponse("[]"),
-                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
-                _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.CheckWorkingDayCalendarAsync(
-            "25/12/2026",
-            "25/12/2026",
-            CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("2026-12-25", json.RootElement.GetProperty("startDate").GetString());
-        Assert.Equal("2026-12-25", json.RootElement.GetProperty("endDate").GetString());
-        Assert.Equal(1m, json.RootElement.GetProperty("workingDays").GetDecimal());
-        Assert.Contains(
-            "/api/v1/leave-requests/calendar?from=2026-12-25&to=2026-12-25",
-            handler.LastPathAndQuery);
-    }
-
-    [Fact]
-    public async Task CheckWorkingDayCalendarAsync_ReturnsHolidayAndOverlappingRequestWhenDateHasNoWorkingDays()
-    {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/holidays" => JsonResponse(
-                    """[{"id":1,"holidayDate":"2026-12-24","name":"Ngày nghỉ lễ"}]"""),
-                "/api/v1/leave-requests/calendar" => JsonResponse(
-                    """[{"id":"e6c1b4e1-92c5-4cc4-8b5e-e877f6bce301","startDate":"2026-12-24","endDate":"2026-12-24","status":0}]"""),
-                _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.CheckWorkingDayCalendarAsync(
-            "24/12/2026",
-            "24/12/2026",
-            CancellationToken.None);
+            "2026-12-02", workingDays: 2, endDateText: null, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
-        Assert.Equal(0m, root.GetProperty("workingDays").GetDecimal());
-        Assert.Equal("2026-12-24", root.GetProperty("nonWorkingDays")[0].GetProperty("date").GetString());
+        Assert.Equal("2026-12-02", root.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-04", root.GetProperty("endDate").GetString());
+        Assert.Equal(2m, root.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("2026-12-07", root.GetProperty("returnDate").GetString());
         Assert.Equal("HRHoliday", root.GetProperty("nonWorkingDays")[0].GetProperty("reason").GetString());
-        Assert.Single(root.GetProperty("overlapping").EnumerateArray());
         Assert.Equal("Pending", root.GetProperty("overlapping")[0].GetProperty("status").GetString());
-        Assert.Contains(
-            "/api/v1/leave-requests/calendar?from=2026-12-24&to=2026-12-24",
-            handler.LastPathAndQuery);
+
+        using var body = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
+        Assert.Equal("2026-12-02", body.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal(2, body.RootElement.GetProperty("workingDays").GetInt32());
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("endDate").ValueKind);
+        Assert.False(body.RootElement.GetProperty("allowPastDates").GetBoolean());
+        Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/check-window", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/holidays", StringComparison.Ordinal) ||
+                    path.StartsWith("/api/v1/leave-requests/calendar", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task CheckWorkingDayCalendarAsync_ReportsWeekendAsNonWorkingDayWithoutHrHoliday()
+    public async Task CheckWorkingDayCalendarAsync_DelegatesPastDateWindowToLeaveService()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath switch
             {
-                "/api/v1/holidays" => JsonResponse("[]"),
-                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"startDate":"2026-11-30","endDate":"2026-12-30","workingDays":22,"workingDaysByYear":{"2026":22},"returnDate":"2026-12-31","nonWorkingDays":[],"overlapping":[]}"""),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
         var result = await service.CheckWorkingDayCalendarAsync(
-            "26/12/2026",
-            "26/12/2026",
-            CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        var root = json.RootElement;
-        Assert.Equal("ok", root.GetProperty("status").GetString());
-        Assert.Equal(0m, root.GetProperty("workingDays").GetDecimal());
-        Assert.Equal("Weekend", root.GetProperty("nonWorkingDays")[0].GetProperty("reason").GetString());
-        Assert.Empty(root.GetProperty("overlapping").EnumerateArray());
-    }
-
-    [Fact]
-    public async Task CheckWorkingDayCalendarAsync_AllowsPastDatesForCalendarLookup()
-    {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/holidays" => JsonResponse("[]"),
-                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
-                _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.CheckWorkingDayCalendarAsync(
-            "30/11",
-            "30/12",
-            CancellationToken.None);
+            "2026-11-30", "2026-12-30", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
         Assert.Equal("2026-11-30", json.RootElement.GetProperty("startDate").GetString());
         Assert.Equal("2026-12-30", json.RootElement.GetProperty("endDate").GetString());
-        Assert.Contains(
-            "/api/v1/leave-requests/calendar?from=2026-11-30&to=2026-12-30",
-            handler.LastPathAndQuery);
+
+        using var body = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
+        Assert.Equal("2026-11-30", body.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-30", body.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("workingDays").ValueKind);
+        Assert.True(body.RootElement.GetProperty("allowPastDates").GetBoolean());
+        Assert.Single(handler.RequestedPathAndQueries);
+        Assert.StartsWith("/api/v1/leave-requests/check-window", handler.FirstPathAndQuery);
     }
 
     [Fact]
-    public async Task CheckMyLeaveWindowAsync_StillRejectsDateRangeWithNoWorkingDays()
-    {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/holidays" => JsonResponse(
-                    """[{"id":1,"holidayDate":"2026-12-24","name":"Ngày nghỉ lễ"}]"""),
-                _ => throw new InvalidOperationException(
-                    "Không được truy vấn đơn nghỉ nếu khoảng nghỉ không có ngày làm việc.")
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.CheckMyLeaveWindowAsync(
-            "24/12/2026",
-            workingDays: null,
-            endDateText: "24/12/2026",
-            cancellationToken: CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("no_working_days", json.RootElement.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    public async Task CheckMyLeaveWindowAsync_StillRejectsPastDatesBeforeCreatingLeaveProposal()
+    public async Task CheckMyLeaveWindowAsync_RejectsNonIsoDateBeforeCallingLeaveService()
     {
         var handler = new TestHandler((_, _) => throw new InvalidOperationException(
-            "Không được gọi dịch vụ khi ngày bắt đầu nằm trong quá khứ."));
+            "Không được gọi Leave Service khi Agent nhận ngày chưa chuẩn hóa."));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
         var result = await service.CheckMyLeaveWindowAsync(
-            "30/11",
-            workingDays: null,
-            endDateText: "1/12",
-            cancellationToken: CancellationToken.None);
+            "ngày mai", workingDays: null, endDateText: "2026-12-04", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
         Assert.Equal("invalid_start_date", json.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
     }
 
     [Fact]
@@ -336,7 +231,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "nghỉ phép năm", "30/11", "1/12", "Kiểm thử ngày quá khứ", CancellationToken.None);
+            "nghỉ phép năm", "2026-11-30", "2026-12-01", "Kiểm thử ngày quá khứ", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
@@ -347,104 +242,24 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public async Task CheckMyLeaveWindowAsync_ExtractsDatesFromVietnamesePhrases()
+    public async Task ProposeCreateLeaveActionAsync_RequiresIsoDatesBeforeCallingServices()
     {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/holidays" => JsonResponse("[]"),
-                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
-                _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.CheckMyLeaveWindowAsync(
-            "từ ngày 3/12",
-            workingDays: null,
-            endDateText: "đến ngày 10/12",
-            cancellationToken: CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("2026-12-03", json.RootElement.GetProperty("startDate").GetString());
-        Assert.Equal("2026-12-10", json.RootElement.GetProperty("endDate").GetString());
-    }
-
-    [Fact]
-    public async Task CheckMyLeaveWindowAsync_CalculatesEndDateFromWorkingDaysAndHolidays()
-    {
-        var handler = new TestHandler((request, _) => Task.FromResult(
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/v1/holidays" => JsonResponse(
-                    """[{"id":1,"holidayDate":"2026-12-03","name":"Ngày nghỉ lễ"}]"""),
-                "/api/v1/leave-requests/calendar" => JsonResponse("[]"),
-                _ => JsonResponse("{}", HttpStatusCode.NotFound)
-            }));
-        using var httpClient = CreateHttpClient(handler);
-        var service = CreateService(httpClient);
-
-        var result = await service.CheckMyLeaveWindowAsync(
-            "ngày mai",
-            workingDays: 2,
-            endDateText: null,
-            cancellationToken: CancellationToken.None);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("2026-12-02", json.RootElement.GetProperty("startDate").GetString());
-        // 03/12 là ngày lễ nên hai ngày làm việc kết thúc vào 04/12.
-        Assert.Equal("2026-12-04", json.RootElement.GetProperty("endDate").GetString());
-        Assert.Equal(2m, json.RootElement.GetProperty("workingDays").GetDecimal());
-        Assert.Equal("2026-12-07", json.RootElement.GetProperty("returnDate").GetString());
-        Assert.Contains("/api/v1/leave-requests/calendar?from=2026-12-02&to=2026-12-04", handler.LastPathAndQuery);
-    }
-
-    [Theory]
-    [InlineData("ngày mai", "ngày mốt", "2026-12-02", "2026-12-03")]
-    [InlineData("ngày mai", "thứ 6 tuần này", "2026-12-02", "2026-12-04")]
-    [InlineData("ngày mai", "thứ sáu tuần này", "2026-12-02", "2026-12-04")]
-    [InlineData("ngày mai", "hết tuần này", "2026-12-02", "2026-12-06")]
-    [InlineData("ngày mai", "thứ 6 tuần sau", "2026-12-02", "2026-12-11")]
-    [InlineData("ngày hôm nay", "12/12", "2026-12-01", "2026-12-12")]
-    [InlineData("ngày hôm nay", "12/12/2026", "2026-12-01", "2026-12-12")]
-    [InlineData("2026-12-1", "2026-12-02", "2026-12-01", "2026-12-02")]
-    [InlineData("ngày 3/12", "ngày 10/12", "2026-12-03", "2026-12-10")]
-    [InlineData("bắt đầu từ ngày 03/12/2026", "kết thúc ngày 10/12/2026", "2026-12-03", "2026-12-10")]
-    public async Task ProposeCreateLeaveActionAsync_NormalizesRelativeAndUnpaddedDates(
-        string startDate,
-        string endDate,
-        string expectedStart,
-        string expectedEnd)
-    {
-        var handler = CreateProposalHandler();
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi dịch vụ khi ngày chưa được chuẩn hóa."));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "nghỉ không lương",
-            startDate,
-            endDate,
-            "Kiểm thử ngày",
-            CancellationToken.None);
+            "nghỉ ốm", "mai", "2026-12-04", "Bị bệnh", CancellationToken.None);
 
-        using var response = JsonDocument.Parse(result);
-        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
-        Assert.StartsWith("Nghỉ không lương từ ", response.RootElement.GetProperty("summary").GetString());
-        Assert.DoesNotContain("Nghỉ Nghỉ", response.RootElement.GetProperty("summary").GetString(), StringComparison.Ordinal);
-        Assert.Contains("ngày làm việc", response.RootElement.GetProperty("summary").GetString());
-        Assert.Contains("Kiểm thử ngày", response.RootElement.GetProperty("summary").GetString());
-        using var proposal = JsonDocument.Parse(handler.PendingActionBody!);
-        Assert.Equal(3, proposal.RootElement.GetProperty("leaveTypeId").GetInt32());
-        Assert.Equal("Nghỉ không lương", proposal.RootElement.GetProperty("leaveTypeName").GetString());
-        Assert.True(proposal.RootElement.GetProperty("workingDays").GetDecimal() > 0);
-        Assert.Equal(expectedStart, proposal.RootElement.GetProperty("startDate").GetString());
-        Assert.Equal(expectedEnd, proposal.RootElement.GetProperty("endDate").GetString());
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("invalid_request", json.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
     }
 
     [Fact]
-    public async Task ProposeCreateLeaveActionAsync_ResolvesSickLeaveTomorrowThroughThisFriday()
+    public async Task ProposeCreateLeaveActionAsync_UsesIsoDatesAndResolvesSickLeave()
     {
         var handler = CreateProposalHandler();
         using var httpClient = CreateHttpClient(handler);
@@ -452,8 +267,8 @@ public sealed class AgentDownstreamClientTests
 
         var result = await service.ProposeCreateLeaveActionAsync(
             "nghỉ ốm",
-            "mai",
-            "thứ 6 tuần này",
+            "2026-12-02",
+            "2026-12-04",
             "Bị bệnh",
             CancellationToken.None);
 
@@ -577,6 +392,8 @@ public sealed class AgentDownstreamClientTests
 
         public string? LeaveValidationBody { get; private set; }
 
+        public string? LeaveWindowCheckBody { get; private set; }
+
         public List<string> RequestedPathAndQueries { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -591,6 +408,11 @@ public sealed class AgentDownstreamClientTests
                 request.Method == HttpMethod.Post)
             {
                 LeaveValidationBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            }
+            if (request.RequestUri?.AbsolutePath == "/api/v1/leave-requests/check-window" &&
+                request.Method == HttpMethod.Post)
+            {
+                LeaveWindowCheckBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             }
             if (request.RequestUri?.AbsolutePath == "/api/v1/agent-actions" &&
                 request.Method == HttpMethod.Post)
