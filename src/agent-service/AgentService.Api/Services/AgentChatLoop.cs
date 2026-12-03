@@ -1,8 +1,5 @@
-using System.Globalization;
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
 
@@ -15,104 +12,11 @@ public sealed class AgentChatLoop(
     AgentPromptBuilder promptBuilder,
     ILogger<AgentChatLoop> logger)
 {
-    private static readonly string[] SupportedIntentPhrases =
-    [
-        "so du phep",
-        "kiem tra so du",
-        "ngay lam viec",
-        "tra ngay lam viec",
-        "kiem tra ngay lam viec",
-        "du lieu quyen loi",
-        "quyen loi cua toi",
-        "phep nam",
-        "phep con",
-        "co con phep",
-        "nghi phep",
-        "nghri phep", // Lỗi gõ phổ biến của "nghỉ phép".
-        "nghi om",
-        "nghi khong luong",
-        "xin nghi",
-        "xin nghi",
-        "muon nghi",
-        "xin nghi phep",
-        "muon nghi phep",
-        "tao don nghi",
-        "muon tao don nghi",
-        "don nghi",
-        "lich nghi",
-        "lich phep",
-        "khoang nghi",
-        "ngay nghi",
-        "de xuat nghi",
-        "loai nghi",
-        "phep con lai",
-        "ngay phep con lai",
-        "bao nhieu ngay phep",
-        "nghi bao nhieu ngay",
-        "kiem tra don nghi",
-        "trang thai don nghi",
-        "don cho duyet",
-        "don dang cho duyet",
-        "don da duoc duyet",
-        "tu choi don nghi",
-        "huy don nghi",
-        "nghi tu ngay",
-        "quy dinh nghi phep",
-        "chinh sach nghi phep",
-        "ho tro nhung chuc nang",
-        "chuc nang nao",
-        "ban ho tro gi",
-        "ban co the ho tro gi",
-        "ban ho tro nhung gi",
-        "chuc nang ho tro"
-    ];
-    private static readonly string[] LeaveContextPhrases =
-    [
-        "nghi phep",
-        "nghi om",
-        "don nghi",
-        "so du phep",
-        "lich nghi",
-        "lich phep",
-        "khoang nghi",
-        "de xuat",
-        "loai nghi",
-        "ngay nghi",
-        "ngay lam viec"
-    ];
-    private static readonly Regex DateFollowUpPattern = new(
-        @"^(?:(?:(?:tu|den|toi)\s*)?(?:ngay\s*)?\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?(?:\s*(?:den|toi|va|-)\s*(?:ngay\s*)?\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)?|(?:hom nay|ngay mai|ngay kia|ngay mot)(?:\s*(?:den|toi)\s*(?:hom nay|ngay mai|ngay kia|ngay mot))?)$",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex DurationFollowUpPattern = new(
-        @"^\d{1,2}\s*(?:ngay(?: lam viec)?|buoi|tuan)$",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex DateMentionPattern = new(
-        @"\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly string[] RelativeDatePhrases =
-    [
-        "hom nay",
-        "ngay mai",
-        "ngay kia",
-        "ngay mot"
-    ];
-
     public async Task<AgentChatResponse> RunAsync(
         AgentChatRequest request,
         string authorization,
         CancellationToken cancellationToken)
     {
-        var latestUserMessage = request.Messages.LastOrDefault(message =>
-            string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
-
-        // Chỉ dùng bộ nhận diện intent legacy để đo độ bao phủ bằng log.
-        // Kết quả này không chặn request, không chọn tool và không thay thế quyết định của LLM.
-        var matchedLegacyIntent = IsSupportedIntent(latestUserMessage, request.Messages);
-        logger.LogInformation(
-            "Agent intent coverage diagnostic: legacyPhraseMatch={LegacyPhraseMatch}, messageLength={MessageLength}.",
-            matchedLegacyIntent,
-            latestUserMessage.Length);
-
         IAgentMcpSession toolsSession;
         var mcpConnectionTimer = Stopwatch.StartNew();
         try
@@ -395,121 +299,5 @@ public sealed class AgentChatLoop(
             "get_my_balances" or
             "check_working_day_calendar" or
             "check_my_leave_window";
-
-    private static bool IsSupportedIntent(
-        string message,
-        IReadOnlyList<AgentChatMessage> conversation)
-    {
-        var normalized = NormalizeIntentText(message)
-            .Trim(' ', '.', ',', ';', '!', '?', ':');
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            return false;
-        }
-
-        var hasSpecificDate = DateMentionPattern.IsMatch(normalized) ||
-                              RelativeDatePhrases.Any(phrase =>
-                                  normalized.Contains(phrase, StringComparison.Ordinal));
-        var asksSpecificWorkdayStatus =
-            normalized.Contains("duoc nghi", StringComparison.Ordinal) ||
-            normalized.Contains("co nghi khong", StringComparison.Ordinal) ||
-            normalized.Contains("phai di lam", StringComparison.Ordinal) ||
-            normalized.Contains("di lam khong", StringComparison.Ordinal) ||
-            normalized.Contains("ngay di lam", StringComparison.Ordinal) ||
-            normalized.Contains("lam viec khong", StringComparison.Ordinal);
-        var isSpecificWorkdayOrHolidayQuestion = hasSpecificDate &&
-            (normalized.Contains("ngay lam viec", StringComparison.Ordinal) ||
-             normalized.Contains("noel", StringComparison.Ordinal) ||
-             normalized.Contains("giang sinh", StringComparison.Ordinal) ||
-             normalized.Contains("nghi le", StringComparison.Ordinal) ||
-             normalized.Contains("lich nghi", StringComparison.Ordinal) ||
-             normalized.Contains("lich phep", StringComparison.Ordinal) ||
-             asksSpecificWorkdayStatus);
-        if (isSpecificWorkdayOrHolidayQuestion)
-        {
-            return true;
-        }
-
-        if (SupportedIntentPhrases.Any(phrase =>
-                normalized.Contains(phrase, StringComparison.Ordinal)))
-        {
-            return true;
-        }
-
-        var previousAssistantMessage = conversation.LastOrDefault(item =>
-            string.Equals(item.Role, "assistant", StringComparison.OrdinalIgnoreCase));
-        if (previousAssistantMessage is null ||
-            !HasLeaveContext(previousAssistantMessage.Content))
-        {
-            return false;
-        }
-
-        return IsContextualLeaveFollowUp(normalized);
-    }
-
-    private static bool HasLeaveContext(string assistantMessage)
-    {
-        var normalized = NormalizeIntentText(assistantMessage);
-        return LeaveContextPhrases.Any(phrase =>
-                   normalized.Contains(phrase, StringComparison.Ordinal)) ||
-               normalized.Contains("khoang ngay", StringComparison.Ordinal) ||
-               normalized.Contains("ngay cu the can kiem tra", StringComparison.Ordinal) ||
-               normalized.Contains("ngay hoac khoang ngay", StringComparison.Ordinal) ||
-               normalized.Contains("khoang thoi gian nao", StringComparison.Ordinal) ||
-               (normalized.Contains("ngay bat dau", StringComparison.Ordinal) &&
-                normalized.Contains("ngay ket thuc", StringComparison.Ordinal) &&
-                (normalized.Contains("nghi", StringComparison.Ordinal) ||
-                 normalized.Contains("tao don", StringComparison.Ordinal) ||
-                 normalized.Contains("thoi luong", StringComparison.Ordinal)));
-    }
-
-    private static bool IsContextualLeaveFollowUp(string normalized)
-    {
-        if (normalized.Length > 100)
-        {
-            return false;
-        }
-
-        if (normalized is "tao lai" or "tao lai don" or
-            "dong y" or "khong dong y" or "chua xac nhan" or
-            "co" or "khong" or "ok" or "oke" or "duoc" or "roi" or
-            "tiep tuc" or "bo sung" or "bi om" or "bi sot" or
-            "don cua toi the nao" or "don sao roi" or "don nay" or
-            "don truoc" or "ket qua don" or "don bi tu choi roi" or
-            "don bi tu choi" or "don da bi tu choi")
-        {
-            return true;
-        }
-
-        // Câu hỏi/phủ định về xác nhận vẫn thuộc luồng nghỉ phép,
-        // nhưng chỉ được cho qua bộ lọc phạm vi; không được xem là xác nhận thực thi.
-        if (normalized.StartsWith("toi chua xac nhan", StringComparison.Ordinal) ||
-            normalized.StartsWith("toi khong dong y xac nhan", StringComparison.Ordinal) ||
-            normalized.StartsWith("xac nhan duoc khong", StringComparison.Ordinal) ||
-            normalized.StartsWith("de xem lai", StringComparison.Ordinal) ||
-            normalized.StartsWith("de toi xem lai", StringComparison.Ordinal) ||
-            normalized.StartsWith("toi muon xem lai", StringComparison.Ordinal) ||
-            normalized.StartsWith("xac nhan", StringComparison.Ordinal) ||
-            normalized.StartsWith("ly do", StringComparison.Ordinal) ||
-            normalized.StartsWith("vi bi om", StringComparison.Ordinal) ||
-            normalized.StartsWith("vi bi sot", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return DateFollowUpPattern.IsMatch(normalized) ||
-               DurationFollowUpPattern.IsMatch(normalized);
-    }
-
-    private static string NormalizeIntentText(string value)
-    {
-        var decomposed = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-        var withoutDiacritics = new string(decomposed
-            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-            .ToArray());
-        return withoutDiacritics
-            .Normalize(NormalizationForm.FormC)
-            .Replace('đ', 'd');
-    }
 
 }
