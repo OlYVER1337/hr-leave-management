@@ -100,8 +100,6 @@ public sealed class AgentChatLoopTests
     }
 
     [Theory]
-    [InlineData("có được nghỉ lễ noel không")]
-    [Theory]
     [InlineData("có được nghỉ lễ noel không", "Mình chưa có dữ liệu lịch nghỉ lễ chung của công ty. Bạn hãy nêu ngày cụ thể để mình kiểm tra theo lịch HR.")]
     [InlineData("lịch nghỉ lễ của công ty", "Mình chưa có chức năng tra cứu toàn bộ lịch nghỉ lễ. Bạn hãy cung cấp khoảng ngày cần kiểm tra.")]
     public async Task RunAsync_DelegatesGeneralHolidayQuestionsToModelWithoutCallingTools(string userMessage, string modelReply)
@@ -112,9 +110,6 @@ public sealed class AgentChatLoopTests
         Assert.Equal(modelReply, result.Text);
     }
 
-    [Theory]
-    [InlineData("có bao nhiêu ngày nghỉ không lương")]
-    [InlineData("có bao nhiêu ngày nghỉ hông lương")]
     [Theory]
     [InlineData("có bao nhiêu ngày nghỉ không lương", "Nghỉ không lương không có hạn mức ngày/năm cố định và vẫn cần được phê duyệt.")]
     [InlineData("có bao nhiêu ngày nghỉ hông lương", "Nghỉ không lương không có hạn mức ngày/năm cố định và vẫn cần được phê duyệt.")]
@@ -344,9 +339,6 @@ public sealed class AgentChatLoopTests
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
 
-    [Theory]
-    [InlineData("demo 1 web hellowword bằng php")]
-    [InlineData("1+1 = ?")]
     [Theory]
     [InlineData("demo 1 web hellowword bằng php", "Mình chỉ hỗ trợ nghiệp vụ nhân sự và nghỉ phép nội bộ.")]
     [InlineData("1+1 = ?", "Mình chỉ hỗ trợ nghiệp vụ nhân sự và nghỉ phép nội bộ.")]
