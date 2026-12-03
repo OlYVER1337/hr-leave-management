@@ -665,12 +665,18 @@ public sealed class AgentDownstreamClient(
         }
         catch (HttpRequestException exception)
         {
-            logger.LogWarning(exception, "Downstream service {ClientName} is unavailable.", clientName);
+            logger.LogWarning(
+                "Downstream service {ClientName} is unavailable; exceptionType={ExceptionType}.",
+                clientName,
+                exception.GetType().Name);
             return (null, Error("downstream_unavailable", "Dịch vụ cần thiết hiện không khả dụng."));
         }
         catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Downstream service {ClientName} timed out.", clientName);
+            logger.LogWarning(
+                "Downstream service {ClientName} timed out; exceptionType={ExceptionType}.",
+                clientName,
+                exception.GetType().Name);
             return (null, Error("downstream_timeout", "Dịch vụ cần thiết phản hồi quá thời gian."));
         }
         catch (JsonException exception)
@@ -930,9 +936,11 @@ public sealed class AgentDownstreamClient(
         {
             401 or 403 => Error("forbidden", "Yêu cầu không được cấp quyền."),
             404 => Error("not_found", "Không tìm thấy dữ liệu được yêu cầu."),
+            408 => Error("downstream_timeout", "Dịch vụ cần thiết phản hồi quá thời gian."),
             409 => Error("conflict", "Dữ liệu đã thay đổi hoặc xung đột với yêu cầu."),
             422 => Error("business_rule", "Yêu cầu không đáp ứng quy tắc nghiệp vụ."),
-            503 => Error("downstream_unavailable", "Dịch vụ cần thiết hiện không khả dụng."),
+            429 => Error("downstream_rate_limited", "Dịch vụ đang nhận quá nhiều yêu cầu. Vui lòng thử lại sau."),
+            >= 500 and <= 599 => Error("downstream_upstream_error", "Dịch vụ cần thiết hiện không khả dụng."),
             _ => Error("downstream_error", "Dịch vụ cần thiết không thể xử lý yêu cầu.")
         };
 
