@@ -68,10 +68,24 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.ProposeLeaveDecisionAsync(leaveRequestId, decision, note, cancellationToken);
 
+    [McpServerTool(Name = "search_employee_leave_requests")]
+    [Description(
+        "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ của người đó trong phạm vi quyền hiện tại. " +
+        "Dùng khi HR/Manager hỏi đơn nghỉ của một nhân viên khác; có thể lọc Pending, Approved, Rejected hoặc Cancelled. " +
+        "Tìm kiếm nhân viên tôn trọng quyền employees.read và danh sách đơn tiếp tục bị backend giới hạn bởi leaves.read Self/Team/All. " +
+        "Nếu có nhiều nhân viên phù hợp, trả danh sách tên/mã để hỏi người dùng chọn; không tự chọn. " +
+        "Kết quả tối đa 20 đơn mới nhất, có mã nội bộ để gọi get_leave_request_details; không hiển thị mã cho người dùng.")]
+    public Task<string> SearchEmployeeLeaveRequests(
+        [Description("Họ tên hoặc mã nhân viên; nhập ít nhất 2 ký tự.")] string employeeQuery,
+        [Description("Lọc theo Pending, Approved, Rejected hoặc Cancelled; để trống để lấy mọi trạng thái.")] string? status = null,
+        [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.SearchEmployeeLeaveRequestsAsync(employeeQuery, status, limit, cancellationToken);
+
     [McpServerTool(Name = "get_leave_request_details")]
     [Description(
         "Tra cứu chi tiết và lịch sử xử lý của một đơn nghỉ mà người dùng có quyền xem. " +
-        "Dùng ID nội bộ lấy từ get_my_leave_requests hoặc nguồn kết quả đáng tin cậy; không tự tạo ID. " +
+        "Dùng ID nội bộ lấy từ get_my_leave_requests, search_employee_leave_requests hoặc nguồn kết quả đáng tin cậy; không tự tạo ID. " +
         "Backend tự kiểm tra quyền Self/Team/All của người đang đăng nhập. " +
         "Kết quả gồm loại nghỉ, ngày, lý do, trạng thái và lịch sử tạo/duyệt/từ chối/hủy theo giờ Việt Nam. " +
         "Chỉ đọc dữ liệu, không thay đổi đơn nghỉ.")]
