@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HrService.Application.Abstractions;
 using HrService.Application.Common;
 using HrService.Application.Dtos;
@@ -403,8 +404,9 @@ public sealed class AgentServiceTests
         Assert.NotNull(storedAction);
         Assert.Equal(AgentActionStatus.Pending, storedAction.Status);
         Assert.Equal("LEAVE_CANCEL", storedAction.ActionType);
-        Assert.Contains(leaveRequestId.ToString(), storedAction.Payload);
-        Assert.Contains("Đổi kế hoạch", storedAction.Payload);
+        using var payload = JsonDocument.Parse(storedAction.Payload);
+        Assert.Equal(leaveRequestId, payload.RootElement.GetProperty("LeaveRequestId").GetGuid());
+        Assert.Equal("Đổi kế hoạch", payload.RootElement.GetProperty("Note").GetString());
         Assert.Equal("Hủy đơn nghỉ ốm ngày 07/12", response.Summary);
         Assert.Equal("Pending", response.Status);
     }
