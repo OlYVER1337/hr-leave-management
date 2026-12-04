@@ -24,6 +24,21 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void GetMyLeaveRequests_UsesOptionalStatusAndLimit()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetMyLeaveRequests));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("status", parameters[0].Name);
+        Assert.Equal(typeof(string), parameters[0].ParameterType);
+        Assert.True(parameters[0].IsOptional);
+        Assert.Equal("limit", parameters[1].Name);
+        Assert.Equal(typeof(int), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+    }
+
+    [Fact]
     public void ProposeCreateLeaveRequest_UsesCanonicalLeaveTypeCodeParameter()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
@@ -51,7 +66,7 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
-    public void ExposesOnlyTheFiveApprovedLeaveTools()
+    public void ExposesOnlyTheSixApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
@@ -66,6 +81,7 @@ public sealed class LeaveAgentToolsTests
                 "check_my_leave_window",
                 "check_working_day_calendar",
                 "get_my_balances",
+                "get_my_leave_requests",
                 "get_today",
                 "propose_create_leave_request"
             },
