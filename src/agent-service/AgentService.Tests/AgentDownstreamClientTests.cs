@@ -56,10 +56,11 @@ public sealed class AgentDownstreamClientTests
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
         using var httpClient = CreateHttpClient(handler);
+        handler.TotalCountHeader = 8;
         var service = CreateService(httpClient);
 
         var result = await service.SearchEmployeeLeaveRequestsAsync(
-            "Nguyễn Văn B", null, 5, CancellationToken.None);
+            "Nguyễn Văn B", null, null, null, null, 5, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
@@ -67,6 +68,8 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("Nguyễn Văn B", root.GetProperty("employee").GetProperty("fullName").GetString());
         Assert.Equal("Employee001", root.GetProperty("employee").GetProperty("code").GetString());
         Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
+        Assert.Equal(8, root.GetProperty("totalCount").GetInt32());
+        Assert.True(root.GetProperty("mayHaveMore").GetBoolean());
         Assert.Equal(leaveRequestId, root.GetProperty("requests")[0].GetProperty("id").GetGuid());
         Assert.Equal(
             new[]
@@ -76,6 +79,65 @@ public sealed class AgentDownstreamClientTests
                 "/api/v1/leave-types?authoritative=true"
             },
             handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_AppliesStatusTypeAndDateFiltersAndCapsResults()
+    {
+        var employeeId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/employees" => JsonResponse(
+                    $"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyễn Văn B"}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests" => JsonResponse(
+                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-07","totalDays":2,"reason":"Nghỉ ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        handler.TotalCountHeader = 37;
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", "Pending", "SICK", "2026-12-01", "2026-12-31", 10, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(37, root.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
+        Assert.True(root.GetProperty("mayHaveMore").GetBoolean());
+        Assert.Equal("Pending", root.GetProperty("filters").GetProperty("status").GetString());
+        Assert.Equal("SICK", root.GetProperty("filters").GetProperty("leaveType").GetString());
+        Assert.Equal("2026-12-01", root.GetProperty("filters").GetProperty("from").GetString());
+        Assert.Equal("2026-12-31", root.GetProperty("filters").GetProperty("to").GetString());
+        Assert.Equal(
+            $"/api/v1/leave-requests?page=1&pageSize=10&employeeId={employeeId:D}&status=Pending&leaveTypeId=2&from=2026-12-01&to=2026-12-31",
+            handler.RequestedPathAndQueries[2]);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_RejectsInvalidDateRangeAndLimitBeforeCallingServices()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi dịch vụ khi bộ lọc không hợp lệ."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var invalidDate = JsonDocument.Parse(await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, null, "2026-02-30", null, 10, CancellationToken.None));
+        Assert.Equal("invalid_date_range", invalidDate.RootElement.GetProperty("code").GetString());
+
+        using var excessiveRange = JsonDocument.Parse(await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, null, "2026-01-01", "2027-01-02", 10, CancellationToken.None));
+        Assert.Equal("invalid_date_range", excessiveRange.RootElement.GetProperty("code").GetString());
+
+        using var excessiveLimit = JsonDocument.Parse(await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, null, null, null, 21, CancellationToken.None));
+        Assert.Equal("invalid_limit", excessiveLimit.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
     }
 
     [Fact]
@@ -105,7 +167,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.SearchEmployeeLeaveRequestsAsync(
-            "Nguyễn Văn B", null, 10, CancellationToken.None);
+            "Nguyễn Văn B", null, null, null, null, 10, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
@@ -129,7 +191,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.SearchEmployeeLeaveRequestsAsync(
-            "Nguyễn Văn B", null, 10, CancellationToken.None);
+            "Nguyễn Văn B", null, null, null, null, 10, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ambiguous", json.RootElement.GetProperty("status").GetString());
@@ -1149,6 +1211,8 @@ public sealed class AgentDownstreamClientTests
 
         public List<string> RequestedPathAndQueries { get; } = [];
 
+        public int? TotalCountHeader { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -1173,7 +1237,12 @@ public sealed class AgentDownstreamClientTests
                 PendingActionBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             }
 
-            return await send(request, cancellationToken);
+            var response = await send(request, cancellationToken);
+            if (request.RequestUri?.AbsolutePath == "/api/v1/leave-requests" && TotalCountHeader.HasValue)
+                response.Headers.TryAddWithoutValidation(
+                    "X-Total-Count",
+                    TotalCountHeader.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return response;
         }
     }
 
