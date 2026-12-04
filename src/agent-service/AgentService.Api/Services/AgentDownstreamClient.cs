@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
+using System.Text;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AgentService.Application;
@@ -148,14 +149,22 @@ public sealed class AgentDownstreamClient(
         if (!TryGetAuthorization(out var authorization))
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
 
-        using var employeeRequest = AgentHttpRequest.Create(
-            HttpMethod.Get,
-            $"/api/v1/employees?page=1&pageSize=100&search={Uri.EscapeDataString(query)}&sortBy=fullName&sortDirection=asc",
-            authorization);
-        var (employeeMatches, employeeError) = await SendJsonAsync<AgentEmployeeSearchResult[]>(
-            AgentHttpClients.Hr, employeeRequest, cancellationToken);
-        if (employeeError is not null)
-            return ReadErrorMessage(employeeError, "Không thể tìm nhân viên trong phạm vi quyền hiện tại.");
+        AgentEmployeeSearchResult[] matches = [];
+        foreach (var searchTerm in new[] { query, RemoveSearchDiacritics(query) }.Distinct(StringComparer.Ordinal))
+        {
+            using var employeeRequest = AgentHttpRequest.Create(
+                HttpMethod.Get,
+                $"/api/v1/employees?page=1&pageSize=100&search={Uri.EscapeDataString(searchTerm)}&sortBy=fullName&sortDirection=asc",
+                authorization);
+            var (employeeMatches, employeeError) = await SendJsonAsync<AgentEmployeeSearchResult[]>(
+                AgentHttpClients.Hr, employeeRequest, cancellationToken);
+            if (employeeError is not null)
+                return ReadErrorMessage(employeeError, "Không thể tìm nhân viên trong phạm vi quyền hiện tại.");
+
+            matches = employeeMatches ?? [];
+            if (matches.Length > 0)
+                break;
+        }
 
         var matches = employeeMatches ?? [];
         if (matches.Length == 0)
@@ -1140,6 +1149,18 @@ public sealed class AgentDownstreamClient(
             logger.LogWarning(exception, "Downstream service {ClientName} returned invalid JSON.", clientName);
             return (null, Error("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ."));
         }
+    }
+
+    private static string RemoveSearchDiacritics(string value)
+    {
+        var decomposed = value.Normalize(NormalizationForm.FormD);
+        var characters = decomposed
+            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+            .ToArray();
+        return new string(characters)
+            .Replace('đ', 'd')
+            .Replace('Đ', 'D')
+            .Normalize(NormalizationForm.FormC);
     }
 
     private static bool TryParseIsoDate(string? value, out DateOnly date) =>
