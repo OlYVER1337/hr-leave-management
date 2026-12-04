@@ -39,6 +39,20 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void ProposeCancelLeaveRequest_UsesLeaveRequestIdAndOptionalNote()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCancelLeaveRequest));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("leaveRequestId", parameters[0].Name);
+        Assert.Equal(typeof(string), parameters[0].ParameterType);
+        Assert.Equal("note", parameters[1].Name);
+        Assert.Equal(typeof(string), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+    }
+
+    [Fact]
     public void ProposeCreateLeaveRequest_UsesCanonicalLeaveTypeCodeParameter()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
