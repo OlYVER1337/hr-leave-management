@@ -131,7 +131,8 @@ public sealed class AgentDownstreamClient(
             return JsonSerializer.Serialize(new
             {
                 status = "ok",
-                count = 0,
+                returnedCount = 0,
+                limit,
                 message = statusFilter is null
                     ? "Bạn chưa có đơn nghỉ phép nào."
                     : $"Bạn chưa có đơn nghỉ phép ở trạng thái {statusFilter}."
@@ -183,7 +184,8 @@ public sealed class AgentDownstreamClient(
         return JsonSerializer.Serialize(new
         {
             status = "ok",
-            count = formattedRequests.Count,
+            returnedCount = formattedRequests.Count,
+            limit,
             requests = formattedRequests
         }, AgentHttpRequest.JsonOptions);
     }
