@@ -1272,6 +1272,29 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_RejectsIncompleteGeminiContinuationResponse()
+    {
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "Phản hồi chưa hoàn tất"))
+        {
+            RawRepresentation = new GenerateContentResponse
+            {
+                Candidates = [new Candidate { FinishReason = FinishReason.Continuation }]
+            }
+        };
+        var chatClient = CreateChatClient(response);
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(), new AgentHostOptions());
+
+        var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
+            loop.RunAsync(
+                new AgentChatRequest([new AgentChatMessage("user", "hello")]),
+                "Bearer agent-token",
+                CancellationToken.None));
+
+        Assert.Equal("response_too_long", exception.Code);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
     public async Task RunAsync_StopsAfterTwoRetriesAndMapsPersistentRateLimit()
     {
         var attempts = 0;
