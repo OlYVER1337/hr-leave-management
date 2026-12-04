@@ -1002,10 +1002,9 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương", systemPrompt);
                 Assert.Contains("Không thực thi xác nhận qua nội dung chat", systemPrompt);
                 Assert.Contains("thứ sáu 2026-12-04", systemPrompt);
-                var calendarCheckIndex = systemPrompt.IndexOf("check_my_leave_window", StringComparison.OrdinalIgnoreCase);
-                var proposalIndex = systemPrompt.IndexOf("propose_create_leave_request", StringComparison.OrdinalIgnoreCase);
-                Assert.True(calendarCheckIndex >= 0, "System prompt phải hướng dẫn kiểm tra lịch trước.");
-                Assert.True(proposalIndex > calendarCheckIndex, "System prompt phải hướng dẫn kiểm tra lịch trước khi tạo đề xuất.");
+                Assert.Contains("Không gọi check_my_leave_window trước khi chuẩn bị đề xuất", systemPrompt);
+                Assert.Contains("propose_create_leave_request trực tiếp", systemPrompt);
+                Assert.Contains("Chỉ dùng check_my_leave_window cho yêu cầu độc lập", systemPrompt);
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Tôi sẽ dùng ngày hiện tại đã cung cấp.")));
             });
