@@ -83,6 +83,7 @@ public sealed class PendingAgentActionsController(
     }
 
     [HttpGet("{id:guid}/idempotency")]
+    [Authorize(Policy = AgentPolicies.CreateLeave)]
     public async Task<ActionResult<AgentActionIdempotencyResponse>> GetExecutingActionForIdempotency(
         Guid id,
         CancellationToken cancellationToken)
