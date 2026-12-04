@@ -156,15 +156,6 @@ public sealed class AgentDownstreamClient(
         return $"Năm {requestedYear}, số dư phép của bạn: {string.Join("; ", lines)}.";
     }
 
-    public Task<string> ProposeCreateLeaveActionAsync(
-        string leaveTypeCode,
-        string startDateText,
-        string endDateText,
-        string reason,
-        CancellationToken cancellationToken) =>
-        ProposeCreateLeaveActionAsync(
-            leaveTypeCode, startDateText, workingDays: null, endDateText, reason, cancellationToken);
-
     public async Task<string> ProposeCreateLeaveActionAsync(
         string leaveTypeCode,
         string startDateText,
