@@ -154,6 +154,7 @@ public sealed class LeaveAgentToolsTests
                 "get_hr_holidays",
                 "get_leave_policies",
                 "get_leave_request_details",
+                "get_leave_request_summary",
                 "get_my_balances",
                 "get_my_leave_calendar",
                 "get_my_leave_requests",
