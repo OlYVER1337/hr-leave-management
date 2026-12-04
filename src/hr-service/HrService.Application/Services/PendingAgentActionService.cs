@@ -202,6 +202,15 @@ public sealed class PendingAgentActionService(
             cancellationToken);
         if (action is not null)
         {
+            var hasPermission = action.ActionType switch
+            {
+                LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
+                LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+                _ => false
+            };
+            if (!hasPermission)
+                throw new ForbiddenException("The assistant does not have permission to execute this action.");
+
             return new AgentActionExecutionClaimResponse(
                 action.Id,
                 action.ActionType,
