@@ -166,7 +166,6 @@ public sealed class AgentDownstreamClient(
                 break;
         }
 
-        var matches = employeeMatches ?? [];
         if (matches.Length == 0)
         {
             return JsonSerializer.Serialize(new
@@ -176,8 +175,9 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
+        var normalizedQuery = RemoveSearchDiacritics(query);
         var exactMatches = matches.Where(item =>
-            string.Equals(item.FullName, query, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(RemoveSearchDiacritics(item.FullName), normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(item.Code, query, StringComparison.OrdinalIgnoreCase)).ToArray();
         var employee = exactMatches.Length == 1
             ? exactMatches[0]
