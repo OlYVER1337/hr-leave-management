@@ -165,10 +165,8 @@ public sealed class LeaveAgentToolsTests
                 "check_my_leave_window",
                 "check_working_day_calendar",
                 "get_hr_holidays",
-                "get_leave_policies",
                 "get_leave_request_details",
                 "get_leave_request_summary",
-                "search_employee_leave_requests",
                 "get_my_balances",
                 "get_my_leave_calendar",
                 "get_my_leave_requests",
@@ -176,7 +174,8 @@ public sealed class LeaveAgentToolsTests
                 "get_today",
                 "propose_cancel_leave_request",
                 "propose_create_leave_request",
-                "propose_leave_decision"
+                "propose_leave_decision",
+                "search_employee_leave_requests"
             },
             toolNames);
         Assert.DoesNotContain("find_leave_type", toolNames);
