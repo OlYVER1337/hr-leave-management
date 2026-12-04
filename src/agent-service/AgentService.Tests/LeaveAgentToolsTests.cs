@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Reflection;
 using AgentService.Api.Services;
 using ModelContextProtocol.Server;
@@ -71,7 +72,7 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
-    public void SearchEmployeeLeaveRequests_UsesEmployeeQueryAndOptionalFilters()
+    public void SearchEmployeeLeaveRequests_RequiresOneFilterAndCapsDefaultResults()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.SearchEmployeeLeaveRequests));
         Assert.NotNull(method);
