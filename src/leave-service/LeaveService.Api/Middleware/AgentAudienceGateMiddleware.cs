@@ -67,11 +67,21 @@ public sealed class AgentAudienceGateMiddleware(
         (HttpMethods.IsGet(method) &&
          (path.Equals("/api/v1/leave-balances/mine", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests/mine", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/calendar", StringComparison.OrdinalIgnoreCase))) ||
+          path.Equals("/api/v1/leave-requests/calendar", StringComparison.OrdinalIgnoreCase) ||
+          IsLeaveRequestDetailsPath(path))) ||
         (HttpMethods.IsPost(method) &&
          (path.Equals("/api/v1/leave-requests/check-window", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests/validate", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase)));
+
+    private static bool IsLeaveRequestDetailsPath(PathString path)
+    {
+        if (!path.StartsWithSegments("/api/v1/leave-requests", out var remainder))
+            return false;
+
+        return Guid.TryParse(remainder.Value?.Trim('/'), out var requestId) &&
+               requestId != Guid.Empty;
+    }
 
     private static async Task WriteProblemAsync(HttpContext context, int statusCode, string detail)
     {
