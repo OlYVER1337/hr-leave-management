@@ -24,6 +24,17 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.GetMyLeaveRequestsAsync(status, limit, cancellationToken);
 
+    [McpServerTool(Name = "propose_cancel_leave_request")]
+    [Description(
+        "Chuẩn bị đề xuất hủy một đơn nghỉ của chính nhân viên đang đăng nhập. " +
+        "Bắt buộc dùng ID nhận từ get_my_leave_requests và xác minh lại thông tin/trạng thái đơn với Leave Service. " +
+        "Chỉ đơn Pending mới được đề xuất hủy. Công cụ chỉ tạo đề xuất chờ xác nhận, không hủy đơn; người dùng phải bấm nút xác nhận trên thẻ.") ]
+    public Task<string> ProposeCancelLeaveRequest(
+        [Description("ID nội bộ của đúng đơn nghỉ lấy từ kết quả get_my_leave_requests; không tự tạo ID.")] string leaveRequestId,
+        [Description("Lý do hủy nếu người dùng cung cấp; có thể bỏ trống.")] string? note = null,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.ProposeCancelLeaveRequestAsync(leaveRequestId, note, cancellationToken);
+
     [McpServerTool(Name = "get_my_balances")]
     [Description("Đọc số dư của các loại nghỉ có quota theo chính sách HR, bao gồm nghỉ ốm (SICK) nếu HR có cấu hình. Khi hỏi số ngày còn lại của SICK/ANNUAL, phải dùng kết quả thực tế; không suy luận SICK không có quota. UNPAID không trừ số dư. Bỏ qua year nếu người dùng hỏi năm nay hoặc không nêu năm. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0.")]
     public Task<string> GetMyBalances(
