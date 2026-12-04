@@ -13,7 +13,8 @@ public sealed record AgentPendingActionCard(
     Guid Id,
     string Summary,
     DateTime ExpiresAtUtc,
-    string Status);
+    string Status,
+    string ActionType = "LEAVE_CREATE");
 
 public sealed record AgentExecuteResponse(Guid ActionId, Guid? LeaveRequestId, string Status);
 
