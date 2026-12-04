@@ -233,6 +233,14 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
                     }
 
+                    if (call.Name == "propose_create_leave_request" &&
+                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
+                    {
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(overlapMessage));
+                    }
+
                     if (call.Name == "propose_create_leave_request")
                     {
                         logger.LogError("The proposal tool returned an invalid response.");
