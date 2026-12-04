@@ -165,6 +165,7 @@ public sealed class LeaveAgentToolsTests
                 "check_my_leave_window",
                 "check_working_day_calendar",
                 "get_hr_holidays",
+                "get_leave_policies",
                 "get_leave_request_details",
                 "get_leave_request_summary",
                 "get_my_balances",
