@@ -47,20 +47,22 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "propose_create_leave_request")]
     [Description(
-        "Chuẩn bị đề xuất nghỉ phép khi đã xác định được loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do từ toàn bộ hội thoại. " +
-        "Suy luận loại nghỉ từ ngữ cảnh/lý do khi đủ rõ (ví dụ nghỉ vì ốm là nghỉ ốm); hỏi lại chỉ khi loại nghỉ còn mơ hồ. " +
-        "Gọi check_my_leave_window trước khi gọi công cụ này. " +
-        "Truyền mã loại nghỉ chuẩn của HR: ANNUAL, SICK hoặc UNPAID; không truyền tên hiển thị. Backend sẽ xác thực mã với danh mục loại nghỉ đang hoạt động và kiểm tra quyền, số dư, ngày làm việc, đơn trùng. " +
+        "Chuẩn bị đề xuất nghỉ phép khi đã xác định được loại nghỉ, ngày bắt đầu, số ngày làm việc hoặc ngày kết thúc và lý do từ toàn bộ hội thoại. " +
+        "Suy luận loại nghỉ từ ngữ cảnh/lý do khi đủ rõ (ví dụ nghỉ vì ốm là SICK); hỏi lại chỉ khi loại nghỉ còn mơ hồ. " +
+        "Truyền mã loại nghỉ chuẩn ANNUAL, SICK hoặc UNPAID; không truyền tên hiển thị. Chọn đúng một: workingDays khi người dùng nêu số ngày làm việc, hoặc endDate khi người dùng nêu ngày kết thúc. " +
+        "Công cụ tự kiểm tra lịch HR, ngày làm việc, đơn trùng, số dư và quy tắc nghiệp vụ; không cần gọi check_my_leave_window trước. " +
         "Công cụ chỉ tạo đề xuất chờ xác nhận, KHÔNG tạo đơn nghỉ thật. Người dùng phải xác nhận bằng nút trên thẻ.")]
     public Task<string> ProposeCreateLeaveRequest(
-        [Description("Mã loại nghỉ chuẩn được suy luận từ hội thoại: ANNUAL (phép năm), SICK (nghỉ ốm), UNPAID (nghỉ không lương).")] string leaveTypeCode,
-        [Description("Ngày bắt đầu theo định dạng ISO yyyy-MM-dd đã được kiểm tra.")] string startDate,
-        [Description("Ngày kết thúc theo định dạng ISO yyyy-MM-dd đã được kiểm tra.")] string endDate,
+        [Description("Mã loại nghỉ chuẩn: ANNUAL, SICK hoặc UNPAID.")] string leaveTypeCode,
+        [Description("Ngày bắt đầu theo định dạng ISO yyyy-MM-dd.")] string startDate,
         [Description("Lý do nghỉ do người dùng cung cấp.")] string reason,
+        [Description("Số ngày làm việc người dùng muốn nghỉ; chỉ truyền khi người dùng nêu thời lượng thay vì ngày kết thúc.")] int? workingDays = null,
+        [Description("Ngày kết thúc theo định dạng ISO yyyy-MM-dd; chỉ truyền khi người dùng nêu ngày kết thúc, không truyền cùng workingDays.")] string? endDate = null,
         CancellationToken cancellationToken = default) =>
         downstreamClient.ProposeCreateLeaveActionAsync(
             leaveTypeCode,
             startDate,
+            workingDays,
             endDate,
             reason,
             cancellationToken);
