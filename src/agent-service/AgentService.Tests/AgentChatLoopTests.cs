@@ -603,13 +603,14 @@ public sealed class AgentChatLoopTests
         var proposalCalls = 0;
         const string actionId = "674faee8-c0c8-41d6-bc75-f427458c983d";
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeCode, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string reason, int? workingDays, string? endDate) =>
             {
                 proposalCalls++;
                 Assert.Equal("ANNUAL", leaveTypeCode);
                 Assert.Equal("ngày mai", startDate);
-                Assert.Equal("10/12", endDate);
                 Assert.Equal("bị ốm", reason);
+                Assert.Null(workingDays);
+                Assert.Equal("10/12", endDate);
                 return """
                     {
                       "status":"awaiting_confirmation",
@@ -628,8 +629,9 @@ public sealed class AgentChatLoopTests
             {
                 ["leaveTypeCode"] = "ANNUAL",
                 ["startDate"] = "ngày mai",
-                ["endDate"] = "10/12",
-                ["reason"] = "bị ốm"
+                ["reason"] = "bị ốm",
+                ["workingDays"] = null,
+                ["endDate"] = "10/12"
             })));
         var loop = CreateLoop(
             chatClient.Object,
@@ -863,32 +865,36 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_ReturnsConfirmedLeaveOverlapBeforePreparingProposal()
+    public async Task RunAsync_FormatsOverlapReturnedByProposalWithoutAnotherModelTurn()
     {
         const string windowPayload = """{"status":"ok","startDate":"2026-12-14","endDate":"2026-12-28","workingDays":10,"workingDaysByYear":{"2026":10},"returnDate":"2026-12-29","nonWorkingDays":[],"overlapping":[{"startDate":"2026-12-16","endDate":"2026-12-18","status":"Pending"}]}""";
-        var windowTool = AIFunctionFactory.Create(
-            (string startDate, int? workingDays, string? endDate) => windowPayload,
-            "check_my_leave_window");
         var proposalCalls = 0;
         var proposalTool = AIFunctionFactory.Create(
-            (string leaveTypeCode, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string reason, int? workingDays, string? endDate) =>
             {
                 proposalCalls++;
-                return """{"status":"awaiting_confirmation"}""";
+                Assert.Equal("SICK", leaveTypeCode);
+                Assert.Equal("2026-12-14", startDate);
+                Assert.Equal("Bị ốm", reason);
+                Assert.Equal(10, workingDays);
+                Assert.Null(endDate);
+                return windowPayload;
             },
             "propose_create_leave_request");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
-            "window-call",
-            "check_my_leave_window",
+            "proposal-call",
+            "propose_create_leave_request",
             new Dictionary<string, object?>
             {
+                ["leaveTypeCode"] = "SICK",
                 ["startDate"] = "2026-12-14",
+                ["reason"] = "Bị ốm",
                 ["workingDays"] = 10,
                 ["endDate"] = null
             })));
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(windowTool, proposalTool),
+            new FakeMcpSessionFactory(proposalTool),
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
@@ -901,7 +907,7 @@ public sealed class AgentChatLoopTests
         Assert.Contains("28/12/2026", result.Text);
         Assert.Contains("16/12/2026", result.Text);
         Assert.Contains("đang chờ duyệt", result.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, proposalCalls);
+        Assert.Equal(1, proposalCalls);
         Assert.Single(chatClient.Invocations);
     }
 
