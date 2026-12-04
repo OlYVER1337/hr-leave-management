@@ -4,6 +4,7 @@ using System.Text.Json;
 using AgentService.Api.Services;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
+using Google.GenAI.Types;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -1567,6 +1568,9 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, options, _) =>
             {
                 Assert.Equal(0.35f, options.Temperature);
+                var rawConfig = Assert.IsType<GenerateContentConfig>(
+                    options.RawRepresentationFactory?.Invoke(chatClient.Object));
+                Assert.False(rawConfig.AutomaticContinuation);
                 responseCount++;
                 return Task.FromResult(responseCount == 1
                     ? new ChatResponse(CreateToolCall(
