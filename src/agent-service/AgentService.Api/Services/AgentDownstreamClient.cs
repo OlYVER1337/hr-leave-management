@@ -134,8 +134,20 @@ public sealed class AgentDownstreamClient(
             return ReadErrorMessage(leaveTypesError, "Không thể tra cứu danh mục loại nghỉ lúc này. Vui lòng thử lại.");
 
         var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
-        if (result.Any(item => !leaveTypeNames.ContainsKey(item.LeaveTypeId)))
-            return "Không thể xác định tên loại nghỉ cho số dư.";
+        foreach (var leaveTypeId in result.Select(item => item.LeaveTypeId).Distinct())
+        {
+            if (leaveTypeNames.ContainsKey(leaveTypeId))
+                continue;
+
+            var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
+                leaveTypeId, authorization, cancellationToken);
+            if (leaveTypeError is not null)
+                return ReadErrorMessage(leaveTypeError, "Không thể xác định tên loại nghỉ cho số dư.");
+            if (leaveType is null || leaveType.Id != leaveTypeId || string.IsNullOrWhiteSpace(leaveType.Name))
+                return "Không thể xác định tên loại nghỉ cho số dư.";
+
+            leaveTypeNames[leaveTypeId] = leaveType.Name;
+        }
 
         var lines = result.Select(item =>
             $"{leaveTypeNames[item.LeaveTypeId]}: còn {FormatBalance(item.Available)} ngày " +
@@ -340,6 +352,21 @@ public sealed class AgentDownstreamClient(
             .Where(item => item.IsActive)
             .OrderBy(item => item.Id)
             .ToArray(), null);
+    }
+
+    private async Task<(AgentLeaveType? Value, string? Error)> GetLeaveTypeByIdAsync(
+        int leaveTypeId,
+        string authorization,
+        CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(
+            HttpMethod.Get,
+            $"/api/v1/leave-types/{leaveTypeId}?authoritative=true",
+            authorization);
+        return await SendJsonAsync<AgentLeaveType>(
+            AgentHttpClients.Hr,
+            request,
+            cancellationToken);
     }
 
     private static AgentLeaveType[] FindLeaveTypesByCode(
