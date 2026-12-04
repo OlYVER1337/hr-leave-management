@@ -117,7 +117,9 @@ public sealed class AgentChatLoop(
                 response.Usage?.CachedInputTokenCount,
                 response.Usage?.TotalTokenCount);
 
-            if (response.FinishReason == ChatFinishReason.Length)
+            if (response.FinishReason == ChatFinishReason.Length ||
+                response.RawRepresentation is GenerateContentResponse rawResponse &&
+                rawResponse.Candidates?.Any(candidate => candidate.FinishReason == FinishReason.Continuation) == true)
             {
                 throw new AgentChatLoopException(
                     "response_too_long",
