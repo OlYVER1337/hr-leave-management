@@ -82,6 +82,7 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal("fromDate", parameters[3].Name);
         Assert.Equal("toDate", parameters[4].Name);
         Assert.Equal("limit", parameters[5].Name);
+        Assert.Equal(10, parameters[5].DefaultValue);
         Assert.All(parameters.Skip(1).Take(5), parameter => Assert.True(parameter.IsOptional));
         Assert.Equal(typeof(string), parameters[2].ParameterType);
         Assert.Equal(typeof(string), parameters[3].ParameterType);
