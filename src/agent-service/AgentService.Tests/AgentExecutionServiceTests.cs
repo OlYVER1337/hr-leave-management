@@ -60,6 +60,164 @@ public sealed class AgentExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CancelsOwnPendingLeaveAndRecordsHttp200()
+    {
+        var actionId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var resultRecorded = false;
+        var factory = new StubHttpClientFactory(async (clientName, request, cancellationToken) =>
+        {
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/execution/claim", StringComparison.Ordinal))
+                return CancelClaimResponse(actionId, leaveRequestId);
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}" &&
+                request.Method == HttpMethod.Get)
+                return JsonResponse(HttpStatusCode.OK, new { id = leaveRequestId, status = 0 });
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}/cancel")
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Assert.Equal("Đổi kế hoạch", body.RootElement.GetProperty("note").GetString());
+                return JsonResponse(HttpStatusCode.OK, new { id = leaveRequestId });
+            }
+
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/result", StringComparison.Ordinal))
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Assert.True(body.RootElement.GetProperty("succeeded").GetBoolean());
+                Assert.False(body.RootElement.GetProperty("outcomeUnknown").GetBoolean());
+                Assert.Equal(200, body.RootElement.GetProperty("resultCode").GetInt32());
+                Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("leaveRequestId").ValueKind);
+                resultRecorded = true;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {clientName} {request.RequestUri}");
+        });
+
+        var result = await CreateService(factory).ExecuteAsync(
+            actionId, "Bearer test-agent-token", CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, result.StatusCode);
+        Assert.Equal("succeeded", result.Response?.Status);
+        Assert.Null(result.Response?.LeaveRequestId);
+        Assert.True(resultRecorded);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReconcilesTimedOutCancellationBeforeRetryingIt()
+    {
+        var actionId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var claimCount = 0;
+        var leaveCancelCalls = 0;
+        var unknownRecorded = false;
+        var successRecorded = false;
+        var factory = new StubHttpClientFactory(async (clientName, request, cancellationToken) =>
+        {
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/execution/claim", StringComparison.Ordinal))
+            {
+                claimCount++;
+                return CancelClaimResponse(actionId, leaveRequestId);
+            }
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}" &&
+                request.Method == HttpMethod.Get)
+            {
+                var currentStatus = claimCount == 1 ? 0 : 3;
+                return JsonResponse(HttpStatusCode.OK, new { id = leaveRequestId, status = currentStatus });
+            }
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}/cancel")
+            {
+                leaveCancelCalls++;
+                throw new TaskCanceledException("timeout after cancellation may have committed");
+            }
+
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/result", StringComparison.Ordinal))
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                var succeeded = body.RootElement.GetProperty("succeeded").GetBoolean();
+                if (succeeded)
+                {
+                    Assert.False(body.RootElement.GetProperty("outcomeUnknown").GetBoolean());
+                    Assert.Equal(200, body.RootElement.GetProperty("resultCode").GetInt32());
+                    successRecorded = true;
+                }
+                else
+                {
+                    Assert.True(body.RootElement.GetProperty("outcomeUnknown").GetBoolean());
+                    Assert.Equal(504, body.RootElement.GetProperty("resultCode").GetInt32());
+                    unknownRecorded = true;
+                }
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {clientName} {request.RequestUri}");
+        });
+        var service = CreateService(factory);
+
+        var first = await service.ExecuteAsync(actionId, "Bearer test-agent-token", CancellationToken.None);
+        var second = await service.ExecuteAsync(actionId, "Bearer test-agent-token", CancellationToken.None);
+
+        Assert.Equal("leave_result_unknown", first.ErrorCode);
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, first.StatusCode);
+        Assert.Equal(StatusCodes.Status200OK, second.StatusCode);
+        Assert.Equal(2, claimCount);
+        Assert.Equal(1, leaveCancelCalls);
+        Assert.True(unknownRecorded);
+        Assert.True(successRecorded);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DoesNotCancelLeaveThatIsNoLongerPending()
+    {
+        var actionId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var cancelCalled = false;
+        var factory = new StubHttpClientFactory(async (clientName, request, cancellationToken) =>
+        {
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/execution/claim", StringComparison.Ordinal))
+                return CancelClaimResponse(actionId, leaveRequestId);
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}")
+                return JsonResponse(HttpStatusCode.OK, new { id = leaveRequestId, status = 1 });
+
+            if (clientName == "AgentLeave" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/cancel", StringComparison.Ordinal))
+                cancelCalled = true;
+
+            if (clientName == "AgentHr" &&
+                request.RequestUri!.AbsolutePath.EndsWith("/result", StringComparison.Ordinal))
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                Assert.False(body.RootElement.GetProperty("succeeded").GetBoolean());
+                Assert.Equal(409, body.RootElement.GetProperty("resultCode").GetInt32());
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {clientName} {request.RequestUri}");
+        });
+
+        var result = await CreateService(factory).ExecuteAsync(
+            actionId, "Bearer test-agent-token", CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status409Conflict, result.StatusCode);
+        Assert.Equal("leave_cancellation_rejected", result.ErrorCode);
+        Assert.False(cancelCalled);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_TreatsClaimTimeoutAsUnknownWithoutCallingLeave()
     {
         var factory = new StubHttpClientFactory((clientName, request, _) =>
@@ -250,6 +408,23 @@ public sealed class AgentExecutionServiceTests
         {
             Id = actionId,
             ActionType = "LEAVE_CREATE",
+            Payload = payload,
+            Status = "claimed",
+            LeaveRequestId = (Guid?)null
+        });
+    }
+
+    private static HttpResponseMessage CancelClaimResponse(Guid actionId, Guid leaveRequestId)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            LeaveRequestId = leaveRequestId,
+            Note = "Đổi kế hoạch"
+        });
+        return JsonResponse(HttpStatusCode.OK, new
+        {
+            Id = actionId,
+            ActionType = "LEAVE_CANCEL",
             Payload = payload,
             Status = "claimed",
             LeaveRequestId = (Guid?)null
