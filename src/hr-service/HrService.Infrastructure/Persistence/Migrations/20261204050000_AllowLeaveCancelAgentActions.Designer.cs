@@ -9,7 +9,7 @@ namespace HrService.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(HrDbContext))]
 [Migration("20261204050000_AllowLeaveCancelAgentActions")]
-public sealed partial class AddPendingAgentActionExecutionState
+public sealed partial class AllowLeaveCancelAgentActions
 {
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
