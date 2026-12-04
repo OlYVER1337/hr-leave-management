@@ -323,7 +323,7 @@ namespace HrService.Infrastructure.Persistence.Migrations
 
                     b.ToTable("PendingAgentActions", null, t =>
                         {
-                            t.HasCheckConstraint("CK_PendingAgentActions_ActionType", "[ActionType] = N'LEAVE_CREATE'");
+                            t.HasCheckConstraint("CK_PendingAgentActions_ActionType", "[ActionType] IN (N'LEAVE_CREATE', N'LEAVE_CANCEL')");
                         });
                 });
 
