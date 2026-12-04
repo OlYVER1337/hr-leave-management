@@ -16,6 +16,31 @@ public sealed class AgentDownstreamClientTests
         """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":3,"code":"UNPAID","name":"Nghỉ không lương","isPaid":false,"deductsBalance":false,"isActive":true}]""";
 
     [Fact]
+    public async Task GetLeaveRequestSummaryAsync_ReturnsCountsAndEffectiveScopes()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/leave-requests/summary"
+                ? JsonResponse("""{"pending":2,"approved":5,"total":11}""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"leaves.read","s":["All"]},{"p":"leaves.decide","s":["All"]}]""");
+
+        var result = await service.GetLeaveRequestSummaryAsync(CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(11, root.GetProperty("total").GetInt32());
+        Assert.Equal(2, root.GetProperty("pending").GetInt32());
+        Assert.Equal(5, root.GetProperty("approved").GetInt32());
+        Assert.Equal("All", root.GetProperty("readScope").GetString());
+        Assert.Equal("All", root.GetProperty("decisionScope").GetString());
+        Assert.Equal("/api/v1/leave-requests/summary", handler.FirstPathAndQuery);
+    }
+
+    [Fact]
     public async Task GetMyLeaveRequestsAsync_ReturnsOnlyOwnRequestDetailsAndNormalizesStatus()
     {
         const string requestId = "cbff2e26-cc55-43ce-83a9-bf3ea52d81b6";
@@ -969,19 +994,24 @@ public sealed class AgentDownstreamClientTests
         });
     }
 
-    private static AgentDownstreamClient CreateService(HttpClient httpClient, Guid? employeeId = null)
+    private static AgentDownstreamClient CreateService(
+        HttpClient httpClient,
+        Guid? employeeId = null,
+        string? permissionJson = null)
     {
         var accessor = new HttpContextAccessor
         {
             HttpContext = new DefaultHttpContext()
         };
         accessor.HttpContext.Request.Headers.Authorization = "Bearer test-agent-token";
+        var claims = new List<Claim>();
         if (employeeId.HasValue)
-        {
-            accessor.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, employeeId.Value.ToString())],
-                "test"));
-        }
+            claims.Add(new Claim(ClaimTypes.NameIdentifier, employeeId.Value.ToString()));
+        if (permissionJson is not null)
+            claims.Add(new Claim("perm", permissionJson));
+        if (claims.Count > 0)
+            accessor.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
+
         return new AgentDownstreamClient(
             accessor,
             new RecordingHttpClientFactory(httpClient),
