@@ -79,6 +79,43 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_RetriesWithoutVietnameseDiacritics()
+    {
+        var employeeId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) =>
+        {
+            var pathAndQuery = request.RequestUri!.PathAndQuery;
+            if (request.RequestUri.AbsolutePath == "/api/v1/employees")
+            {
+                return Task.FromResult(pathAndQuery.Contains("search=Nguyen%20Van%20B", StringComparison.Ordinal)
+                    ? JsonResponse($"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyen Van B"}]""")
+                    : JsonResponse("[]"));
+            }
+
+            return Task.FromResult(request.RequestUri.AbsolutePath switch
+            {
+                "/api/v1/leave-requests" => JsonResponse(
+                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-04","totalDays":1,"reason":"Ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            });
+        });
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, 10, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("Nguyen Van B", json.RootElement.GetProperty("employee").GetProperty("fullName").GetString());
+        Assert.Equal(4, handler.RequestedPathAndQueries.Count);
+        Assert.Contains(handler.RequestedPathAndQueries,
+            value => value.Contains("search=Nguyen%20Van%20B", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task SearchEmployeeLeaveRequestsAsync_AsksForClarificationWhenEmployeeNameIsAmbiguous()
     {
         var firstId = Guid.NewGuid();
