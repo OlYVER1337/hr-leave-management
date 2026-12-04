@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
+using Google.GenAI.Types;
 
 namespace AgentService.Api.Services;
 
@@ -62,7 +63,12 @@ public sealed class AgentChatLoop(
         {
             Tools = availableTools.Cast<AITool>().ToList(),
             MaxOutputTokens = 256,
-            Temperature = options.Temperature
+            Temperature = options.Temperature,
+            RawRepresentationFactory = _ => new GenerateContentConfig
+            {
+                // Agent xử lý giới hạn độ dài; không để SDK tự phát sinh request tiếp theo ngoài vòng lặp.
+                AutomaticContinuation = false
+            }
         };
 
         var attemptedProposalArguments = new HashSet<string>(StringComparer.Ordinal);
@@ -99,6 +105,17 @@ public sealed class AgentChatLoop(
                     iteration,
                     inferenceTimer.Elapsed.TotalMilliseconds);
             }
+
+            logger.LogInformation(
+                "Agent LLM usage: model={ModelId}, inputMessages={InputMessageCount}, inputCharacters={InputCharacters}, inputTokens={InputTokens}, outputTokens={OutputTokens}, reasoningTokens={ReasoningTokens}, cachedInputTokens={CachedInputTokens}, totalTokens={TotalTokens}.",
+                response.ModelId,
+                messages.Count,
+                messages.Sum(message => message.Text.Length),
+                response.Usage?.InputTokenCount,
+                response.Usage?.OutputTokenCount,
+                response.Usage?.ReasoningTokenCount,
+                response.Usage?.CachedInputTokenCount,
+                response.Usage?.TotalTokenCount);
 
             if (response.FinishReason == ChatFinishReason.Length)
             {
