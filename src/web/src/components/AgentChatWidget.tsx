@@ -325,7 +325,7 @@ export function AgentChatWidget() {
                             disabled={actingEntryId !== null}
                             onClick={() => void handleCancel(entry)}
                           >
-                            Hủy
+                            Bỏ đề xuất
                           </button>
                         </div>
                       )}
