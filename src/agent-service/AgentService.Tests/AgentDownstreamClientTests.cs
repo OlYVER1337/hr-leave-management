@@ -75,6 +75,34 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task GetMyBalancesSummaryAsync_ResolvesInactiveLeaveTypeForExistingBalance()
+    {
+        const string activeLeaveTypes =
+            """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":3,"code":"UNPAID","name":"Nghỉ không lương","isPaid":false,"deductsBalance":false,"isActive":true}]""";
+        const string inactiveSickLeaveType =
+            """{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":false}""";
+
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-balances/mine" => JsonResponse(
+                    """[{"leaveTypeId":2,"year":2026,"entitled":10,"used":0,"pending":6,"available":4}]"""),
+                "/api/v1/leave-types" => JsonResponse(activeLeaveTypes),
+                "/api/v1/leave-types/2" => JsonResponse(inactiveSickLeaveType),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyBalancesSummaryAsync(2026, CancellationToken.None);
+
+        Assert.Contains("Nghỉ ốm: còn 4 ngày", result);
+        Assert.Contains("được cấp 10", result);
+        Assert.Contains("đang chờ 6", result);
+        Assert.Contains("/api/v1/leave-types/2?authoritative=true", handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
     public void GetToday_ReturnsVietnameseLocalDateAndWeekday()
     {
         var service = CreateService(CreateHttpClient(new TestHandler((_, _) =>
