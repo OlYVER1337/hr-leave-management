@@ -339,6 +339,7 @@ public sealed class AgentChatLoop(
             "get_my_balances" or
             "get_leave_request_summary" or
             "get_my_leave_requests" or
+            "search_employee_leave_requests" or
             "get_leave_request_details" or
             "get_my_leave_calendar" or
             "get_hr_holidays" or
