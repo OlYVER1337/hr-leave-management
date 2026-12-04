@@ -170,7 +170,7 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
-                else if (call.Name == "propose_create_leave_request" &&
+                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request") &&
                          !attemptedProposalArguments.Add(JsonSerializer.Serialize(
                              call.Arguments.OrderBy(argument => argument.Key, StringComparer.Ordinal)
                                  .ToDictionary(argument => argument.Key, argument => argument.Value))))
@@ -232,12 +232,15 @@ public sealed class AgentChatLoop(
                     }
 
                     var resultText = AgentToolResultParser.ToResultText(toolResult);
-                    if (call.Name == "propose_create_leave_request" &&
+                    if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request") &&
                         AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction))
                     {
+                        var confirmationMessage = pendingAction.ActionType == "LEAVE_CANCEL"
+                            ? "Đề xuất hủy đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác."
+                            : "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.";
                         return new AgentChatResponse(
                             "awaiting_confirmation",
-                            "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            confirmationMessage,
                             pendingAction);
                     }
 
@@ -260,9 +263,9 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(overlapMessage));
                     }
 
-                    if (call.Name == "propose_create_leave_request")
+                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request")
                     {
-                        logger.LogError("The proposal tool returned an invalid response.");
+                        logger.LogError("The leave action proposal tool returned an invalid response.");
                         throw new AgentChatLoopException(
                             "invalid_proposal_response",
                             "Không thể xác minh kết quả chuẩn bị đơn nghỉ. Chưa tạo đơn.",
