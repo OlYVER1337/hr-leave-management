@@ -13,7 +13,6 @@ public sealed class AgentDownstreamClient(
     TimeProvider timeProvider,
     ILogger<AgentDownstreamClient> logger)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     public string GetToday()
     {
         var today = VietnameseDateContext.Today(timeProvider);
@@ -24,7 +23,7 @@ public sealed class AgentDownstreamClient(
             status = "ok",
             date = today,
             weekday
-        }, JsonOptions);
+        }, AgentHttpRequest.JsonOptions);
     }
 
     public Task<string> CheckMyLeaveWindowAsync(
@@ -78,7 +77,7 @@ public sealed class AgentDownstreamClient(
         if (!TryGetAuthorization(out var authorization))
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
 
-        using var request = CreateRequest(
+        using var request = AgentHttpRequest.Create(
             HttpMethod.Post,
             "/api/v1/leave-requests/check-window",
             authorization,
@@ -100,7 +99,7 @@ public sealed class AgentDownstreamClient(
             window.NonWorkingDays,
             window.ReturnDate,
             window.Overlapping
-        }, JsonOptions);
+        }, AgentHttpRequest.JsonOptions);
     }
 
     public async Task<string> GetMyBalancesSummaryAsync(int? year, CancellationToken cancellationToken)
@@ -112,7 +111,7 @@ public sealed class AgentDownstreamClient(
         if (!TryGetAuthorization(out var authorization))
             return "Không tìm thấy agent token hợp lệ.";
 
-        using var request = CreateRequest(
+        using var request = AgentHttpRequest.Create(
             HttpMethod.Get,
             $"/api/v1/leave-balances/mine?year={requestedYear}",
             authorization);
@@ -191,7 +190,7 @@ public sealed class AgentDownstreamClient(
                 code = "leave_type_not_found",
                 message = "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
                 availableTypes = (activeTypes ?? []).Select(item => item.Name)
-            }, JsonOptions);
+            }, AgentHttpRequest.JsonOptions);
         }
 
         if (matchingTypes.Length > 1)
@@ -202,11 +201,11 @@ public sealed class AgentDownstreamClient(
                 code = "ambiguous_leave_type",
                 message = "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
                 matches = matchingTypes.Select(item => item.Name)
-            }, JsonOptions);
+            }, AgentHttpRequest.JsonOptions);
         }
 
         var leaveType = matchingTypes[0];
-        using var validationRequest = CreateRequest(
+        using var validationRequest = AgentHttpRequest.Create(
             HttpMethod.Post,
             "/api/v1/leave-requests/validate",
             authorization,
@@ -220,7 +219,7 @@ public sealed class AgentDownstreamClient(
 
         var pendingRequest = new CreatePendingLeaveActionRequest(
             leaveType.Id, leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim());
-        using var pendingActionRequest = CreateRequest(
+        using var pendingActionRequest = AgentHttpRequest.Create(
             HttpMethod.Post, "/api/v1/agent-actions", authorization, pendingRequest);
         var (action, actionError) = await SendJsonAsync<PendingAgentActionResponse>(
             AgentHttpClients.Hr, pendingActionRequest, cancellationToken);
@@ -239,7 +238,7 @@ public sealed class AgentDownstreamClient(
                 leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim()),
             expiresAtUtc = action.ExpiresAtUtc,
             actionStatus = action.Status
-        }, JsonOptions);
+        }, AgentHttpRequest.JsonOptions);
     }
 
     private static string ReadErrorMessage(string error, string fallback)
@@ -295,7 +294,7 @@ public sealed class AgentDownstreamClient(
                 return (null, Error(errorCode, AgentErrorMapper.GetToolErrorMessage(errorCode)));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
+            var value = await response.Content.ReadFromJsonAsync<T>(AgentHttpRequest.JsonOptions, cancellationToken);
             return value is null
                 ? (null, Error("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ."))
                 : (value, null);
@@ -335,7 +334,7 @@ public sealed class AgentDownstreamClient(
         string authorization,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(
+        using var request = AgentHttpRequest.Create(
             HttpMethod.Get,
             "/api/v1/leave-types?authoritative=true",
             authorization);
@@ -359,7 +358,7 @@ public sealed class AgentDownstreamClient(
         string authorization,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(
+        using var request = AgentHttpRequest.Create(
             HttpMethod.Get,
             $"/api/v1/leave-types/{leaveTypeId}?authoritative=true",
             authorization);
@@ -384,22 +383,6 @@ public sealed class AgentDownstreamClient(
                string.Equals(header.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static HttpRequestMessage CreateRequest(
-        HttpMethod method,
-        string path,
-        string authorization,
-        object? body = null)
-    {
-        var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = AuthenticationHeaderValue.Parse(authorization);
-        if (body is not null)
-        {
-            request.Content = JsonContent.Create(body, options: JsonOptions);
-        }
-
-        return request;
-    }
-
     private static string? ReadProblemCode(string body)
     {
         try
@@ -422,7 +405,7 @@ public sealed class AgentDownstreamClient(
     }
 
     private static string Error(string code, string message) =>
-        JsonSerializer.Serialize(new { status = "error", code, message }, JsonOptions);
+        JsonSerializer.Serialize(new { status = "error", code, message }, AgentHttpRequest.JsonOptions);
 
     private sealed record AgentLeaveBalance(
         int LeaveTypeId,
