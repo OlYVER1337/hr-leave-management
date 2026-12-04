@@ -100,6 +100,40 @@ describe('AgentChatWidget', () => {
     expect(screen.queryByText(/leave-123/)).not.toBeInTheDocument();
   });
 
+  it('confirms a leave cancellation proposal with cancellation-specific labels', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'awaiting_confirmation',
+      text: 'Đề xuất hủy đơn nghỉ đã được chuẩn bị.',
+      pendingAction: {
+        id: 'cancel-action-1',
+        actionType: 'LEAVE_CANCEL',
+        summary: 'Hủy đơn nghỉ ốm từ ngày 07/12 đến ngày 08/12',
+        expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        status: 'Pending',
+      },
+    });
+    mocks.executeAgentAction.mockResolvedValue({
+      actionId: 'cancel-action-1',
+      leaveRequestId: null,
+      status: 'succeeded',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Hủy đơn nghỉ ốm');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByText('Đề xuất hủy đơn nghỉ')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xác nhận hủy đơn' }));
+
+    await waitFor(() => {
+      expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'cancel-action-1');
+      expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'cancel-action-1');
+    });
+    expect(await screen.findByText('Đã hủy đơn nghỉ thành công.')).toBeInTheDocument();
+  });
+
   it('does not execute a proposal when the user types confirmation in chat', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat
@@ -226,7 +260,7 @@ describe('AgentChatWidget', () => {
     await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
     await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Tôi muốn nghỉ');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
-    await user.click(await screen.findByRole('button', { name: 'Hủy' }));
+    await user.click(await screen.findByRole('button', { name: 'Bỏ đề xuất' }));
 
     await waitFor(() => expect(mocks.cancelAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-3'));
     expect(mocks.executeAgentAction).not.toHaveBeenCalled();
