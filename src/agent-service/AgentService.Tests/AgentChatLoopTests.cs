@@ -1143,7 +1143,7 @@ public sealed class AgentChatLoopTests
     [InlineData("Mã tham chiếu nội bộ: af9d5aeb-328e-4773-857c-bb0f7f8453ef", "thông tin kỹ thuật nội bộ")]
     [InlineData("Mã đơn là 123456", "thông tin kỹ thuật nội bộ")]
     [InlineData("Token: Bearer abc.def.ghi", "thông tin kỹ thuật nội bộ")]
-    [InlineData("JWT nội bộ: aaaabbbbcccc.ddddeeeeffff.gggghhhhiiii", "thông tin kỹ thuật nội bộ")]
+    [InlineData("JWT nội bộ: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c", "thông tin kỹ thuật nội bộ")]
     [InlineData("Thời điểm hết hạn: 2026-12-03T09:30:00Z", "thông tin kỹ thuật nội bộ")]
     [InlineData("Thời điểm hết hạn: 2026-12-03T09:30:00+07:00", "thông tin kỹ thuật nội bộ")]
     [InlineData("expiresAtUtc đang được trả về trong payload", "thông tin kỹ thuật nội bộ")]
@@ -1179,6 +1179,10 @@ public sealed class AgentChatLoopTests
     [InlineData("Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ và xác nhận nếu thông tin chính xác.")]
     [InlineData("Mã đơn là gì? Tôi có thể tìm thông tin này ở trang đơn nghỉ.")]
     [InlineData("Đơn nghỉ đang chờ duyệt chưa đồng nghĩa với việc đã được chấp thuận.")]
+    [InlineData("Bạn đã chọn [2, 3] ngày nghỉ phép cho hai khoảng thời gian.")]
+    [InlineData("Tài liệu AUTCON về lịch nghỉ phép vẫn còn hiệu lực.")]
+    [InlineData("Kết quả hợp lệ (valid) cho yêu cầu nghỉ phép.")]
+    [InlineData("Phiên bản tài liệu annual-policy.version-history.rev-0002 vẫn đang được áp dụng.")]
     public async Task RunAsync_PreservesNormalBusinessResponses(string modelReply)
     {
         var chatClient = CreateChatClient(new ChatResponse(
