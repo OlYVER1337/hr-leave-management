@@ -14,6 +14,7 @@ public sealed class PendingAgentActionService(
     TimeProvider timeProvider)
 {
     private const string LeaveCreateAction = "LEAVE_CREATE";
+    private const string LeaveCancelAction = "LEAVE_CANCEL";
 
     public async Task<PendingAgentActionResponse> CreateLeaveAsync(
         Guid employeeId,
@@ -62,6 +63,57 @@ public sealed class PendingAgentActionService(
             Summary = summary,
             Status = AgentActionStatus.Pending,
             ExpiresAtUtc = expiresAtUtc
+        };
+
+        await repository.AddPendingActionAsync(action, cancellationToken);
+        return ToResponse(action);
+    }
+
+    public async Task<PendingAgentActionResponse> CreateCancelLeaveAsync(
+        Guid employeeId,
+        Guid sid,
+        CreatePendingLeaveCancellationActionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.LeaveRequestId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Summary) ||
+            request.Summary.Trim().Length > 500 ||
+            request.Note?.Trim().Length > 1000)
+        {
+            throw new RequestValidationException(new Dictionary<string, string[]>
+            {
+                [nameof(request.LeaveRequestId)] = ["A valid leave request ID is required."]
+            });
+        }
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        if (!authorization.HasScope("leaves.cancel", "Self"))
+            throw new ForbiddenException("The assistant requires leaves.cancel with Self scope.");
+
+        var now = timeProvider.GetUtcNow();
+        var session = await repository.GetValidSessionAsync(
+            sid,
+            employeeId,
+            now.UtcDateTime,
+            cancellationToken)
+            ?? throw new UnauthorizedException("The agent session is expired or revoked.");
+        var action = new PendingAgentAction
+        {
+            EmployeeId = employeeId,
+            SessionSid = sid,
+            ActionType = LeaveCancelAction,
+            Payload = JsonSerializer.Serialize(new
+            {
+                request.LeaveRequestId,
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()
+            }),
+            Summary = request.Summary.Trim(),
+            Status = AgentActionStatus.Pending,
+            ExpiresAtUtc = Min(
+                now.AddMinutes(options.PendingActionMinutes).UtcDateTime,
+                session.ExpiresAtUtc)
         };
 
         await repository.AddPendingActionAsync(action, cancellationToken);
@@ -134,8 +186,12 @@ public sealed class PendingAgentActionService(
         var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
             employeeId,
             cancellationToken);
-        if (!authorization.HasScope("leaves.create", "Self"))
-            throw new ForbiddenException("The assistant requires leaves.create with Self scope.");
+        if (!authorization.HasScope("leaves.create", "Self") &&
+            !authorization.HasScope("leaves.cancel", "Self"))
+        {
+            throw new ForbiddenException(
+                "The assistant requires leaves.create or leaves.cancel with Self scope.");
+        }
 
         var action = await repository.ClaimActionExecutionAsync(
             actionId,
@@ -223,8 +279,9 @@ public sealed class PendingAgentActionService(
         AgentActionResultRequest request,
         CancellationToken cancellationToken = default)
     {
-        if ((request.OutcomeUnknown && (request.Succeeded || request.ResultCode == 201)) ||
-            (!request.OutcomeUnknown && request.Succeeded != (request.ResultCode == 201)) ||
+        var isSuccessStatusCode = request.ResultCode is 200 or 201;
+        if ((request.OutcomeUnknown && (request.Succeeded || isSuccessStatusCode)) ||
+            (!request.OutcomeUnknown && request.Succeeded != isSuccessStatusCode) ||
             (!request.Succeeded && request.LeaveRequestId.HasValue))
         {
             throw new RequestValidationException(new Dictionary<string, string[]>
