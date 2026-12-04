@@ -134,6 +134,9 @@ public sealed class AgentDownstreamClient(
     public async Task<string> SearchEmployeeLeaveRequestsAsync(
         string employeeQuery,
         string? status,
+        string? leaveTypeCode,
+        string? fromDateText,
+        string? toDateText,
         int limit,
         CancellationToken cancellationToken)
     {
@@ -146,6 +149,31 @@ public sealed class AgentDownstreamClient(
         var statusFilter = NormalizeLeaveRequestStatus(status);
         if (!string.IsNullOrWhiteSpace(status) && statusFilter is null)
             return Error("invalid_status", "Trạng thái phải là Pending, Approved, Rejected hoặc Cancelled.");
+
+        DateOnly? fromDate = null;
+        DateOnly? toDate = null;
+        if (!string.IsNullOrWhiteSpace(fromDateText))
+        {
+            if (!TryParseIsoDate(fromDateText, out var parsedFrom))
+                return Error("invalid_date_range", "Ngày bắt đầu lọc phải có định dạng yyyy-MM-dd.");
+            fromDate = parsedFrom;
+        }
+        if (!string.IsNullOrWhiteSpace(toDateText))
+        {
+            if (!TryParseIsoDate(toDateText, out var parsedTo))
+                return Error("invalid_date_range", "Ngày kết thúc lọc phải có định dạng yyyy-MM-dd.");
+            toDate = parsedTo;
+        }
+        if (fromDate.HasValue && toDate.HasValue &&
+            (toDate.Value < fromDate.Value || toDate.Value.DayNumber - fromDate.Value.DayNumber + 1 > 366))
+            return Error("invalid_date_range", "Khoảng ngày lọc phải hợp lệ và không vượt quá 366 ngày.");
+
+        var normalizedLeaveTypeCode = string.IsNullOrWhiteSpace(leaveTypeCode)
+            ? null
+            : leaveTypeCode.Trim().ToUpperInvariant();
+        if (normalizedLeaveTypeCode is not null && normalizedLeaveTypeCode.Length > 30)
+            return Error("invalid_leave_type", "Mã loại nghỉ không hợp lệ.");
+
         if (!TryGetAuthorization(out var authorization))
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
 
@@ -193,45 +221,92 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        var leavePath = $"/api/v1/leave-requests?page=1&pageSize={limit}&employeeId={employee.Id:D}" +
-                        (statusFilter is null ? string.Empty : $"&status={Uri.EscapeDataString(statusFilter)}");
+        AgentLeaveType[]? leaveTypes = null;
+        int? leaveTypeId = null;
+        if (normalizedLeaveTypeCode is not null)
+        {
+            var (resolvedTypes, typesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
+            if (typesError is not null)
+                return ReadErrorMessage(typesError, "Không thể tra cứu danh mục loại nghỉ.");
+            leaveTypes = resolvedTypes ?? [];
+            var matchesByCode = FindLeaveTypesByCode(leaveTypes, normalizedLeaveTypeCode);
+            if (matchesByCode.Length != 1)
+                return Error("leave_type_not_found", "Không tìm thấy loại nghỉ đang hoạt động với mã đã chọn.");
+            leaveTypeId = matchesByCode[0].Id;
+        }
+
+        var leavePath = $"/api/v1/leave-requests?page=1&pageSize={limit}&employeeId={employee.Id:D}";
+        if (statusFilter is not null)
+            leavePath += $"&status={Uri.EscapeDataString(statusFilter)}";
+        if (leaveTypeId.HasValue)
+            leavePath += $"&leaveTypeId={leaveTypeId.Value}";
+        if (fromDate.HasValue)
+            leavePath += $"&from={fromDate.Value:yyyy-MM-dd}";
+        if (toDate.HasValue)
+            leavePath += $"&to={toDate.Value:yyyy-MM-dd}";
+
+        int? totalCount = null;
         using var leaveRequest = AgentHttpRequest.Create(HttpMethod.Get, leavePath, authorization);
         var (leaveRequests, leaveError) = await SendJsonAsync<AgentLeaveRequest[]>(
-            AgentHttpClients.Leave, leaveRequest, cancellationToken);
+            AgentHttpClients.Leave,
+            leaveRequest,
+            cancellationToken,
+            response =>
+            {
+                if (response.Headers.TryGetValues("X-Total-Count", out var values) &&
+                    int.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+                    totalCount = count;
+            });
         if (leaveError is not null)
             return ReadErrorMessage(leaveError, "Không thể tra cứu đơn nghỉ của nhân viên trong phạm vi quyền được cấp.");
 
         var requests = leaveRequests ?? [];
+        var mayHaveMore = totalCount.HasValue
+            ? totalCount.Value > requests.Length
+            : requests.Length == limit;
+        var filters = new
+        {
+            status = statusFilter,
+            leaveType = normalizedLeaveTypeCode,
+            from = fromDate,
+            to = toDate
+        };
+
         if (requests.Length == 0)
         {
             return JsonSerializer.Serialize(new
             {
                 status = "ok",
                 employee = new { employee.FullName, employee.Code },
+                filters,
                 returnedCount = 0,
+                totalCount = totalCount ?? 0,
                 limit,
-                message = statusFilter is null
-                    ? $"Nhân viên {employee.FullName} chưa có đơn nghỉ phép."
-                    : $"Nhân viên {employee.FullName} chưa có đơn nghỉ ở trạng thái {statusFilter}."
+                mayHaveMore = false,
+                message = "Không tìm thấy đơn nghỉ phù hợp với bộ lọc đã chọn."
             }, AgentHttpRequest.JsonOptions);
         }
 
-        var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
-        if (leaveTypesError is not null)
-            return ReadErrorMessage(leaveTypesError, "Không thể xác định loại nghỉ của các đơn.");
-
-        var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
-        foreach (var leaveTypeId in requests.Select(item => item.LeaveTypeId).Distinct())
+        if (leaveTypes is null)
         {
-            if (leaveTypeNames.ContainsKey(leaveTypeId))
+            var (resolvedTypes, typesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
+            if (typesError is not null)
+                return ReadErrorMessage(typesError, "Không thể xác định loại nghỉ của các đơn.");
+            leaveTypes = resolvedTypes ?? [];
+        }
+
+        var leaveTypeNames = leaveTypes.ToDictionary(item => item.Id, item => item.Name);
+        foreach (var requestLeaveTypeId in requests.Select(item => item.LeaveTypeId).Distinct())
+        {
+            if (leaveTypeNames.ContainsKey(requestLeaveTypeId))
                 continue;
             var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
-                leaveTypeId, authorization, cancellationToken);
+                requestLeaveTypeId, authorization, cancellationToken);
             if (leaveTypeError is not null)
                 return ReadErrorMessage(leaveTypeError, "Không thể xác định loại nghỉ của các đơn.");
-            if (leaveType is null || leaveType.Id != leaveTypeId || string.IsNullOrWhiteSpace(leaveType.Name))
+            if (leaveType is null || leaveType.Id != requestLeaveTypeId || string.IsNullOrWhiteSpace(leaveType.Name))
                 return Error("invalid_response", "Không thể xác định loại nghỉ của một đơn.");
-            leaveTypeNames[leaveTypeId] = leaveType.Name;
+            leaveTypeNames[requestLeaveTypeId] = leaveType.Name;
         }
 
         var formattedRequests = new List<object>(requests.Length);
@@ -256,8 +331,11 @@ public sealed class AgentDownstreamClient(
         {
             status = "ok",
             employee = new { employee.FullName, employee.Code },
+            filters,
             returnedCount = formattedRequests.Count,
+            totalCount = totalCount ?? formattedRequests.Count,
             limit,
+            mayHaveMore,
             requests = formattedRequests
         }, AgentHttpRequest.JsonOptions);
     }
@@ -1093,7 +1171,8 @@ public sealed class AgentDownstreamClient(
     private async Task<(T? Value, string? Error)> SendJsonAsync<T>(
         string clientName,
         HttpRequestMessage request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<HttpResponseMessage>? onSuccess = null)
         where T : class
     {
         try
@@ -1123,6 +1202,7 @@ public sealed class AgentDownstreamClient(
                 return (null, Error(errorCode, AgentErrorMapper.GetToolErrorMessage(errorCode)));
             }
 
+            onSuccess?.Invoke(response);
             var value = await response.Content.ReadFromJsonAsync<T>(AgentHttpRequest.JsonOptions, cancellationToken);
             return value is null
                 ? (null, Error("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ."))
