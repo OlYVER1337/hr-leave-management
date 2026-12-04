@@ -87,6 +87,10 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal(typeof(string), parameters[2].ParameterType);
         Assert.Equal(typeof(string), parameters[3].ParameterType);
         Assert.Equal(typeof(string), parameters[4].ParameterType);
+        var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description;
+        Assert.NotNull(description);
+        Assert.Contains("BẮT BUỘC", description, StringComparison.Ordinal);
+        Assert.Contains("không gọi tool", description, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
