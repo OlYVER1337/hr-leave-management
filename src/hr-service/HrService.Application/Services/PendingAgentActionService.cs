@@ -186,12 +186,21 @@ public sealed class PendingAgentActionService(
         var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
             employeeId,
             cancellationToken);
-        if (!authorization.HasScope("leaves.create", "Self") &&
-            !authorization.HasScope("leaves.cancel", "Self"))
+        var pending = await repository.GetActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+
+        var hasPermission = pending.ActionType switch
         {
-            throw new ForbiddenException(
-                "The assistant requires leaves.create or leaves.cancel with Self scope.");
-        }
+            LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
+            LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+            _ => false
+        };
+        if (!hasPermission)
+            throw new ForbiddenException("The assistant does not have permission to execute this action.");
 
         var action = await repository.ClaimActionExecutionAsync(
             actionId,
@@ -202,15 +211,6 @@ public sealed class PendingAgentActionService(
             cancellationToken);
         if (action is not null)
         {
-            var hasPermission = action.ActionType switch
-            {
-                LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
-                LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
-                _ => false
-            };
-            if (!hasPermission)
-                throw new ForbiddenException("The assistant does not have permission to execute this action.");
-
             return new AgentActionExecutionClaimResponse(
                 action.Id,
                 action.ActionType,
