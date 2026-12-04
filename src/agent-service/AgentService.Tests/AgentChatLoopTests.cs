@@ -1618,7 +1618,7 @@ public sealed class AgentChatLoopTests
         Assert.Contains("Mọi tin nhắn hợp lệ đều phải đi qua LLM", systemPrompt);
         Assert.Contains("từ chối tự nhiên và không gọi bất kỳ tool nào", systemPrompt);
         Assert.Contains("leaveTypeCode", systemPrompt);
-        Assert.Contains("không truyền tên hiển thị tiếng Việt", systemPrompt);
+        Assert.Contains("không truyền tên tiếng Việt, lý do hoặc cách diễn đạt tự nhiên", systemPrompt);
         return result;
     }
 
