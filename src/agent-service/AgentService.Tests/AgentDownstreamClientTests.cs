@@ -317,6 +317,31 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("2026-12-04", proposal.RootElement.GetProperty("endDate").GetString());
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(2, "2026-12-04")]
+    public async Task ProposeCreateLeaveActionAsync_RequiresExactlyOneDurationOrEndDate(
+        int? workingDays,
+        string? endDateText)
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không gọi dịch vụ khi thiếu hoặc truyền đồng thời thời lượng và ngày kết thúc."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            leaveTypeCode: "SICK",
+            startDateText: "2026-12-02",
+            workingDays: workingDays,
+            endDateText: endDateText,
+            reason: "Bị bệnh",
+            cancellationToken: CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("invalid_request", response.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
     [Fact]
     public async Task ProposeCreateLeaveActionAsync_ResolvesEndDateFromWorkingDays()
     {
