@@ -339,6 +339,7 @@ public sealed class AgentDownstreamClientTests
         using var response = JsonDocument.Parse(result);
         Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
         Assert.Equal("LEAVE_DECISION", response.RootElement.GetProperty("actionType").GetString());
+        Assert.Equal("approve", response.RootElement.GetProperty("decision").GetString());
         Assert.Equal(actionId, response.RootElement.GetProperty("id").GetGuid());
         Assert.Contains("Duyệt đơn nghỉ ốm", response.RootElement.GetProperty("summary").GetString());
     }

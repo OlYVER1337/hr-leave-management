@@ -232,14 +232,16 @@ public sealed class AgentChatLoop(
                     }
 
                     var resultText = AgentToolResultParser.ToResultText(toolResult);
-                    if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
-                        AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction) &&
+                    var expectedActionType = GetPendingActionType(call.Name);
+                    if (expectedActionType is not null &&
+                        AgentToolResultParser.TryReadPendingAction(resultText, expectedActionType, out var pendingAction) &&
                         pendingAction is not null)
                     {
                         var confirmationMessage = pendingAction.ActionType switch
                         {
                             "LEAVE_CANCEL" => "Đề xuất hủy đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
-                            "LEAVE_DECISION" => "Đề xuất xử lý đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            "LEAVE_DECISION" when pendingAction.Decision == "approve" => "Đề xuất duyệt đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            "LEAVE_DECISION" when pendingAction.Decision == "reject" => "Đề xuất từ chối đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
                             _ => "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác."
                         };
                         return new AgentChatResponse(
@@ -332,6 +334,15 @@ public sealed class AgentChatLoop(
             "iteration_limit",
             "Trợ lý đã đạt giới hạn xử lý. Vui lòng chia nhỏ yêu cầu.");
     }
+
+    private static string? GetPendingActionType(string toolName) =>
+        toolName switch
+        {
+            "propose_create_leave_request" => "LEAVE_CREATE",
+            "propose_cancel_leave_request" => "LEAVE_CANCEL",
+            "propose_leave_decision" => "LEAVE_DECISION",
+            _ => null
+        };
 
     private static bool IsReadOnlyTool(string toolName) =>
         toolName is

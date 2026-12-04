@@ -116,6 +116,42 @@ public sealed class AgentChatLoopTests
         Assert.Equal(Guid.Parse(actionId), result.PendingAction.Id);
     }
 
+    [Fact]
+    public async Task RunAsync_InfersDecisionActionTypeFromToolWhenResultOmitsIt()
+    {
+        const string actionId = "8f2b3d65-7ea7-4ffb-9a73-9d5d3d2e7f10";
+        const string leaveRequestIdValue = "6d1b0ed1-1ae7-4af2-a2b9-20c0c6cb74e6";
+        var proposal = AIFunctionFactory.Create(
+            (string leaveRequestId, string decision, string? note) =>
+                $"""
+                  {"status":"awaiting_confirmation","id":"{{actionId}}","summary":"Duyệt đơn nghỉ ốm của Nguyễn Văn A","expiresAtUtc":"2026-12-04T16:00:00Z","actionStatus":"Pending","decision":"{{decision}}"}
+                  """,
+            "propose_leave_decision");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "decision-proposal-call",
+            "propose_leave_decision",
+            new Dictionary<string, object?>
+            {
+                ["leaveRequestId"] = leaveRequestIdValue,
+                ["decision"] = "approve",
+                ["note"] = null
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Duyệt đơn nghỉ ốm")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("awaiting_confirmation", result.Status);
+        Assert.NotNull(result.PendingAction);
+        Assert.Equal("LEAVE_DECISION", result.PendingAction.ActionType);
+        Assert.Equal("approve", result.PendingAction.Decision);
+    }
+
     [Theory]
     [InlineData("hello", "Chào bạn! Tôi là trợ lý nhân sự nội bộ.")]
     [InlineData("chào bạn", "Chào bạn! Tôi là trợ lý nhân sự nội bộ.")]

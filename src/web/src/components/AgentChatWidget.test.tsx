@@ -49,6 +49,7 @@ describe('AgentChatWidget', () => {
       text: 'Tôi đã chuẩn bị đề xuất. Vui lòng kiểm tra.',
       pendingAction: {
         id: 'action-1',
+        actionType: 'LEAVE_CREATE',
         summary: 'Nghỉ từ 2026-12-03 đến 2026-12-04',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
@@ -75,6 +76,7 @@ describe('AgentChatWidget', () => {
       text: 'Xem lại đề xuất trước khi tạo đơn.',
       pendingAction: {
         id: 'action-2',
+        actionType: 'LEAVE_CREATE',
         summary: 'Nghỉ ngày 2026-12-03',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
@@ -142,6 +144,7 @@ describe('AgentChatWidget', () => {
       pendingAction: {
         id: 'decision-action-1',
         actionType: 'LEAVE_DECISION',
+        decision: 'approve',
         summary: 'Duyệt đơn nghỉ ốm của Nguyễn Văn A từ ngày 07/12 đến 08/12',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
@@ -158,14 +161,48 @@ describe('AgentChatWidget', () => {
     await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Duyệt đơn nghỉ ốm');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
-    expect(await screen.findByText('Đề xuất xử lý đơn nghỉ')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Xác nhận quyết định' }));
+    expect(await screen.findByText('Đề xuất duyệt đơn nghỉ')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xác nhận duyệt đơn' }));
 
     await waitFor(() => {
       expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-action-1');
       expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-action-1');
     });
-    expect(await screen.findByText('Đã xử lý đơn nghỉ thành công.')).toBeInTheDocument();
+    expect(await screen.findByText('Đã duyệt đơn nghỉ thành công.')).toBeInTheDocument();
+  });
+
+  it('shows the correct confirmation and result for a rejected leave request', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'awaiting_confirmation',
+      text: 'Đề xuất từ chối đơn nghỉ đã được chuẩn bị.',
+      pendingAction: {
+        id: 'decision-reject-action',
+        actionType: 'LEAVE_DECISION',
+        decision: 'reject',
+        summary: 'Từ chối đơn nghỉ ốm của Nguyễn Văn A từ ngày 07/12 đến 08/12',
+        expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        status: 'Pending',
+      },
+    });
+    mocks.executeAgentAction.mockResolvedValue({
+      actionId: 'decision-reject-action',
+      leaveRequestId: 'leave-decision-reject',
+      status: 'succeeded',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Từ chối đơn nghỉ ốm');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByText('Đề xuất từ chối đơn nghỉ')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xác nhận từ chối đơn' }));
+    await waitFor(() => {
+      expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-reject-action');
+      expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-reject-action');
+    });
+    expect(await screen.findByText('Đã từ chối đơn nghỉ thành công.')).toBeInTheDocument();
   });
 
   it('does not execute a proposal when the user types confirmation in chat', async () => {
@@ -176,6 +213,7 @@ describe('AgentChatWidget', () => {
         text: 'Đề xuất đã sẵn sàng.',
         pendingAction: {
           id: 'action-chat-confirm',
+          actionType: 'LEAVE_CREATE',
           summary: 'Nghỉ ốm từ 2026-12-02 đến 2026-12-04',
           expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
           status: 'Pending',
@@ -210,6 +248,7 @@ describe('AgentChatWidget', () => {
       text: 'Xem lại đề xuất trước khi tạo đơn.',
       pendingAction: {
         id: 'action-retry',
+        actionType: 'LEAVE_CREATE',
         summary: 'Nghỉ ngày 2026-12-03',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
@@ -247,6 +286,7 @@ describe('AgentChatWidget', () => {
       text: 'Xem lại đề xuất trước khi tạo đơn.',
       pendingAction: {
         id: 'action-confirm-retry',
+        actionType: 'LEAVE_CREATE',
         summary: 'Nghỉ ngày 2026-12-03',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
@@ -284,6 +324,7 @@ describe('AgentChatWidget', () => {
       text: 'Đang chờ xác nhận.',
       pendingAction: {
         id: 'action-3',
+        actionType: 'LEAVE_CREATE',
         summary: 'Nghỉ ngày 2026-12-04',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',

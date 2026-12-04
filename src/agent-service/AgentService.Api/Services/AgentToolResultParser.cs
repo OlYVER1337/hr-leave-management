@@ -122,9 +122,13 @@ internal static class AgentToolResultParser
 
     internal static bool TryReadPendingAction(
         string result,
+        string expectedActionType,
         out AgentPendingActionCard? pendingAction)
     {
         pendingAction = null;
+        if (expectedActionType is not ("LEAVE_CREATE" or "LEAVE_CANCEL" or "LEAVE_DECISION"))
+            return false;
+
         try
         {
             using var document = JsonDocument.Parse(result);
@@ -140,23 +144,32 @@ internal static class AgentToolResultParser
                 !expiryElement.TryGetDateTime(out var expiry) ||
                 !root.TryGetProperty("actionStatus", out var actionStatusElement) ||
                 actionStatusElement.ValueKind != JsonValueKind.String)
-            {
                 return false;
-            }
 
-            var actionType = root.TryGetProperty("actionType", out var actionTypeElement) &&
-                             actionTypeElement.ValueKind == JsonValueKind.String
-                ? actionTypeElement.GetString()
-                : "LEAVE_CREATE";
-            if (actionType is not ("LEAVE_CREATE" or "LEAVE_CANCEL" or "LEAVE_DECISION"))
+            if (root.TryGetProperty("actionType", out var actionTypeElement) &&
+                (actionTypeElement.ValueKind != JsonValueKind.String ||
+                 !string.Equals(actionTypeElement.GetString(), expectedActionType, StringComparison.Ordinal)))
                 return false;
+
+            string? decision = null;
+            if (expectedActionType == "LEAVE_DECISION")
+            {
+                if (!root.TryGetProperty("decision", out var decisionElement) ||
+                    decisionElement.ValueKind != JsonValueKind.String)
+                    return false;
+
+                decision = decisionElement.GetString()?.Trim().ToLowerInvariant();
+                if (decision is not ("approve" or "reject"))
+                    return false;
+            }
 
             pendingAction = new AgentPendingActionCard(
                 id,
                 summaryElement.GetString() ?? string.Empty,
                 expiry,
                 actionStatusElement.GetString() ?? "Pending",
-                actionType);
+                expectedActionType,
+                decision);
             return !string.IsNullOrWhiteSpace(pendingAction.Summary);
         }
         catch (JsonException)

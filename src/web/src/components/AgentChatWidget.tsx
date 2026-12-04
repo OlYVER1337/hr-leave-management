@@ -22,6 +22,52 @@ type ChatEntry = {
   actionResult?: string;
 };
 
+function isSupportedPendingAction(action: AgentPendingAction): boolean {
+  if (action.actionType === 'LEAVE_DECISION')
+    return action.decision === 'approve' || action.decision === 'reject';
+  return action.actionType === 'LEAVE_CREATE' || action.actionType === 'LEAVE_CANCEL';
+}
+
+function getActionTitle(action: AgentPendingAction): string {
+  switch (action.actionType) {
+    case 'LEAVE_CANCEL': return 'Đề xuất hủy đơn nghỉ';
+    case 'LEAVE_DECISION':
+      return action.decision === 'approve' ? 'Đề xuất duyệt đơn nghỉ'
+        : action.decision === 'reject' ? 'Đề xuất từ chối đơn nghỉ' : 'Đề xuất xử lý đơn nghỉ';
+    case 'LEAVE_CREATE': return 'Đề xuất tạo đơn nghỉ';
+    default: return 'Đề xuất không hợp lệ';
+  }
+}
+
+function getActionConfirmLabel(action: AgentPendingAction): string {
+  switch (action.actionType) {
+    case 'LEAVE_CANCEL': return 'Xác nhận hủy đơn';
+    case 'LEAVE_DECISION':
+      return action.decision === 'approve' ? 'Xác nhận duyệt đơn'
+        : action.decision === 'reject' ? 'Xác nhận từ chối đơn' : 'Xác nhận quyết định';
+    case 'LEAVE_CREATE': return 'Xác nhận tạo đơn';
+    default: return 'Không thể xác nhận';
+  }
+}
+
+function getActionSuccessMessage(action: AgentPendingAction, verified = false): string {
+  switch (action.actionType) {
+    case 'LEAVE_CANCEL':
+      return verified ? 'Đã xác minh đơn nghỉ đã được hủy thành công.' : 'Đã hủy đơn nghỉ thành công.';
+    case 'LEAVE_DECISION':
+      if (action.decision === 'approve')
+        return verified ? 'Đã xác minh đơn nghỉ đã được duyệt thành công.' : 'Đã duyệt đơn nghỉ thành công.';
+      if (action.decision === 'reject')
+        return verified ? 'Đã xác minh đơn nghỉ đã bị từ chối.' : 'Đã từ chối đơn nghỉ thành công.';
+      return verified ? 'Đã xác minh quyết định xử lý đơn nghỉ thành công.' : 'Đã xử lý đơn nghỉ thành công.';
+    case 'LEAVE_CREATE':
+      return verified ? 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.'
+        : 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
+    default:
+      return verified ? 'Đã xác minh đề xuất được thực hiện thành công.' : 'Đề xuất đã được thực hiện thành công.';
+  }
+}
+
 type AgentSession = {
   agentToken: string;
   expiresAtUtc: string;
@@ -153,7 +199,8 @@ export function AgentChatWidget() {
   }
 
   async function handleConfirm(entry: ChatEntry) {
-    if (!entry.pendingAction || entry.actionState !== 'pending' || actingEntryId) return;
+    if (!entry.pendingAction || !isSupportedPendingAction(entry.pendingAction) ||
+        entry.actionState !== 'pending' || actingEntryId) return;
     setActingEntryId(entry.id);
     setErrorMessage(null);
     setEntries((current) => current.map((item) =>
@@ -165,11 +212,7 @@ export function AgentChatWidget() {
       await confirmAgentAction(agentToken, entry.pendingAction.id);
       confirmed = true;
       await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = entry.pendingAction.actionType === 'LEAVE_CANCEL'
-        ? 'Đã hủy đơn nghỉ thành công.'
-        : entry.pendingAction.actionType === 'LEAVE_DECISION'
-          ? 'Đã xử lý đơn nghỉ thành công.'
-          : 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
+      const resultText = getActionSuccessMessage(entry.pendingAction);
       setEntries((current) => current.map((item) => item.id === entry.id
         ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
         : item));
@@ -192,7 +235,8 @@ export function AgentChatWidget() {
   }
 
   async function handleRetry(entry: ChatEntry) {
-    if (!entry.pendingAction || entry.actionState !== 'unknown' || actingEntryId) return;
+    if (!entry.pendingAction || !isSupportedPendingAction(entry.pendingAction) ||
+        entry.actionState !== 'unknown' || actingEntryId) return;
     setActingEntryId(entry.id);
     setErrorMessage(null);
     setEntries((current) => current.map((item) =>
@@ -208,11 +252,7 @@ export function AgentChatWidget() {
         confirmed = true;
       }
       await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = entry.pendingAction.actionType === 'LEAVE_CANCEL'
-        ? 'Đã xác minh đơn nghỉ đã được hủy thành công.'
-        : entry.pendingAction.actionType === 'LEAVE_DECISION'
-          ? 'Đã xác minh quyết định xử lý đơn nghỉ thành công.'
-          : 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.';
+      const resultText = getActionSuccessMessage(entry.pendingAction, true);
       setEntries((current) => current.map((item) => item.id === entry.id
         ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
         : item));
@@ -309,11 +349,7 @@ export function AgentChatWidget() {
                     <div className="agent-action-card">
                       <div className="agent-action-card-title">
                         <CalendarDays size={16} />
-                        <strong>{entry.pendingAction.actionType === 'LEAVE_CANCEL'
-                          ? 'Đề xuất hủy đơn nghỉ'
-                          : entry.pendingAction.actionType === 'LEAVE_DECISION'
-                            ? 'Đề xuất xử lý đơn nghỉ'
-                            : 'Đề xuất tạo đơn nghỉ'}</strong>
+                        <strong>{getActionTitle(entry.pendingAction)}</strong>
                       </div>
                       <p>{entry.pendingAction.summary}</p>
                       <small>Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
@@ -322,14 +358,10 @@ export function AgentChatWidget() {
                           <button
                             type="button"
                             className="agent-action-confirm"
-                            disabled={actingEntryId !== null}
+                            disabled={actingEntryId !== null || !isSupportedPendingAction(entry.pendingAction)}
                             onClick={() => void handleConfirm(entry)}
                           >
-                            <Check size={15} /> {entry.pendingAction.actionType === 'LEAVE_CANCEL'
-                              ? 'Xác nhận hủy đơn'
-                              : entry.pendingAction.actionType === 'LEAVE_DECISION'
-                                ? 'Xác nhận quyết định'
-                                : 'Xác nhận tạo đơn'}
+                            <Check size={15} /> {getActionConfirmLabel(entry.pendingAction)}
                           </button>
                           <button
                             type="button"

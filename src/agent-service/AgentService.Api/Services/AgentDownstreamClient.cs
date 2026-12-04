@@ -777,7 +777,8 @@ public sealed class AgentDownstreamClient(
             id = action.Id,
             summary = action.Summary,
             expiresAtUtc = action.ExpiresAtUtc,
-            actionStatus = action.Status
+            actionStatus = action.Status,
+            decision
         }, AgentHttpRequest.JsonOptions);
     }
 
