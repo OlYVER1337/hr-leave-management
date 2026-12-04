@@ -32,6 +32,9 @@ public sealed class AgentChatLoopTests
         var window = AIFunctionFactory.Create(
             (string startDate, string endDate) => """{"status":"ok","workingDays":1,"returnDate":"2026-12-03","overlapping":[]}""",
             "check_my_leave_window");
+        var myRequests = AIFunctionFactory.Create(
+            (string? status, int limit) => """{"status":"ok","count":0,"requests":[]}""",
+            "get_my_leave_requests");
         var chatClient = new Mock<IChatClient>();
         chatClient
             .Setup(client => client.GetResponseAsync(
@@ -47,12 +50,13 @@ public sealed class AgentChatLoopTests
                 Assert.Contains(tools, tool => tool.Name == "get_today");
                 Assert.Contains(tools, tool => tool.Name == "check_working_day_calendar");
                 Assert.Contains(tools, tool => tool.Name == "check_my_leave_window");
+                Assert.Contains(tools, tool => tool.Name == "get_my_leave_requests");
                 Assert.DoesNotContain(tools, tool => tool.Name == "find_leave_type");
                 Assert.DoesNotContain(tools, tool => tool.Name == "calculate_numbers");
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Xin chào.")));
             });
-        var factory = new FakeMcpSessionFactory(proposal, balance, today, calendar, window);
+        var factory = new FakeMcpSessionFactory(proposal, balance, today, calendar, window, myRequests);
         var loop = CreateLoop(chatClient.Object, factory, new AgentHostOptions());
 
         var result = await loop.RunAsync(
