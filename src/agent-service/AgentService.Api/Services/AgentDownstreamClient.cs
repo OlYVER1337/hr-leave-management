@@ -1085,28 +1085,28 @@ public sealed class AgentDownstreamClient(
             if (document.RootElement.ValueKind != JsonValueKind.Array)
                 return "Unknown";
 
+            var scopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var grant in document.RootElement.EnumerateArray())
             {
                 if (grant.ValueKind != JsonValueKind.Object ||
                     !grant.TryGetProperty("p", out var code) ||
                     code.ValueKind != JsonValueKind.String ||
-                    !string.Equals(code.GetString(), permissionCode, StringComparison.Ordinal))
-                    continue;
-
-                if (!grant.TryGetProperty("s", out var scopeValues) ||
+                    !string.Equals(code.GetString(), permissionCode, StringComparison.OrdinalIgnoreCase) ||
+                    !grant.TryGetProperty("s", out var scopeValues) ||
                     scopeValues.ValueKind != JsonValueKind.Array)
                     continue;
 
-                var scopes = scopeValues.EnumerateArray()
-                    .Where(item => item.ValueKind == JsonValueKind.String)
-                    .Select(item => item.GetString()!)
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                if (scopes.Contains("All")) return "All";
-                if (scopes.Contains("Team")) return "Team";
-                if (scopes.Contains("Self")) return "Self";
+                foreach (var scope in scopeValues.EnumerateArray())
+                {
+                    if (scope.ValueKind == JsonValueKind.String &&
+                        !string.IsNullOrWhiteSpace(scope.GetString()))
+                        scopes.Add(scope.GetString()!);
+                }
             }
 
+            if (scopes.Contains("All")) return "All";
+            if (scopes.Contains("Team")) return "Team";
+            if (scopes.Contains("Self")) return "Self";
             return "None";
         }
         catch (JsonException)
