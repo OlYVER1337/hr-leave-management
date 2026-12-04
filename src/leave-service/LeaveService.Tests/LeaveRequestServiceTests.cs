@@ -905,6 +905,35 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         repository.VerifyNoOtherCalls();
     }
 
+    // Reject invalid search ranges before contacting HR or querying the repository.
+    [Fact]
+    public async Task GetVisiblePagedAsync_RejectsInvalidDateRangeBeforeCallingDependencies()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var service = new LeaveRequestService(repository.Object, hrClient.Object, TimeProvider.System);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["All"])
+        ]);
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() => service.GetVisiblePagedAsync(
+            Guid.NewGuid(),
+            "Bearer hr",
+            access,
+            1,
+            10,
+            null,
+            null,
+            null,
+            CancellationToken.None,
+            null,
+            new DateOnly(2026, 12, 10),
+            new DateOnly(2026, 12, 1)));
+
+        hrClient.VerifyNoOtherCalls();
+        repository.VerifyNoOtherCalls();
+    }
+
     // List/calendar phải xác minh read permission trước khi gọi repository.
     [Fact]
     public async Task GetVisibleAsync_RejectsMissingReadPermissionBeforeRepository()
