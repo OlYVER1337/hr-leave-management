@@ -422,7 +422,11 @@ public sealed class AgentExecutionService(
     private static string? ParseLeaveStatus(JsonElement status)
     {
         if (status.ValueKind == JsonValueKind.String)
-            return status.GetString();
+        {
+            var value = status.GetString();
+            return new[] { "Pending", "Approved", "Rejected", "Cancelled" }
+                .FirstOrDefault(item => string.Equals(item, value, StringComparison.OrdinalIgnoreCase));
+        }
 
         if (status.ValueKind == JsonValueKind.Number &&
             status.TryGetInt32(out var value) &&
