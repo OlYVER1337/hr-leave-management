@@ -8,12 +8,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace HrService.Api.Controllers;
 
 [ApiController]
-[Authorize(Policy = AgentPolicies.CreateLeave)]
+[Authorize(Policy = AgentPolicies.Session)]
 [Route("api/v1/agent-actions")]
 public sealed class PendingAgentActionsController(
     PendingAgentActionService actionService) : ControllerBase
 {
     [HttpPost]
+    [Authorize(Policy = AgentPolicies.CreateLeave)]
     public async Task<ActionResult<PendingAgentActionResponse>> CreateLeave(
         [FromBody] CreatePendingLeaveActionRequest request,
         CancellationToken cancellationToken)
@@ -22,6 +23,23 @@ public sealed class PendingAgentActionsController(
             return Unauthorized();
 
         var action = await actionService.CreateLeaveAsync(
+            employeeId,
+            sid,
+            request,
+            cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, action);
+    }
+
+    [HttpPost("cancel-leave")]
+    [Authorize(Policy = AgentPolicies.CancelLeave)]
+    public async Task<ActionResult<PendingAgentActionResponse>> CreateCancelLeave(
+        [FromBody] CreatePendingLeaveCancellationActionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        var action = await actionService.CreateCancelLeaveAsync(
             employeeId,
             sid,
             request,
