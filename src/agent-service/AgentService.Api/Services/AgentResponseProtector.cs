@@ -263,7 +263,7 @@ internal static class AgentResponseProtector
             }
         }
 
-        return ContainsStandaloneMarker(text, "UTC");
+        return false;
     }
 
     private static bool HasExplicitUtcOffset(string value)
@@ -294,7 +294,13 @@ internal static class AgentResponseProtector
 
         foreach (var token in text.Split(TokenSeparators, StringSplitOptions.RemoveEmptyEntries))
         {
-            if (IsJwt(token))
+            var segments = token.Split('.');
+            if (segments.Length == 3 &&
+                segments[0].StartsWith("eyJ", StringComparison.Ordinal) &&
+                segments.All(segment =>
+                    segment.Length >= 8 &&
+                    segment.All(character =>
+                        char.IsAsciiLetterOrDigit(character) || character is '-' or '_')))
             {
                 return true;
             }
@@ -302,77 +308,6 @@ internal static class AgentResponseProtector
 
         return false;
     }
-
-    private static bool IsJwt(string token)
-    {
-        var segments = token.Split('.');
-        if (segments.Length != 3 ||
-            segments.Any(segment =>
-                segment.Length < 8 || !segment.All(IsBase64UrlCharacter)))
-        {
-            return false;
-        }
-
-        var header = segments[0].Replace('-', '+').Replace('_', '/');
-        var padding = header.Length % 4;
-        if (padding == 1)
-        {
-            return false;
-        }
-
-        header += padding switch
-        {
-            2 => "==",
-            3 => "=",
-            _ => string.Empty
-        };
-
-        try
-        {
-            using var document = JsonDocument.Parse(Convert.FromBase64String(header));
-            return document.RootElement.ValueKind == JsonValueKind.Object &&
-                   document.RootElement.TryGetProperty("alg", out _);
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsBase64UrlCharacter(char character) =>
-        char.IsAsciiLetterOrDigit(character) || character is '-' or '_';
-
-    private static bool ContainsStandaloneMarker(string text, string marker)
-    {
-        var searchIndex = 0;
-        while (searchIndex < text.Length)
-        {
-            var index = text.IndexOf(marker, searchIndex, StringComparison.OrdinalIgnoreCase);
-            if (index < 0)
-            {
-                return false;
-            }
-
-            var endIndex = index + marker.Length;
-            var hasIdentifierBefore = index > 0 && IsIdentifierCharacter(text[index - 1]);
-            var hasIdentifierAfter = endIndex < text.Length && IsIdentifierCharacter(text[endIndex]);
-            if (!hasIdentifierBefore && !hasIdentifierAfter)
-            {
-                return true;
-            }
-
-            searchIndex = endIndex;
-        }
-
-        return false;
-    }
-
-    private static bool IsIdentifierCharacter(char character) =>
-        char.IsLetterOrDigit(character) || character == '_';
 
     private static bool ContainsBackendDiagnostic(string text) =>
         ContainsAny(
