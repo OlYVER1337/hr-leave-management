@@ -137,7 +137,7 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
-    public void ExposesOnlyTheSevenApprovedLeaveTools()
+    public void ExposesOnlyApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
