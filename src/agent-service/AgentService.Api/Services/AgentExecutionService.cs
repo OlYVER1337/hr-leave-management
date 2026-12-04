@@ -270,11 +270,14 @@ public sealed class AgentExecutionService(
 
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
-                var (latestRequest, _) = await ReadLeaveRequestAsync(
+                var (latestRequest, latestStatus) = await ReadLeaveRequestAsync(
                     payload.LeaveRequestId, authorization, cancellationToken);
                 if (latestRequest is not null &&
                     string.Equals(ParseLeaveStatus(latestRequest.Status), "Cancelled", StringComparison.Ordinal))
                     return await CompleteCancelActionAsync(actionId, authorization, cancellationToken);
+                if (latestRequest is null && IsTransientStatus(latestStatus))
+                    return await RecordUnknownCancelOutcomeAsync(
+                        actionId, authorization, latestStatus, cancellationToken);
             }
 
             if (IsTransientStatus(response.StatusCode))
@@ -285,7 +288,9 @@ public sealed class AgentExecutionService(
                 actionId,
                 authorization,
                 response.StatusCode,
-                MessageForStatus(response.StatusCode),
+                response.StatusCode == HttpStatusCode.Conflict
+                    ? "Đơn nghỉ đã thay đổi trạng thái hoặc không còn chờ duyệt."
+                    : MessageForStatus(response.StatusCode),
                 cancellationToken);
         }
     }
@@ -423,15 +428,15 @@ public sealed class AgentExecutionService(
     {
         if (status.ValueKind == JsonValueKind.String)
         {
-            var value = status.GetString();
+            var statusName = status.GetString();
             return new[] { "Pending", "Approved", "Rejected", "Cancelled" }
-                .FirstOrDefault(item => string.Equals(item, value, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(item => string.Equals(item, statusName, StringComparison.OrdinalIgnoreCase));
         }
 
         if (status.ValueKind == JsonValueKind.Number &&
-            status.TryGetInt32(out var value) &&
-            value >= 0 && value <= 3)
-            return new[] { "Pending", "Approved", "Rejected", "Cancelled" }[value];
+            status.TryGetInt32(out var statusValue) &&
+            statusValue >= 0 && statusValue <= 3)
+            return new[] { "Pending", "Approved", "Rejected", "Cancelled" }[statusValue];
 
         return null;
     }
