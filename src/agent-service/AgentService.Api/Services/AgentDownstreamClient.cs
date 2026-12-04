@@ -212,11 +212,7 @@ public sealed class AgentDownstreamClient(
         if (workingDays.HasValue)
         {
             var windowResult = await CheckDateWindowAsync(
-                startDateText,
-                workingDays,
-                endDateText: null,
-                allowPastDates: false,
-                cancellationToken);
+                startDateText, workingDays, null, false, cancellationToken);
             if (AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
                 return windowResult;
 
@@ -248,11 +244,7 @@ public sealed class AgentDownstreamClient(
                 errorCode == "leave_request_overlap")
             {
                 var windowResult = await CheckDateWindowAsync(
-                    startDateText,
-                    workingDays: null,
-                    endDateText,
-                    allowPastDates: false,
-                    cancellationToken);
+                    startDateText, null, endDateText, false, cancellationToken);
                 if (!AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
                 {
                     var window = TryReadLeaveWindow(windowResult);
