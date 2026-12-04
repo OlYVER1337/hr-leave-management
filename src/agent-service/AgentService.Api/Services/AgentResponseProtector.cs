@@ -174,8 +174,9 @@ internal static class AgentResponseProtector
             var root = document.RootElement;
             return root.ValueKind == JsonValueKind.Object ||
                    (root.ValueKind == JsonValueKind.Array &&
-                    root.EnumerateArray().Any(item =>
-                        item.ValueKind is JsonValueKind.Object or JsonValueKind.Array));
+                    (root.GetArrayLength() == 0 ||
+                     root.EnumerateArray().Any(item =>
+                         item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)));
         }
         catch (JsonException)
         {
@@ -305,37 +306,32 @@ internal static class AgentResponseProtector
     private static bool IsJwt(string token)
     {
         var segments = token.Split('.');
-        return segments.Length == 3 &&
-               IsBase64UrlJsonObject(segments[0]) &&
-               IsBase64UrlJsonObject(segments[1]) &&
-               segments[2].Length >= 8 &&
-               segments[2].All(IsBase64UrlCharacter);
-    }
-
-    private static bool IsBase64UrlJsonObject(string value)
-    {
-        if (value.Length == 0 || !value.All(IsBase64UrlCharacter))
+        if (segments.Length != 3 ||
+            segments.Any(segment =>
+                segment.Length < 8 || !segment.All(IsBase64UrlCharacter)))
         {
             return false;
         }
 
-        var base64 = value.Replace('-', '+').Replace('_', '/');
-        base64 += base64.Length % 4 switch
+        var header = segments[0].Replace('-', '+').Replace('_', '/');
+        var padding = header.Length % 4;
+        if (padding == 1)
         {
-            0 => string.Empty,
+            return false;
+        }
+
+        header += padding switch
+        {
             2 => "==",
             3 => "=",
-            _ => "!"
+            _ => string.Empty
         };
-        if (base64.EndsWith('!'))
-        {
-            return false;
-        }
 
         try
         {
-            using var document = JsonDocument.Parse(Convert.FromBase64String(base64));
-            return document.RootElement.ValueKind == JsonValueKind.Object;
+            using var document = JsonDocument.Parse(Convert.FromBase64String(header));
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                   document.RootElement.TryGetProperty("alg", out _);
         }
         catch (FormatException)
         {
