@@ -296,13 +296,18 @@ public sealed class LeaveRequestService(
         string? status,
         int? leaveTypeId,
         CancellationToken cancellationToken = default,
-        Guid? employeeIdFilter = null)
+        Guid? employeeIdFilter = null,
+        DateOnly? from = null,
+        DateOnly? to = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanRead)
             throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
         if (leaveTypeId is <= 0)
             throw Invalid("leaveTypeId", "Leave type ID must be a positive integer.");
+        if (from.HasValue && to.HasValue &&
+            (to.Value < from.Value || to.Value.DayNumber - from.Value.DayNumber + 1 > 366))
+            throw Invalid("dateRange", "Khoảng ngày lọc đơn nghỉ phải hợp lệ và không vượt quá 366 ngày.");
 
         var teamEmployeeIds = access.CanReadTeam && !access.CanReadAll
             ? await hrClient.GetTeamEmployeeIdsAsync(employeeId, authorization, cancellationToken)
@@ -313,8 +318,8 @@ public sealed class LeaveRequestService(
             access,
             teamEmployeeIds,
             calendarOnly: false,
-            from: null,
-            to: null,
+            from,
+            to,
             ParseStatusFilter(status),
             leaveTypeId,
             search,
