@@ -80,7 +80,7 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
-    public void ExposesOnlyTheSixApprovedLeaveTools()
+    public void ExposesOnlyTheSevenApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
@@ -97,6 +97,7 @@ public sealed class LeaveAgentToolsTests
                 "get_my_balances",
                 "get_my_leave_requests",
                 "get_today",
+                "propose_cancel_leave_request",
                 "propose_create_leave_request"
             },
             toolNames);
