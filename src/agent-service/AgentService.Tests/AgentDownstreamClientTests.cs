@@ -164,8 +164,16 @@ public sealed class AgentDownstreamClientTests
         var leaveRequestId = Guid.NewGuid();
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}"
-                ? JsonResponse(
-                    $"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0}""")
+                ? JsonResponse(JsonSerializer.Serialize(new
+                {
+                    id = leaveRequestId,
+                    leaveTypeId = 2,
+                    startDate = new DateOnly(2026, 12, 7),
+                    endDate = new DateOnly(2026, 12, 8),
+                    totalDays = 2,
+                    reason = "Bị bệnh",
+                    status = 0
+                }))
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
