@@ -60,7 +60,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.SearchEmployeeLeaveRequestsAsync(
-            "Nguyễn Văn B", null, null, null, null, 5, CancellationToken.None);
+            "Nguyễn Văn B", "Pending", null, null, null, 5, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
@@ -75,7 +75,7 @@ public sealed class AgentDownstreamClientTests
             new[]
             {
                 "/api/v1/employees?page=1&pageSize=100&search=Nguy%E1%BB%85n%20V%C4%83n%20B&sortBy=fullName&sortDirection=asc",
-                $"/api/v1/leave-requests?page=1&pageSize=5&employeeId={employeeId:D}",
+                $"/api/v1/leave-requests?page=1&pageSize=5&employeeId={employeeId:D}&status=Pending",
                 "/api/v1/leave-types?authoritative=true"
             },
             handler.RequestedPathAndQueries);
@@ -116,6 +116,24 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal(
             $"/api/v1/leave-requests?page=1&pageSize=10&employeeId={employeeId:D}&status=Pending&leaveTypeId=2&from=2026-12-01&to=2026-12-31",
             handler.RequestedPathAndQueries[2]);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_RequiresFilterBeforeCallingServices()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi HR hoặc Leave khi chưa có tiêu chí lọc."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var noFilter = JsonDocument.Parse(await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, null, null, null, 10, CancellationToken.None));
+        Assert.Equal("needs_filter", noFilter.RootElement.GetProperty("status").GetString());
+
+        using var incompleteDate = JsonDocument.Parse(await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, null, "2026-12-01", null, 10, CancellationToken.None));
+        Assert.Equal("needs_filter", incompleteDate.RootElement.GetProperty("status").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
     }
 
     [Fact]
@@ -167,7 +185,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.SearchEmployeeLeaveRequestsAsync(
-            "Nguyễn Văn B", null, null, null, null, 10, CancellationToken.None);
+            "Nguyễn Văn B", "Pending", null, null, null, 10, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
@@ -191,7 +209,7 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.SearchEmployeeLeaveRequestsAsync(
-            "Nguyễn Văn B", null, null, null, null, 10, CancellationToken.None);
+            "Nguyễn Văn B", "Pending", null, null, null, 10, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ambiguous", json.RootElement.GetProperty("status").GetString());
