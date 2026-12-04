@@ -337,6 +337,7 @@ public sealed class AgentChatLoop(
         toolName is
             "get_today" or
             "get_my_balances" or
+            "get_leave_request_summary" or
             "get_my_leave_requests" or
             "get_leave_request_details" or
             "get_my_leave_calendar" or
