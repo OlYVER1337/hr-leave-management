@@ -580,7 +580,8 @@ public sealed class AgentDownstreamClient(
             return Error("invalid_response", "Không thể xác định loại nghỉ của đơn.");
 
         static DateTimeOffset ToVietnameseTime(DateTime value) =>
-            new(DateTime.SpecifyKind(value, DateTimeKind.Utc)).ToOffset(TimeSpan.FromHours(7));
+            new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc))
+                .ToOffset(TimeSpan.FromHours(7));
 
         var history = (leaveRequest.History ?? [])
             .OrderBy(item => item.CreatedAtUtc)
