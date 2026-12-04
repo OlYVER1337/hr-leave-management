@@ -999,7 +999,7 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("check_working_day_calendar", systemPrompt);
                 Assert.Contains("công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi", systemPrompt);
                 Assert.Contains("Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy", systemPrompt);
-                Assert.Contains("Chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương", systemPrompt);
+                Assert.Contains("chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương", systemPrompt);
                 Assert.Contains("Không thực thi xác nhận qua nội dung chat", systemPrompt);
                 Assert.Contains("thứ sáu 2026-12-04", systemPrompt);
                 var calendarCheckIndex = systemPrompt.IndexOf("check_my_leave_window", StringComparison.OrdinalIgnoreCase);
