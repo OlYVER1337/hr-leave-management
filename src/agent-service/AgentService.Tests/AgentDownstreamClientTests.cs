@@ -77,7 +77,7 @@ public sealed class AgentDownstreamClientTests
                 case $"/api/v1/leave-requests/{leaveRequestId:D}":
                     Assert.Equal(HttpMethod.Get, request.Method);
                     return JsonResponse(
-                        $"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0}""");
+                        $$"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0}""");
                 case "/api/v1/leave-types/2":
                     return JsonResponse(
                         """{"id":2,"code":"SICK","name":"Nghỉ ốm","isActive":true}""");
@@ -90,7 +90,7 @@ public sealed class AgentDownstreamClientTests
                         Assert.Equal("Đổi kế hoạch", body.RootElement.GetProperty("note").GetString());
                     }
                     return JsonResponse(
-                        $"""{"id":"{{actionId}}","actionType":"LEAVE_CANCEL","summary":"Hủy đơn nghỉ ốm","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
+                        $$"""{"id":"{{actionId}}","actionType":"LEAVE_CANCEL","summary":"Hủy đơn nghỉ ốm","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
                         HttpStatusCode.Created);
                 default:
                     return JsonResponse("{}", HttpStatusCode.NotFound);
@@ -126,7 +126,7 @@ public sealed class AgentDownstreamClientTests
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}"
                 ? JsonResponse(
-                    $"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":1}""")
+                    $$"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":1}""")
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
