@@ -123,9 +123,15 @@ public sealed class AgentChatLoopTests
         const string leaveRequestIdValue = "6d1b0ed1-1ae7-4af2-a2b9-20c0c6cb74e6";
         var proposal = AIFunctionFactory.Create(
             (string leaveRequestId, string decision, string? note) =>
-                $"""
-                  {"status":"awaiting_confirmation","id":"{{actionId}}","summary":"Duyệt đơn nghỉ ốm của Nguyễn Văn A","expiresAtUtc":"2026-12-04T16:00:00Z","actionStatus":"Pending","decision":"{{decision}}"}
-                  """,
+                JsonSerializer.Serialize(new
+                {
+                    status = "awaiting_confirmation",
+                    id = actionId,
+                    summary = "Duyệt đơn nghỉ ốm của Nguyễn Văn A",
+                    expiresAtUtc = "2026-12-04T16:00:00Z",
+                    actionStatus = "Pending",
+                    decision
+                }),
             "propose_leave_decision");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "decision-proposal-call",
