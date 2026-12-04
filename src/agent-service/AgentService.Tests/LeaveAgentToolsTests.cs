@@ -71,6 +71,19 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void SearchEmployeeLeaveRequests_UsesEmployeeQueryAndOptionalFilters()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.SearchEmployeeLeaveRequests));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("employeeQuery", parameters[0].Name);
+        Assert.Equal("status", parameters[1].Name);
+        Assert.True(parameters[1].IsOptional);
+        Assert.Equal("limit", parameters[2].Name);
+        Assert.True(parameters[2].IsOptional);
+    }
+
+    [Fact]
     public void GetLeaveRequestDetails_RequiresLeaveRequestId()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetLeaveRequestDetails));
@@ -155,6 +168,7 @@ public sealed class LeaveAgentToolsTests
                 "get_leave_policies",
                 "get_leave_request_details",
                 "get_leave_request_summary",
+                "search_employee_leave_requests",
                 "get_my_balances",
                 "get_my_leave_calendar",
                 "get_my_leave_requests",
