@@ -210,6 +210,81 @@ public sealed class AgentDownstreamClient(
     private static readonly string[] LeaveRequestStatusNames =
         ["Pending", "Approved", "Rejected", "Cancelled"];
 
+    public async Task<string> ProposeCancelLeaveRequestAsync(
+        string leaveRequestIdText,
+        string? note,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(leaveRequestIdText, out var leaveRequestId) ||
+            leaveRequestId == Guid.Empty)
+            return Error("invalid_leave_request_id", "Không xác định được đơn nghỉ cần hủy.");
+
+        if (note?.Trim().Length > 1000)
+            return Error("invalid_note", "Lý do hủy không được vượt quá 1000 ký tự.");
+
+        if (!TryGetAuthorization(out var authorization))
+            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
+
+        using var detailsRequest = AgentHttpRequest.Create(
+            HttpMethod.Get,
+            $"/api/v1/leave-requests/{leaveRequestId:D}",
+            authorization);
+        var (leaveRequest, detailsError) = await SendJsonAsync<AgentLeaveRequest>(
+            AgentHttpClients.Leave, detailsRequest, cancellationToken);
+        if (detailsError is not null)
+            return ReadErrorMessage(detailsError, "Không thể xác minh đơn nghỉ cần hủy.");
+        if (leaveRequest is null || leaveRequest.Id != leaveRequestId ||
+            ParseLeaveRequestStatus(leaveRequest.Status) is not { } status)
+            return Error("invalid_response", "Leave Service trả về thông tin đơn nghỉ không hợp lệ.");
+        if (!string.Equals(status, "Pending", StringComparison.Ordinal))
+            return Error(
+                "leave_request_not_pending",
+                "Chỉ có thể hủy đơn nghỉ đang chờ duyệt. Trạng thái đơn hiện tại đã thay đổi.");
+
+        var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
+            leaveRequest.LeaveTypeId, authorization, cancellationToken);
+        if (leaveTypeError is not null)
+            return ReadErrorMessage(leaveTypeError, "Không thể xác định loại nghỉ của đơn.");
+        if (leaveType is null || leaveType.Id != leaveRequest.LeaveTypeId ||
+            string.IsNullOrWhiteSpace(leaveType.Name))
+            return Error("invalid_response", "Không thể xác định loại nghỉ của đơn.");
+
+        var summary = string.Format(
+            CultureInfo.InvariantCulture,
+            "Hủy đơn {0} từ {1:dd/MM/yyyy} đến {2:dd/MM/yyyy} ({3:0.##} ngày làm việc). Lý do: {4}",
+            leaveType.Name,
+            leaveRequest.StartDate,
+            leaveRequest.EndDate,
+            leaveRequest.TotalDays,
+            leaveRequest.Reason);
+        using var actionRequest = AgentHttpRequest.Create(
+            HttpMethod.Post,
+            "/api/v1/agent-actions/cancel-leave",
+            authorization,
+            new CreatePendingLeaveCancellationActionRequest(
+                leaveRequestId,
+                summary,
+                string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
+        var (action, actionError) = await SendJsonAsync<PendingAgentActionResponse>(
+            AgentHttpClients.Hr, actionRequest, cancellationToken);
+        if (actionError is not null)
+            return actionError;
+        if (action is null || action.Id == Guid.Empty ||
+            !string.Equals(action.ActionType, "LEAVE_CANCEL", StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(action.Summary))
+            return Error("invalid_response", "HR không trả về đề xuất hủy đơn hợp lệ.");
+
+        return JsonSerializer.Serialize(new
+        {
+            status = "awaiting_confirmation",
+            actionType = action.ActionType,
+            id = action.Id,
+            summary = action.Summary,
+            expiresAtUtc = action.ExpiresAtUtc,
+            actionStatus = action.Status
+        }, AgentHttpRequest.JsonOptions);
+    }
+
     public async Task<string> GetMyBalancesSummaryAsync(int? year, CancellationToken cancellationToken)
     {
         var requestedYear = year ?? VietnameseDateContext.Today(timeProvider).Year;
@@ -380,6 +455,7 @@ public sealed class AgentDownstreamClient(
         return JsonSerializer.Serialize(new
         {
             status = "awaiting_confirmation",
+            actionType = action.ActionType,
             id = action.Id,
             summary = string.Format(
                 CultureInfo.InvariantCulture,
@@ -586,6 +662,11 @@ public sealed class AgentDownstreamClient(
         decimal TotalDays,
         string Reason,
         JsonElement Status);
+
+    private sealed record CreatePendingLeaveCancellationActionRequest(
+        Guid LeaveRequestId,
+        string Summary,
+        string? Note);
 
     private sealed record AgentLeaveBalance(
         int LeaveTypeId,
