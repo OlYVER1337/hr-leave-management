@@ -445,7 +445,7 @@ public sealed class AgentServiceTests
             EmployeeId = employeeId,
             SessionSid = sid,
             ActionType = "LEAVE_CANCEL",
-            Payload = "{\\"LeaveRequestId\\":\\"cf6ea3f4-40ed-4ea5-b99d-09259abbd593\\"}",
+            Payload = """{"LeaveRequestId":"cf6ea3f4-40ed-4ea5-b99d-09259abbd593"}""",
             Status = AgentActionStatus.Confirmed
         };
         var repository = new Mock<IAgentRepository>();
