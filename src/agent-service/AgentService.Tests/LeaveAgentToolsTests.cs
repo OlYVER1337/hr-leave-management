@@ -33,6 +33,24 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void ProposeCreateLeaveRequestAcceptsWorkingDaysOrEndDate()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("leaveTypeCode", parameters[0].Name);
+        Assert.Equal("startDate", parameters[1].Name);
+        Assert.Equal("reason", parameters[2].Name);
+        Assert.Equal("workingDays", parameters[3].Name);
+        Assert.Equal(typeof(int?), parameters[3].ParameterType);
+        Assert.True(parameters[3].IsOptional);
+        Assert.Equal("endDate", parameters[4].Name);
+        Assert.Equal(typeof(string), parameters[4].ParameterType);
+        Assert.True(parameters[4].IsOptional);
+    }
+
+    [Fact]
     public void ExposesOnlyTheFiveApprovedLeaveTools()
     {
         var toolNames = typeof(LeaveAgentTools)
