@@ -199,6 +199,40 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         }
     }
 
+    // employeeId filter never broadens Self/Team/All and can target another employee only when visible.
+    [LeaveSqlFact]
+    public async Task ListVisiblePage_EmployeeFilterIsIntersectedWithGrantedScope()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var outsideEmployeeId = Guid.NewGuid();
+        var teamRequest = await CreateAsync(
+            teamEmployeeId, null, new DateOnly(2030, 5, 1), new DateOnly(2030, 5, 1));
+        var outsideRequest = await CreateAsync(
+            outsideEmployeeId, null, new DateOnly(2030, 5, 2), new DateOnly(2030, 5, 2));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+
+        var allowed = await repository.ListVisiblePageAsync(
+            managerId, ManagerAccess(), [teamEmployeeId], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, teamEmployeeId);
+        Assert.Equal(1, allowed.TotalCount);
+        Assert.Equal(teamRequest.Id, Assert.Single(allowed.Items).Request.Id);
+
+        var denied = await repository.ListVisiblePageAsync(
+            managerId, ManagerAccess(), [teamEmployeeId], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, outsideEmployeeId);
+        Assert.Equal(0, denied.TotalCount);
+        Assert.Empty(denied.Items);
+
+        var global = await repository.ListVisiblePageAsync(
+            managerId, GlobalAccess(), [], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, outsideEmployeeId);
+        Assert.Equal(1, global.TotalCount);
+        Assert.Equal(outsideRequest.Id, Assert.Single(global.Items).Request.Id);
+    }
+
     private static LeaveAccess ManagerAccess() =>
         new([
             new LeavePermissionGrant("leaves.read", ["Self", "Team"]),
