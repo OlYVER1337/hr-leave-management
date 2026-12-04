@@ -80,6 +80,15 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.GetLeaveRequestDetailsAsync(leaveRequestId, cancellationToken);
 
+    [McpServerTool(Name = "get_leave_request_summary")]
+    [Description(
+        "Tra cứu số liệu tổng hợp đơn nghỉ trong phạm vi quyền hiện tại. " +
+        "Backend yêu cầu leaves.decide scope Team hoặc All; total/approved tuân theo leaves.read scope, pending tuân theo leaves.decide scope. " +
+        "Kết quả trả readScope và decisionScope để phân biệt số liệu toàn hệ thống (All) với số liệu trong nhóm (Team). " +
+        "Dùng khi người dùng hỏi tổng số đơn nghỉ của toàn công ty/toàn hệ thống; không suy luận số liệu từ danh sách tối đa 20 đơn.")]
+    public Task<string> GetLeaveRequestSummary(CancellationToken cancellationToken = default) =>
+        downstreamClient.GetLeaveRequestSummaryAsync(cancellationToken);
+
     [McpServerTool(Name = "get_my_leave_requests")]
     [Description(
         "Tra cứu các đơn nghỉ phép của chính nhân viên đang đăng nhập. " +
