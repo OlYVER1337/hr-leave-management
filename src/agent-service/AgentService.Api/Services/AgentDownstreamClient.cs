@@ -174,6 +174,24 @@ public sealed class AgentDownstreamClient(
         if (normalizedLeaveTypeCode is not null && normalizedLeaveTypeCode.Length > 30)
             return Error("invalid_leave_type", "Mã loại nghỉ không hợp lệ.");
 
+        if (fromDate.HasValue != toDate.HasValue)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "needs_filter",
+                message = "Để lọc theo thời gian, vui lòng cung cấp cả ngày bắt đầu và ngày kết thúc."
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        if (statusFilter is null && normalizedLeaveTypeCode is null && !fromDate.HasValue)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "needs_filter",
+                message = "Vui lòng chọn ít nhất một tiêu chí trước khi tra cứu: trạng thái đơn, loại nghỉ hoặc khoảng ngày. Chưa thực hiện truy vấn danh sách đơn."
+            }, AgentHttpRequest.JsonOptions);
+        }
+
         if (!TryGetAuthorization(out var authorization))
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
 
