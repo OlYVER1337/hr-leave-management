@@ -57,8 +57,7 @@ public sealed class AgentExecutionService(
                 "Đề xuất đang được xử lý. Hãy kiểm tra lại sau; không tạo đề xuất mới.");
         }
 
-        if (!string.Equals(claim.Status, "claimed", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(claim.ActionType, "LEAVE_CREATE", StringComparison.Ordinal))
+        if (!string.Equals(claim.Status, "claimed", StringComparison.OrdinalIgnoreCase))
         {
             return AgentExecutionResult.Failure(
                 StatusCodes.Status409Conflict,
