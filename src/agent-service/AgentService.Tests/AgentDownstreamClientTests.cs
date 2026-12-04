@@ -66,6 +66,82 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task ProposeCancelLeaveRequestAsync_PreparesConfirmationOnlyForOwnPendingRequest()
+    {
+        var leaveRequestId = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var handler = new TestHandler(async (request, cancellationToken) =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case $"/api/v1/leave-requests/{leaveRequestId:D}":
+                    Assert.Equal(HttpMethod.Get, request.Method);
+                    return JsonResponse(
+                        $"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0}""");
+                case "/api/v1/leave-types/2":
+                    return JsonResponse(
+                        """{"id":2,"code":"SICK","name":"Nghỉ ốm","isActive":true}""");
+                case "/api/v1/agent-actions/cancel-leave":
+                    Assert.Equal(HttpMethod.Post, request.Method);
+                    using (var body = JsonDocument.Parse(
+                               await request.Content!.ReadAsStringAsync(cancellationToken)))
+                    {
+                        Assert.Equal(leaveRequestId, body.RootElement.GetProperty("leaveRequestId").GetGuid());
+                        Assert.Equal("Đổi kế hoạch", body.RootElement.GetProperty("note").GetString());
+                    }
+                    return JsonResponse(
+                        $"""{"id":"{{actionId}}","actionType":"LEAVE_CANCEL","summary":"Hủy đơn nghỉ ốm","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
+                        HttpStatusCode.Created);
+                default:
+                    return JsonResponse("{}", HttpStatusCode.NotFound);
+            }
+        });
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCancelLeaveRequestAsync(
+            leaveRequestId.ToString(),
+            "Đổi kế hoạch",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
+        Assert.Equal("LEAVE_CANCEL", response.RootElement.GetProperty("actionType").GetString());
+        Assert.Equal(actionId, response.RootElement.GetProperty("id").GetGuid());
+        Assert.Contains("Hủy đơn nghỉ ốm", response.RootElement.GetProperty("summary").GetString());
+        Assert.Equal(
+            new[]
+            {
+                $"/api/v1/leave-requests/{leaveRequestId:D}",
+                "/api/v1/leave-types/2?authoritative=true",
+                "/api/v1/agent-actions/cancel-leave"
+            },
+            handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task ProposeCancelLeaveRequestAsync_RejectsNonPendingRequestWithoutCreatingAction()
+    {
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}"
+                ? JsonResponse(
+                    $"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":1}""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var result = JsonDocument.Parse(await service.ProposeCancelLeaveRequestAsync(
+            leaveRequestId.ToString(), null, CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("leave_request_not_pending", result.RootElement.GetProperty("code").GetString());
+        Assert.Single(handler.RequestedPathAndQueries);
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/agent-actions", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task GetMyBalancesSummaryAsync_ReturnsHumanReadableCurrentYearBalances()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
