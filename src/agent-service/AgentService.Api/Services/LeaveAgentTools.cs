@@ -11,6 +11,19 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [Description("Lấy ngày hiện tại và thứ trong tuần theo múi giờ Việt Nam (UTC+07). Dùng khi cần hiểu các cụm ngày tương đối như hôm nay, ngày mai, ngày mốt.")]
     public string GetToday() => downstreamClient.GetToday();
 
+    [McpServerTool(Name = "get_my_leave_requests")]
+    [Description(
+        "Tra cứu các đơn nghỉ phép của chính nhân viên đang đăng nhập. " +
+        "Dùng khi người dùng hỏi đơn của mình, đơn gần đây hoặc trạng thái đơn; không dùng để tra cứu đơn của người khác. " +
+        "Có thể lọc theo một trạng thái Pending, Approved, Rejected hoặc Cancelled; bỏ trống để lấy tất cả trạng thái. " +
+        "Trả về mã đơn nội bộ cùng loại nghỉ, khoảng ngày, số ngày, lý do và trạng thái để Agent nhận diện đúng đơn. " +
+        "Chỉ đọc dữ liệu, không sửa hoặc hủy đơn.")]
+    public Task<string> GetMyLeaveRequests(
+        [Description("Lọc theo Pending, Approved, Rejected hoặc Cancelled; để trống để lấy mọi trạng thái.")] string? status = null,
+        [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetMyLeaveRequestsAsync(status, limit, cancellationToken);
+
     [McpServerTool(Name = "get_my_balances")]
     [Description("Đọc số dư của các loại nghỉ có quota theo chính sách HR, bao gồm nghỉ ốm (SICK) nếu HR có cấu hình. Khi hỏi số ngày còn lại của SICK/ANNUAL, phải dùng kết quả thực tế; không suy luận SICK không có quota. UNPAID không trừ số dư. Bỏ qua year nếu người dùng hỏi năm nay hoặc không nêu năm. status=no_data nghĩa là chưa có dữ liệu, không đồng nghĩa số dư bằng 0.")]
     public Task<string> GetMyBalances(
