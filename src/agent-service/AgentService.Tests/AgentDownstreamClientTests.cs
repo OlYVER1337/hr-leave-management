@@ -90,10 +90,10 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/employees" => JsonResponse(
-                    $"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyễn Văn B"}]"""),
+                    $$"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyễn Văn B"}]"""),
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 "/api/v1/leave-requests" => JsonResponse(
-                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-07","totalDays":2,"reason":"Nghỉ ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
+                    $$"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-07","totalDays":2,"reason":"Nghỉ ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
         handler.TotalCountHeader = 37;
