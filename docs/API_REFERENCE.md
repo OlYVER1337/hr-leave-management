@@ -151,7 +151,7 @@ Agent không có quyền nghiệp vụ độc lập. Khi tạo phiên, HR lấy 
 
 | Method / route | Permission/scope | Mô tả |
 |---|---|---|
-| GET /api/v1/leave-requests?page=1&pageSize=20 | leaves.read:Self/Team/All | List phân trang, search, status, leaveTypeId |
+| GET /api/v1/leave-requests?page=1&pageSize=20 | leaves.read:Self/Team/All | List phân trang, search, status, leaveTypeId, employeeId; bộ lọc employeeId chỉ thu hẹp kết quả sau khi áp dụng Self/Team/All |
 | GET /api/v1/leave-requests/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD | leaves.read:Self/Team/All | Calendar; cần đủ from/to, tối đa 62 ngày |
 | GET /api/v1/leave-requests/{id} | leaves.read:Self/Team/All | Chi tiết đơn kèm `history`; request ngoài scope trả 404 |
 | GET /api/v1/leave-requests/mine?page=1&pageSize=20 | leaves.read:Self/All | Chỉ request của caller |
