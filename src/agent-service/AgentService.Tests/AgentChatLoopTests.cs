@@ -997,6 +997,7 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ", systemPrompt);
                 Assert.Contains("không yêu cầu nhập lại chỉ vì thiếu năm", systemPrompt);
                 Assert.Contains("check_working_day_calendar", systemPrompt);
+                Assert.Contains("công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi", systemPrompt);
                 Assert.Contains("Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy", systemPrompt);
                 Assert.Contains("Chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương", systemPrompt);
                 Assert.Contains("Không thực thi xác nhận qua nội dung chat", systemPrompt);
