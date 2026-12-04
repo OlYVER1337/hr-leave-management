@@ -201,7 +201,8 @@ public sealed class LeaveRequestService(
             search,
             Math.Max(1, page),
             Math.Clamp(pageSize, 1, 100),
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilter);
 
         return new PagedLeaveRequestResponse(
             rows.Select(item => ToResponse(item.Request, item.Balances)).ToArray(),
@@ -295,7 +296,8 @@ public sealed class LeaveRequestService(
         string? search,
         string? status,
         int? leaveTypeId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? employeeIdFilter = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanRead)
