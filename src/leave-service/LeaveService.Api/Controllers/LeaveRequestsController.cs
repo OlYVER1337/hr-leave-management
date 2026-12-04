@@ -21,7 +21,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         [FromQuery] string? search = null,
         [FromQuery] string? status = null,
         [FromQuery] int? leaveTypeId = null,
-        [FromQuery] Guid? employeeId = null,
+        [FromQuery(Name = "employeeId")] Guid? employeeIdFilter = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsValidPagination(page, pageSize))
@@ -53,7 +53,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             status,
             leaveTypeId,
             cancellationToken,
-            employeeId);
+            employeeIdFilter);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
     }
