@@ -363,6 +363,136 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
+    public async Task CreateCancelLeaveProposal_PersistsOnlyPendingActionWithTypedPayload()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        PendingAgentAction? storedAction = null;
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid, employeeId, fixedNow.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.AddPendingActionAsync(
+                It.IsAny<PendingAgentAction>(), It.IsAny<CancellationToken>()))
+            .Callback<PendingAgentAction, CancellationToken>((action, _) => storedAction = action)
+            .Returns(Task.CompletedTask);
+
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.cancel", "Self")),
+            new AgentOptions { PendingActionMinutes = 5 },
+            new FixedTimeProvider(fixedNow));
+
+        var response = await service.CreateCancelLeaveAsync(
+            employeeId,
+            sid,
+            new CreatePendingLeaveCancellationActionRequest
+            {
+                LeaveRequestId = leaveRequestId,
+                Summary = "Hủy đơn nghỉ ốm ngày 07/12",
+                Note = "Đổi kế hoạch"
+            });
+
+        Assert.NotNull(storedAction);
+        Assert.Equal(AgentActionStatus.Pending, storedAction.Status);
+        Assert.Equal("LEAVE_CANCEL", storedAction.ActionType);
+        Assert.Contains(leaveRequestId.ToString(), storedAction.Payload);
+        Assert.Contains("Đổi kế hoạch", storedAction.Payload);
+        Assert.Equal("Hủy đơn nghỉ ốm ngày 07/12", response.Summary);
+        Assert.Equal("Pending", response.Status);
+    }
+
+    [Fact]
+    public async Task CreateCancelLeaveProposal_RejectsUserWithoutSelfCancelPermission()
+    {
+        var repository = new Mock<IAgentRepository>();
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.read", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(DateTimeOffset.UtcNow));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.CreateCancelLeaveAsync(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new CreatePendingLeaveCancellationActionRequest
+            {
+                LeaveRequestId = Guid.NewGuid(),
+                Summary = "Hủy đơn nghỉ"
+            }));
+
+        repository.Verify(item => item.AddPendingActionAsync(
+            It.IsAny<PendingAgentAction>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ClaimExecution_UsesLeaveCancelSelfPermissionForCancellationAction()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var pendingAction = new PendingAgentAction
+        {
+            Id = actionId,
+            EmployeeId = employeeId,
+            SessionSid = sid,
+            ActionType = "LEAVE_CANCEL",
+            Payload = "{\\"LeaveRequestId\\":\\"cf6ea3f4-40ed-4ea5-b99d-09259abbd593\\"}",
+            Status = AgentActionStatus.Confirmed
+        };
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid, employeeId, fixedNow.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.GetActionAsync(
+                actionId, employeeId, sid, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pendingAction);
+        repository.Setup(item => item.ClaimActionExecutionAsync(
+                actionId,
+                employeeId,
+                sid,
+                fixedNow.UtcDateTime,
+                fixedNow.UtcDateTime.AddMinutes(-2),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PendingAgentAction
+            {
+                Id = actionId,
+                EmployeeId = employeeId,
+                SessionSid = sid,
+                ActionType = "LEAVE_CANCEL",
+                Payload = pendingAction.Payload,
+                Status = AgentActionStatus.Executing,
+                ExecutionStartedAtUtc = fixedNow.UtcDateTime
+            });
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.cancel", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(fixedNow));
+
+        var result = await service.ClaimExecutionAsync(actionId, employeeId, sid);
+
+        Assert.Equal("LEAVE_CANCEL", result.ActionType);
+        Assert.Equal("claimed", result.Status);
+        repository.Verify(item => item.ClaimActionExecutionAsync(
+            actionId, employeeId, sid, fixedNow.UtcDateTime,
+            fixedNow.UtcDateTime.AddMinutes(-2), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ConfirmAsync_AllowsRetryWhenActionWasAlreadyConfirmed()
     {
         var employeeId = Guid.NewGuid();
@@ -422,6 +552,20 @@ public sealed class AgentServiceTests
                 Sid = sid,
                 EmployeeId = employeeId,
                 ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.GetActionAsync(
+                actionId,
+                employeeId,
+                sid,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PendingAgentAction
+            {
+                Id = actionId,
+                EmployeeId = employeeId,
+                SessionSid = sid,
+                ActionType = "LEAVE_CREATE",
+                Payload = "{\\"LeaveTypeId\\":1}",
+                Status = AgentActionStatus.Confirmed
             });
         repository.Setup(item => item.ClaimActionExecutionAsync(
                 actionId,
