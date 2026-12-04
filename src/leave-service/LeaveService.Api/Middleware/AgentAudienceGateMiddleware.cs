@@ -65,15 +65,30 @@ public sealed class AgentAudienceGateMiddleware(
 
     private static bool IsAllowed(string method, PathString path) =>
         (HttpMethods.IsGet(method) &&
-         (path.Equals("/api/v1/leave-balances/mine", StringComparison.OrdinalIgnoreCase) ||
+         (path.Equals("/api/v1/leave-requests/pending-approval", StringComparison.OrdinalIgnoreCase) ||
+          path.Equals("/api/v1/leave-requests/summary", StringComparison.OrdinalIgnoreCase) ||
+          path.Equals("/api/v1/leave-balances/mine", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests/mine", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests/calendar", StringComparison.OrdinalIgnoreCase) ||
           IsLeaveRequestDetailsPath(path))) ||
+        (HttpMethods.IsPatch(method) && IsLeaveRequestDecisionPath(path)) ||
         (HttpMethods.IsPost(method) &&
          (path.Equals("/api/v1/leave-requests/check-window", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests/validate", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase) ||
           IsLeaveRequestCancelPath(path)));
+
+    private static bool IsLeaveRequestDecisionPath(PathString path)
+    {
+        if (!path.StartsWithSegments("/api/v1/leave-requests", out var remainder))
+            return false;
+
+        var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments is { Length: 2 } &&
+               Guid.TryParse(segments[0], out var requestId) &&
+               requestId != Guid.Empty &&
+               string.Equals(segments[1], "decision", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool IsLeaveRequestCancelPath(PathString path)
     {

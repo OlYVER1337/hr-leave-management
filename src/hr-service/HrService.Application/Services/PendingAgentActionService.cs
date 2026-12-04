@@ -15,6 +15,7 @@ public sealed class PendingAgentActionService(
 {
     private const string LeaveCreateAction = "LEAVE_CREATE";
     private const string LeaveCancelAction = "LEAVE_CANCEL";
+    private const string LeaveDecisionAction = "LEAVE_DECISION";
 
     public async Task<PendingAgentActionResponse> CreateLeaveAsync(
         Guid employeeId,
@@ -120,6 +121,63 @@ public sealed class PendingAgentActionService(
         return ToResponse(action);
     }
 
+    public async Task<PendingAgentActionResponse> CreateLeaveDecisionAsync(
+        Guid employeeId,
+        Guid sid,
+        CreatePendingLeaveDecisionActionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var decision = request.Decision?.Trim().ToLowerInvariant();
+        if (request.LeaveRequestId == Guid.Empty ||
+            decision is not ("approve" or "reject") ||
+            string.IsNullOrWhiteSpace(request.Summary) ||
+            request.Summary.Trim().Length > 500 ||
+            request.Note?.Trim().Length > 1000)
+        {
+            throw new RequestValidationException(new Dictionary<string, string[]>
+            {
+                [nameof(request.LeaveRequestId)] = ["A valid pending leave request ID is required."],
+                [nameof(request.Decision)] = ["Decision must be approve or reject."]
+            });
+        }
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        if (!authorization.HasScope("leaves.decide", "Team") &&
+            !authorization.HasScope("leaves.decide", "All"))
+            throw new ForbiddenException("The assistant requires leaves.decide with Team or All scope.");
+
+        var now = timeProvider.GetUtcNow();
+        var session = await repository.GetValidSessionAsync(
+            sid,
+            employeeId,
+            now.UtcDateTime,
+            cancellationToken)
+            ?? throw new UnauthorizedException("The agent session is expired or revoked.");
+        var action = new PendingAgentAction
+        {
+            EmployeeId = employeeId,
+            SessionSid = sid,
+            ActionType = LeaveDecisionAction,
+            Payload = JsonSerializer.Serialize(new
+            {
+                request.LeaveRequestId,
+                Decision = decision,
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+                ActorId = employeeId
+            }),
+            Summary = request.Summary.Trim(),
+            Status = AgentActionStatus.Pending,
+            ExpiresAtUtc = Min(
+                now.AddMinutes(options.PendingActionMinutes).UtcDateTime,
+                session.ExpiresAtUtc)
+        };
+
+        await repository.AddPendingActionAsync(action, cancellationToken);
+        return ToResponse(action);
+    }
+
     public async Task ConfirmAsync(
         Guid actionId,
         Guid employeeId,
@@ -197,6 +255,8 @@ public sealed class PendingAgentActionService(
         {
             LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
             LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+            LeaveDecisionAction => authorization.HasScope("leaves.decide", "Team") ||
+                                   authorization.HasScope("leaves.decide", "All"),
             _ => false
         };
         if (!hasPermission)
@@ -316,6 +376,8 @@ public sealed class PendingAgentActionService(
         {
             LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
             LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+            LeaveDecisionAction => authorization.HasScope("leaves.decide", "Team") ||
+                                   authorization.HasScope("leaves.decide", "All"),
             _ => false
         };
         if (!hasPermission)

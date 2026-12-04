@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
 using AgentService.Api.Services;
 using AgentService.Application;
@@ -45,6 +46,288 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("Bị bệnh", item.GetProperty("reason").GetString());
         Assert.Equal("Pending", item.GetProperty("status").GetString());
         Assert.Equal("/api/v1/leave-requests/mine?page=1&pageSize=5&status=Pending", handler.FirstPathAndQuery);
+    }
+
+    [Fact]
+    public async Task GetPendingLeaveApprovalsAsync_ReturnsAuthorizedPendingRequestsAndEmployeeNames()
+    {
+        var managerId = Guid.NewGuid();
+        var employeeId = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-requests/pending-approval" => JsonResponse(
+                    $$"""[{"id":"{{requestId}}","employeeId":"{{employeeId}}","approverId":null,"departmentId":1,"leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z","balances":[]}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/lookup/employees/batch" => JsonResponse(
+                    $$"""[{"id":"{{employeeId}}","fullName":"Nguyễn Văn A"}]"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient, managerId);
+
+        var result = await service.GetPendingLeaveApprovalsAsync(5, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, json.RootElement.GetProperty("returnedCount").GetInt32());
+        var item = json.RootElement.GetProperty("requests")[0];
+        Assert.Equal(requestId, item.GetProperty("id").GetGuid());
+        Assert.Equal("Nguyễn Văn A", item.GetProperty("employeeName").GetString());
+        Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
+        Assert.Equal("2026-12-07", item.GetProperty("startDate").GetString());
+        Assert.Equal("Pending", item.GetProperty("status").GetString());
+        Assert.Equal(
+            new[]
+            {
+                "/api/v1/leave-requests/pending-approval?page=1&pageSize=5",
+                "/api/v1/leave-types?authoritative=true",
+                "/api/v1/lookup/employees/batch"
+            },
+            handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task ProposeLeaveDecisionAsync_PreparesConfirmationForAuthorizedPendingRequest()
+    {
+        var managerId = Guid.NewGuid();
+        var employeeId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var handler = new TestHandler(async (request, cancellationToken) =>
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case var path when path == $"/api/v1/leave-requests/{leaveRequestId:D}":
+                    return JsonResponse(
+                        $$"""{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z","history":[]}""");
+                case "/api/v1/leave-types/2":
+                    return JsonResponse("""{"id":2,"code":"SICK","name":"Nghỉ ốm","isActive":true}""");
+                case "/api/v1/lookup/employees/batch":
+                    Assert.Equal(HttpMethod.Post, request.Method);
+                    return JsonResponse(
+                        $$"""[{"id":"{{employeeId}}","fullName":"Nguyễn Văn A"}]""");
+                case "/api/v1/agent-actions/decision-leave":
+                    Assert.Equal(HttpMethod.Post, request.Method);
+                    using (var body = JsonDocument.Parse(
+                               await request.Content!.ReadAsStringAsync(cancellationToken)))
+                    {
+                        Assert.Equal(leaveRequestId, body.RootElement.GetProperty("leaveRequestId").GetGuid());
+                        Assert.Equal("approve", body.RootElement.GetProperty("decision").GetString());
+                        Assert.Equal("Đã bố trí người thay ca.", body.RootElement.GetProperty("note").GetString());
+                        Assert.Contains("Nguyễn Văn A", body.RootElement.GetProperty("summary").GetString());
+                    }
+                    return JsonResponse(
+                        $$"""{"id":"{{actionId}}","actionType":"LEAVE_DECISION","summary":"Duyệt đơn nghỉ ốm của Nguyễn Văn A","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
+                        HttpStatusCode.Created);
+                default:
+                    return JsonResponse("{}", HttpStatusCode.NotFound);
+            }
+        });
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient, managerId);
+
+        var result = await service.ProposeLeaveDecisionAsync(
+            leaveRequestId.ToString(),
+            "approve",
+            "Đã bố trí người thay ca.",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
+        Assert.Equal("LEAVE_DECISION", response.RootElement.GetProperty("actionType").GetString());
+        Assert.Equal(actionId, response.RootElement.GetProperty("id").GetGuid());
+        Assert.Contains("Duyệt đơn nghỉ ốm", response.RootElement.GetProperty("summary").GetString());
+    }
+
+    [Fact]
+    public async Task ProposeLeaveDecisionAsync_RejectsSelfDecisionWithoutCreatingAction()
+    {
+        var employeeId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}"
+                ? JsonResponse(
+                    $$"""{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z","history":[]}""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient, employeeId);
+
+        using var result = JsonDocument.Parse(await service.ProposeLeaveDecisionAsync(
+            leaveRequestId.ToString(), "reject", null, CancellationToken.None));
+
+        Assert.Equal("self_decision_not_allowed", result.RootElement.GetProperty("code").GetString());
+        Assert.Single(handler.RequestedPathAndQueries);
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/agent-actions", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetLeaveRequestDetailsAsync_ReturnsRequestAndHistoryWithoutInternalIdentifiers()
+    {
+        var requestId = Guid.NewGuid();
+        var historyId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                $"/api/v1/leave-requests/{requestId:D}" => JsonResponse(
+                    $$"""{"id":"{{requestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z","history":[{"id":"{{historyId}}","actorId":"{{actorId}}","action":"Created","fromStatus":null,"toStatus":"Pending","note":null,"createdAtUtc":"2026-12-01T10:00:00Z"}]}"""),
+                "/api/v1/leave-types/2" => JsonResponse(
+                    """{"id":2,"code":"SICK","name":"Nghỉ ốm","isActive":true}"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetLeaveRequestDetailsAsync(requestId.ToString(), CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        var item = root.GetProperty("request");
+        Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
+        Assert.Equal("2026-12-07", item.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-08", item.GetProperty("endDate").GetString());
+        Assert.Equal(2m, item.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("Bị bệnh", item.GetProperty("reason").GetString());
+        Assert.Equal("Pending", item.GetProperty("status").GetString());
+        var history = item.GetProperty("history");
+        Assert.Single(history.EnumerateArray());
+        Assert.Equal("Created", history[0].GetProperty("action").GetString());
+        Assert.Equal("Pending", history[0].GetProperty("toStatus").GetString());
+        Assert.Contains("+07:00", history[0].GetProperty("occurredAt").GetString());
+        Assert.DoesNotContain(requestId.ToString(), result);
+        Assert.DoesNotContain(historyId.ToString(), result);
+        Assert.DoesNotContain(actorId.ToString(), result);
+        Assert.Equal(
+            new[]
+            {
+                $"/api/v1/leave-requests/{requestId:D}",
+                "/api/v1/leave-types/2?authoritative=true"
+            },
+            handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task GetHrHolidaysAsync_ReturnsAuthoritativeHolidaysInDateOrder()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/holidays"
+                ? JsonResponse(
+                    """[{"id":2,"holidayDate":"2026-12-31","name":"New Year Eve"},{"id":1,"holidayDate":"2026-12-25","name":"Christmas"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetHrHolidaysAsync(
+            "2026-12-01", "2026-12-31", CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(2, json.RootElement.GetProperty("returnedCount").GetInt32());
+        var holidays = json.RootElement.GetProperty("holidays");
+        Assert.Equal("2026-12-25", holidays[0].GetProperty("date").GetString());
+        Assert.Equal("Christmas", holidays[0].GetProperty("name").GetString());
+        Assert.Equal("2026-12-31", holidays[1].GetProperty("date").GetString());
+        Assert.Contains("authoritative=true", handler.FirstPathAndQuery);
+    }
+
+    [Fact]
+    public async Task GetHrHolidaysAsync_RejectsInvalidRangeWithoutCallingServices()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi dịch vụ khi khoảng ngày không hợp lệ."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var result = JsonDocument.Parse(await service.GetHrHolidaysAsync(
+            "2026-12-31", "2026-12-01", CancellationToken.None));
+
+        Assert.Equal("invalid_date_range", result.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task GetLeavePoliciesAsync_ReturnsAllVersionsForRequestedYear()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/leave-policies"
+                ? JsonResponse(
+                    """[{"id":1,"leaveTypeId":1,"leaveTypeCode":"ANNUAL","leaveTypeName":"Nghỉ phép năm","year":2026,"daysPerYear":12,"effectiveFrom":"2026-01-01","createdAtUtc":"2025-12-01T10:00:00Z","reason":"Đầu năm"},{"id":2,"leaveTypeId":1,"leaveTypeCode":"ANNUAL","leaveTypeName":"Nghỉ phép năm","year":2026,"daysPerYear":15,"effectiveFrom":"2026-07-01","createdAtUtc":"2026-06-01T10:00:00Z","reason":"Điều chỉnh"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetLeavePoliciesAsync(2026, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(2026, json.RootElement.GetProperty("year").GetInt32());
+        Assert.Equal(2, json.RootElement.GetProperty("returnedCount").GetInt32());
+        var policies = json.RootElement.GetProperty("policies");
+        Assert.Equal(12m, policies[0].GetProperty("daysPerYear").GetDecimal());
+        Assert.Equal("2026-01-01", policies[0].GetProperty("effectiveFrom").GetString());
+        Assert.Equal(15m, policies[1].GetProperty("daysPerYear").GetDecimal());
+        Assert.Equal("Điều chỉnh", policies[1].GetProperty("reason").GetString());
+        Assert.Equal("/api/v1/leave-policies?year=2026&authoritative=true", handler.FirstPathAndQuery);
+    }
+
+    [Fact]
+    public async Task GetMyLeaveCalendarAsync_FiltersToCurrentEmployeeAndResolvesLeaveType()
+    {
+        var employeeId = Guid.NewGuid();
+        var otherEmployeeId = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+        var otherRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-requests/calendar" => JsonResponse(
+                    $$"""[{"id":"{{requestId}}","employeeId":"{{employeeId}}","approverId":null,"departmentId":1,"leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z"},{"id":"{{otherRequestId}}","employeeId":"{{otherEmployeeId}}","approverId":null,"departmentId":1,"leaveTypeId":1,"startDate":"2026-12-09","endDate":"2026-12-09","totalDays":1,"reason":"Khác","status":0,"createdAtUtc":"2026-12-01T10:00:00Z"}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient, employeeId);
+
+        var result = await service.GetMyLeaveCalendarAsync(
+            "2026-12-01", "2026-12-31", CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
+        var item = root.GetProperty("requests")[0];
+        Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
+        Assert.Equal("2026-12-07", item.GetProperty("startDate").GetString());
+        Assert.Equal("Pending", item.GetProperty("status").GetString());
+        Assert.DoesNotContain(requestId.ToString(), result);
+        Assert.DoesNotContain(otherRequestId.ToString(), result);
+        Assert.DoesNotContain(otherEmployeeId.ToString(), result);
+        Assert.Equal(
+            new[]
+            {
+                "/api/v1/leave-requests/calendar?from=2026-12-01&to=2026-12-31",
+                "/api/v1/leave-types?authoritative=true"
+            },
+            handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task GetMyLeaveCalendarAsync_RejectsRangeOver62DaysWithoutCallingServices()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi dịch vụ khi khoảng ngày vượt giới hạn."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient, Guid.NewGuid());
+
+        using var result = JsonDocument.Parse(await service.GetMyLeaveCalendarAsync(
+            "2026-01-01", "2026-03-31", CancellationToken.None));
+
+        Assert.Equal("invalid_date_range", result.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
     }
 
     [Fact]
@@ -686,13 +969,19 @@ public sealed class AgentDownstreamClientTests
         });
     }
 
-    private static AgentDownstreamClient CreateService(HttpClient httpClient)
+    private static AgentDownstreamClient CreateService(HttpClient httpClient, Guid? employeeId = null)
     {
         var accessor = new HttpContextAccessor
         {
             HttpContext = new DefaultHttpContext()
         };
         accessor.HttpContext.Request.Headers.Authorization = "Bearer test-agent-token";
+        if (employeeId.HasValue)
+        {
+            accessor.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, employeeId.Value.ToString())],
+                "test"));
+        }
         return new AgentDownstreamClient(
             accessor,
             new RecordingHttpClientFactory(httpClient),

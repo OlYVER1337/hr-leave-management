@@ -18,7 +18,7 @@ export interface AgentPendingAction {
   summary: string;
   expiresAtUtc: string;
   status: string;
-  actionType?: 'LEAVE_CREATE' | 'LEAVE_CANCEL';
+  actionType?: 'LEAVE_CREATE' | 'LEAVE_CANCEL' | 'LEAVE_DECISION';
 }
 
 export interface AgentChatResponse {

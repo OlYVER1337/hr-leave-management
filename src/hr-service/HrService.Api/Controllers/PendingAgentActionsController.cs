@@ -47,6 +47,23 @@ public sealed class PendingAgentActionsController(
         return StatusCode(StatusCodes.Status201Created, action);
     }
 
+    [HttpPost("decision-leave")]
+    [Authorize(Policy = AgentPolicies.DecideLeave)]
+    public async Task<ActionResult<PendingAgentActionResponse>> CreateLeaveDecision(
+        [FromBody] CreatePendingLeaveDecisionActionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        var action = await actionService.CreateLeaveDecisionAsync(
+            employeeId,
+            sid,
+            request,
+            cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, action);
+    }
+
     [HttpPost("{id:guid}/confirm")]
     public async Task<IActionResult> Confirm(Guid id, CancellationToken cancellationToken)
     {

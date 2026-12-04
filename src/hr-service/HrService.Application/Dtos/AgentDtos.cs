@@ -41,6 +41,23 @@ public sealed class CreatePendingLeaveCancellationActionRequest
     public string? Note { get; init; }
 }
 
+public sealed class CreatePendingLeaveDecisionActionRequest
+{
+    [Required]
+    public Guid LeaveRequestId { get; init; }
+
+    [Required]
+    [RegularExpression("^(approve|reject)$", ErrorMessage = "Decision must be approve or reject.")]
+    public string Decision { get; init; } = string.Empty;
+
+    [Required]
+    [StringLength(500, MinimumLength = 1)]
+    public string Summary { get; init; } = string.Empty;
+
+    [StringLength(1000)]
+    public string? Note { get; init; }
+}
+
 public sealed record PendingAgentActionResponse(
     Guid Id,
     string ActionType,

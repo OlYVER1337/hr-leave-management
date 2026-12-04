@@ -72,9 +72,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         var requests = await leaveRequestService.GetCalendarAsync(
             employeeId.Value,
             Request.Headers.Authorization.ToString(),
-            User.FindFirstValue("token_use") == "agent"
-                ? LeaveAccess.AgentCalendarSelfOnly
-                : LeaveAccess.FromClaims(User),
+            LeaveAccess.FromClaims(User),
             from,
             to,
             cancellationToken);
@@ -92,9 +90,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
             return Unauthorized();
 
-        var access = User.FindFirstValue("token_use") == "agent"
-            ? LeaveAccess.AgentCalendarSelfOnly
-            : LeaveAccess.FromClaims(User);
+        var access = LeaveAccess.FromClaims(User);
         var result = await leaveRequestService.CheckWindowAsync(
             employeeId.Value, authorization, access, request, cancellationToken);
         return Ok(result);
@@ -117,9 +113,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             employeeId.Value,
             authorization,
             id,
-            User.FindFirstValue("token_use") == "agent"
-                ? LeaveAccess.AgentSelfOnly
-                : LeaveAccess.FromClaims(User),
+            LeaveAccess.FromClaims(User),
             cancellationToken);
         return Ok(details);
     }

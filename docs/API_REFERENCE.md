@@ -127,6 +127,26 @@ Body mẫu cho POST/PUT:
 
 `reason` không bắt buộc (tối đa 500 ký tự); nếu bỏ trống HR Service gán lý do mặc định. Trong balance response, `policyDays` là quota HR hiện hành, `entitled` là hạn mức được bảo toàn theo Used + Pending, còn `available` luôn không âm.
 
+### 2.5. Agent session và đề xuất thao tác
+
+Agent không có quyền nghiệp vụ độc lập. Khi tạo phiên, HR lấy toàn bộ permission/scope hiệu lực của nhân viên đang đăng nhập và đưa vào Agent JWT. Phiên chỉ được tạo cho nhân viên active có ít nhất một quyền nghỉ phép được Agent hỗ trợ: `leaves.read:Self/Team/All`, `leaves.create:Self`, `leaves.cancel:Self` hoặc `leaves.decide:Team/All`. Mỗi lần xác thực phiên, HR so sánh grants trong token với quyền hiện hành; nếu quyền thay đổi, phiên Agent bị thu hồi.
+
+| Method / route | Authorization | Mô tả |
+|---|---|---|
+| POST /api/v1/agent-sessions | Human JWT | Tạo phiên Agent ngắn hạn từ quyền hiện tại của người dùng |
+| GET /api/v1/agent-sessions/current | Agent JWT | Kiểm tra phiên còn hiệu lực và grants chưa thay đổi |
+| POST /api/v1/agent-sessions/revoke | Human JWT | Thu hồi các phiên Agent của người dùng |
+| POST /api/v1/agent-actions | Agent session + `leaves.create:Self` | Tạo đề xuất `LEAVE_CREATE`, chưa tạo đơn nghỉ |
+| POST /api/v1/agent-actions/cancel-leave | Agent session + `leaves.cancel:Self` | Tạo đề xuất `LEAVE_CANCEL`, chưa hủy đơn |
+| POST /api/v1/agent-actions/decision-leave | Agent session + `leaves.decide:Team/All` | Tạo đề xuất `LEAVE_DECISION` để duyệt/từ chối, chưa thay đổi đơn |
+| POST /api/v1/agent-actions/{id}/confirm | Agent session | Xác nhận đề xuất thuộc đúng người dùng và phiên hiện tại |
+| POST /api/v1/agent-actions/{id}/cancel | Agent session | Hủy đề xuất đang chờ xác nhận |
+| POST /api/v1/agent-actions/{id}/execution/claim | Agent session | Claim thực thi nguyên tử; ngăn hai lần thực thi đồng thời |
+| GET /api/v1/agent-actions/{id}/idempotency | Agent session + `leaves.create:Self` | Đọc payload tạo đơn đang thực thi để đối soát idempotency |
+| POST /api/v1/agent-actions/{id}/result | Agent session + quyền của loại đề xuất | Ghi nhận thành công, thất bại hoặc kết quả chưa xác định |
+
+Đề xuất chỉ được thực thi sau khi người dùng bấm nút xác nhận trên thẻ trong giao diện Agent; tin nhắn xác nhận trong chat không thay thế thao tác này. Với `LEAVE_DECISION`, Agent gọi API quyết định hiện có `PATCH /api/v1/leave-requests/{id}/decision`. Leave Service vẫn xác minh đơn đang Pending, cấm người duyệt tự duyệt đơn của mình và kiểm tra lại quan hệ Manager hiện tại đối với Team scope. Việc tạo `LEAVE_DECISION` chỉ bổ sung trạng thái xác nhận nội bộ ở HR, không tạo API nghiệp vụ duyệt đơn mới.
+
 ## 3. Leave Service
 
 | Method / route | Permission/scope | Mô tả |

@@ -11,6 +11,75 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [Description("Lấy ngày hiện tại và thứ trong tuần theo múi giờ Việt Nam (UTC+07). Dùng khi cần hiểu các cụm ngày tương đối như hôm nay, ngày mai, ngày mốt.")]
     public string GetToday() => downstreamClient.GetToday();
 
+    [McpServerTool(Name = "get_hr_holidays")]
+    [Description(
+        "Tra cứu các ngày lễ đã được HR cấu hình trong một khoảng ngày tối đa 366 ngày. " +
+        "Dùng ngày bắt đầu và ngày kết thúc ISO yyyy-MM-dd. " +
+        "Kết quả đọc dữ liệu authoritative từ HR, chỉ mang ý nghĩa ngày nghỉ lễ trong lịch hệ thống.")]
+    public Task<string> GetHrHolidays(
+        [Description("Ngày bắt đầu theo định dạng yyyy-MM-dd.")] string fromDate,
+        [Description("Ngày kết thúc theo định dạng yyyy-MM-dd.")] string toDate,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetHrHolidaysAsync(fromDate, toDate, cancellationToken);
+
+    [McpServerTool(Name = "get_leave_policies")]
+    [Description(
+        "Tra cứu các phiên bản chính sách nghỉ của HR theo năm. " +
+        "Bỏ trống year để dùng năm hiện tại. " +
+        "Kết quả gồm loại nghỉ, số ngày/năm, ngày hiệu lực và lý do điều chỉnh; chỉ đọc dữ liệu.")]
+    public Task<string> GetLeavePolicies(
+        [Description("Năm cần tra cứu; để trống để dùng năm hiện tại.")] int? year = null,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetLeavePoliciesAsync(year, cancellationToken);
+
+    [McpServerTool(Name = "get_my_leave_calendar")]
+    [Description(
+        "Tra cứu lịch nghỉ của chính người đang đăng nhập trong một khoảng ngày tối đa 62 ngày. " +
+        "Dùng ngày bắt đầu và ngày kết thúc ISO yyyy-MM-dd. " +
+        "Backend kiểm tra scope hiện tại; kết quả công cụ chỉ hiển thị các đơn của chính người dùng. " +
+        "Chỉ đọc dữ liệu, không tạo hoặc thay đổi đơn nghỉ.")]
+    public Task<string> GetMyLeaveCalendar(
+        [Description("Ngày bắt đầu theo định dạng yyyy-MM-dd.")] string fromDate,
+        [Description("Ngày kết thúc theo định dạng yyyy-MM-dd.")] string toDate,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetMyLeaveCalendarAsync(fromDate, toDate, cancellationToken);
+
+    [McpServerTool(Name = "get_pending_leave_approvals")]
+    [Description(
+        "Tra cứu các đơn đang chờ duyệt trong phạm vi quyền leaves.decide:Team hoặc All của người đang đăng nhập. " +
+        "Dùng khi người dùng hỏi đơn nào cần duyệt hoặc muốn xem inbox phê duyệt. " +
+        "Trả về tối đa 20 đơn mới nhất với người gửi, loại nghỉ, khoảng ngày, số ngày và lý do; mã đơn chỉ dùng nội bộ để gọi công cụ quyết định. " +
+        "Chỉ đọc dữ liệu, không duyệt hoặc từ chối đơn.")]
+    public Task<string> GetPendingLeaveApprovals(
+        [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetPendingLeaveApprovalsAsync(limit, cancellationToken);
+
+    [McpServerTool(Name = "propose_leave_decision")]
+    [Description(
+        "Chuẩn bị đề xuất duyệt hoặc từ chối một đơn đang chờ trong phạm vi quyền của người dùng hiện tại. " +
+        "Bắt buộc dùng ID từ get_pending_leave_approvals hoặc nguồn tra cứu hợp lệ và xác định đúng một đơn. " +
+        "Quyết định chỉ nhận approve hoặc reject; có thể kèm ghi chú. " +
+        "Công cụ xác minh lại đơn, người gửi, trạng thái và quyền; chỉ tạo thẻ chờ xác nhận, không thực hiện quyết định.")]
+    public Task<string> ProposeLeaveDecision(
+        [Description("ID nội bộ của đúng đơn đang chờ duyệt lấy từ kết quả tra cứu trước đó.")] string leaveRequestId,
+        [Description("Quyết định approve để duyệt hoặc reject để từ chối.")] string decision,
+        [Description("Ghi chú khi duyệt/từ chối nếu người dùng cung cấp; có thể bỏ trống.")] string? note = null,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.ProposeLeaveDecisionAsync(leaveRequestId, decision, note, cancellationToken);
+
+    [McpServerTool(Name = "get_leave_request_details")]
+    [Description(
+        "Tra cứu chi tiết và lịch sử xử lý của một đơn nghỉ mà người dùng có quyền xem. " +
+        "Dùng ID nội bộ lấy từ get_my_leave_requests hoặc nguồn kết quả đáng tin cậy; không tự tạo ID. " +
+        "Backend tự kiểm tra quyền Self/Team/All của người đang đăng nhập. " +
+        "Kết quả gồm loại nghỉ, ngày, lý do, trạng thái và lịch sử tạo/duyệt/từ chối/hủy theo giờ Việt Nam. " +
+        "Chỉ đọc dữ liệu, không thay đổi đơn nghỉ.")]
+    public Task<string> GetLeaveRequestDetails(
+        [Description("ID nội bộ của đơn nghỉ đã được trả về từ một kết quả tra cứu trước đó.")] string leaveRequestId,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetLeaveRequestDetailsAsync(leaveRequestId, cancellationToken);
+
     [McpServerTool(Name = "get_my_leave_requests")]
     [Description(
         "Tra cứu các đơn nghỉ phép của chính nhân viên đang đăng nhập. " +

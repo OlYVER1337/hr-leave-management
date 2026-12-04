@@ -148,7 +148,7 @@ internal static class AgentToolResultParser
                              actionTypeElement.ValueKind == JsonValueKind.String
                 ? actionTypeElement.GetString()
                 : "LEAVE_CREATE";
-            if (actionType is not ("LEAVE_CREATE" or "LEAVE_CANCEL"))
+            if (actionType is not ("LEAVE_CREATE" or "LEAVE_CANCEL" or "LEAVE_DECISION"))
                 return false;
 
             pendingAction = new AgentPendingActionCard(

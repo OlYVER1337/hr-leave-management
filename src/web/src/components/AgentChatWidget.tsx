@@ -167,7 +167,9 @@ export function AgentChatWidget() {
       await executeAgentAction(agentToken, entry.pendingAction.id);
       const resultText = entry.pendingAction.actionType === 'LEAVE_CANCEL'
         ? 'Đã hủy đơn nghỉ thành công.'
-        : 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
+        : entry.pendingAction.actionType === 'LEAVE_DECISION'
+          ? 'Đã xử lý đơn nghỉ thành công.'
+          : 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
       setEntries((current) => current.map((item) => item.id === entry.id
         ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
         : item));
@@ -208,7 +210,9 @@ export function AgentChatWidget() {
       await executeAgentAction(agentToken, entry.pendingAction.id);
       const resultText = entry.pendingAction.actionType === 'LEAVE_CANCEL'
         ? 'Đã xác minh đơn nghỉ đã được hủy thành công.'
-        : 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.';
+        : entry.pendingAction.actionType === 'LEAVE_DECISION'
+          ? 'Đã xác minh quyết định xử lý đơn nghỉ thành công.'
+          : 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.';
       setEntries((current) => current.map((item) => item.id === entry.id
         ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
         : item));
@@ -305,7 +309,11 @@ export function AgentChatWidget() {
                     <div className="agent-action-card">
                       <div className="agent-action-card-title">
                         <CalendarDays size={16} />
-                        <strong>{entry.pendingAction.actionType === 'LEAVE_CANCEL' ? 'Đề xuất hủy đơn nghỉ' : 'Đề xuất tạo đơn nghỉ'}</strong>
+                        <strong>{entry.pendingAction.actionType === 'LEAVE_CANCEL'
+                          ? 'Đề xuất hủy đơn nghỉ'
+                          : entry.pendingAction.actionType === 'LEAVE_DECISION'
+                            ? 'Đề xuất xử lý đơn nghỉ'
+                            : 'Đề xuất tạo đơn nghỉ'}</strong>
                       </div>
                       <p>{entry.pendingAction.summary}</p>
                       <small>Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
@@ -317,7 +325,11 @@ export function AgentChatWidget() {
                             disabled={actingEntryId !== null}
                             onClick={() => void handleConfirm(entry)}
                           >
-                            <Check size={15} /> {entry.pendingAction.actionType === 'LEAVE_CANCEL' ? 'Xác nhận hủy đơn' : 'Xác nhận tạo đơn'}
+                            <Check size={15} /> {entry.pendingAction.actionType === 'LEAVE_CANCEL'
+                              ? 'Xác nhận hủy đơn'
+                              : entry.pendingAction.actionType === 'LEAVE_DECISION'
+                                ? 'Xác nhận quyết định'
+                                : 'Xác nhận tạo đơn'}
                           </button>
                           <button
                             type="button"

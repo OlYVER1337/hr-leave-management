@@ -170,7 +170,7 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
-                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request") &&
+                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
                          !attemptedProposalArguments.Add(JsonSerializer.Serialize(
                              call.Arguments.OrderBy(argument => argument.Key, StringComparer.Ordinal)
                                  .ToDictionary(argument => argument.Key, argument => argument.Value))))
@@ -232,12 +232,15 @@ public sealed class AgentChatLoop(
                     }
 
                     var resultText = AgentToolResultParser.ToResultText(toolResult);
-                    if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request") &&
+                    if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
                         AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction))
                     {
-                        var confirmationMessage = pendingAction.ActionType == "LEAVE_CANCEL"
-                            ? "Đề xuất hủy đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác."
-                            : "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.";
+                        var confirmationMessage = pendingAction.ActionType switch
+                        {
+                            "LEAVE_CANCEL" => "Đề xuất hủy đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            "LEAVE_DECISION" => "Đề xuất xử lý đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            _ => "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác."
+                        };
                         return new AgentChatResponse(
                             "awaiting_confirmation",
                             confirmationMessage,
@@ -263,7 +266,7 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(overlapMessage));
                     }
 
-                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request")
+                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision")
                     {
                         logger.LogError("The leave action proposal tool returned an invalid response.");
                         throw new AgentChatLoopException(
@@ -333,6 +336,12 @@ public sealed class AgentChatLoop(
         toolName is
             "get_today" or
             "get_my_balances" or
+            "get_my_leave_requests" or
+            "get_leave_request_details" or
+            "get_my_leave_calendar" or
+            "get_hr_holidays" or
+            "get_leave_policies" or
+            "get_pending_leave_approvals" or
             "check_working_day_calendar" or
             "check_my_leave_window";
 

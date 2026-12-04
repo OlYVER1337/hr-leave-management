@@ -22,10 +22,9 @@ public sealed class AgentSessionService(
         var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
             employeeId,
             cancellationToken);
-        if (!authorization.HasScope("leaves.read", "Self") &&
-            !authorization.HasScope("leaves.read", "All"))
+        if (!HasAgentPermission(authorization))
         {
-            throw new ForbiddenException("The assistant requires leaves.read with Self or All scope.");
+            throw new ForbiddenException("The assistant requires at least one supported leave permission.");
         }
 
         var now = timeProvider.GetUtcNow();
@@ -104,6 +103,15 @@ public sealed class AgentSessionService(
             employeeId,
             timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
+
+    private static bool HasAgentPermission(EffectiveAuthorization authorization) =>
+        authorization.HasScope("leaves.read", "Self") ||
+        authorization.HasScope("leaves.read", "Team") ||
+        authorization.HasScope("leaves.read", "All") ||
+        authorization.HasScope("leaves.create", "Self") ||
+        authorization.HasScope("leaves.cancel", "Self") ||
+        authorization.HasScope("leaves.decide", "Team") ||
+        authorization.HasScope("leaves.decide", "All");
 
     private static bool HasSameGrants(
         EffectiveAuthorization tokenAuthorization,

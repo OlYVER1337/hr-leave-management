@@ -13,8 +13,9 @@ public sealed class AgentServiceTests
 {
     [Theory]
     [InlineData("Self")]
+    [InlineData("Team")]
     [InlineData("All")]
-    public async Task CreateSession_IssuesShortLivedTokenAndAuditsWhenReadScopeIncludesOwnData(
+    public async Task CreateSession_IssuesShortLivedTokenAndAuditsWhenReadScopeIsGranted(
         string readScope)
     {
         var employee = new Employee
@@ -68,7 +69,7 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
-    public async Task CreateSession_RejectsReadScopeThatDoesNotIncludeOwnData()
+    public async Task CreateSession_RejectsUserWithoutSupportedLeavePermission()
     {
         var employee = new Employee
         {
@@ -83,7 +84,7 @@ public sealed class AgentServiceTests
         var service = new AgentSessionService(
             repository.Object,
             new Mock<IJwtTokenGenerator>().Object,
-            CreateAuthorizationService(("leaves.read", "Team")),
+            CreateAuthorizationService(("departments.read", "All")),
             new AgentOptions { TokenMinutes = 15 },
             new FixedTimeProvider(new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero)));
 
@@ -94,6 +95,47 @@ public sealed class AgentServiceTests
             It.IsAny<AgentSession>(),
             It.IsAny<AuthzAuditLog>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateSession_AllowsManagerWithDecisionScope()
+    {
+        var employee = new Employee
+        {
+            Id = Guid.NewGuid(),
+            FullName = "Test Manager",
+            Email = "manager@example.test",
+            IsActive = true
+        };
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetActiveEmployeeAsync(employee.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        repository.Setup(item => item.AddSessionAsync(
+                It.IsAny<AgentSession>(),
+                It.IsAny<AuthzAuditLog>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var tokenGenerator = new Mock<IJwtTokenGenerator>();
+        tokenGenerator.Setup(item => item.GenerateAgentToken(
+                employee,
+                It.IsAny<EffectiveAuthorization>(),
+                It.IsAny<Guid>(),
+                It.IsAny<DateTimeOffset>()))
+            .Returns("agent-manager-token");
+        var service = new AgentSessionService(
+            repository.Object,
+            tokenGenerator.Object,
+            CreateAuthorizationService(("leaves.decide", "Team")),
+            new AgentOptions { TokenMinutes = 15 },
+            new FixedTimeProvider(new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+
+        var response = await service.CreateAsync(employee.Id, "manager-test");
+
+        Assert.Equal("agent-manager-token", response.AgentToken);
+        repository.Verify(item => item.AddSessionAsync(
+            It.IsAny<AgentSession>(),
+            It.IsAny<AuthzAuditLog>(),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -412,6 +454,81 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
+    public async Task CreateLeaveDecisionProposal_PersistsPendingActionAndActorIdentity()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        PendingAgentAction? storedAction = null;
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid, employeeId, fixedNow.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.AddPendingActionAsync(
+                It.IsAny<PendingAgentAction>(), It.IsAny<CancellationToken>()))
+            .Callback<PendingAgentAction, CancellationToken>((action, _) => storedAction = action)
+            .Returns(Task.CompletedTask);
+
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.decide", "Team")),
+            new AgentOptions { PendingActionMinutes = 5 },
+            new FixedTimeProvider(fixedNow));
+
+        var response = await service.CreateLeaveDecisionAsync(
+            employeeId,
+            sid,
+            new CreatePendingLeaveDecisionActionRequest
+            {
+                LeaveRequestId = leaveRequestId,
+                Decision = "approve",
+                Summary = "Duyệt đơn nghỉ ốm ngày 07/12",
+                Note = "Đã bố trí người thay ca."
+            });
+
+        Assert.NotNull(storedAction);
+        Assert.Equal(AgentActionStatus.Pending, storedAction.Status);
+        Assert.Equal("LEAVE_DECISION", storedAction.ActionType);
+        using var payload = JsonDocument.Parse(storedAction.Payload);
+        Assert.Equal(leaveRequestId, payload.RootElement.GetProperty("LeaveRequestId").GetGuid());
+        Assert.Equal("approve", payload.RootElement.GetProperty("Decision").GetString());
+        Assert.Equal(employeeId, payload.RootElement.GetProperty("ActorId").GetGuid());
+        Assert.Equal("Đã bố trí người thay ca.", payload.RootElement.GetProperty("Note").GetString());
+        Assert.Contains("Duyệt đơn nghỉ ốm", response.Summary);
+        Assert.Equal("Pending", response.Status);
+    }
+
+    [Fact]
+    public async Task CreateLeaveDecisionProposal_RejectsUserWithoutTeamOrAllDecisionPermission()
+    {
+        var repository = new Mock<IAgentRepository>();
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.read", "Team")),
+            new AgentOptions(),
+            new FixedTimeProvider(DateTimeOffset.UtcNow));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.CreateLeaveDecisionAsync(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new CreatePendingLeaveDecisionActionRequest
+            {
+                LeaveRequestId = Guid.NewGuid(),
+                Decision = "reject",
+                Summary = "Từ chối đơn"
+            }));
+
+        repository.Verify(item => item.AddPendingActionAsync(
+            It.IsAny<PendingAgentAction>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateCancelLeaveProposal_RejectsUserWithoutSelfCancelPermission()
     {
         var repository = new Mock<IAgentRepository>();
@@ -457,8 +574,8 @@ public sealed class AgentServiceTests
                 Id = actionId,
                 EmployeeId = employeeId,
                 SessionSid = sid,
-                ActionType = "LEAVE_CANCEL",
-                Payload = """{"LeaveRequestId":"cf6ea3f4-40ed-4ea5-b99d-09259abbd593"}""",
+                ActionType = "LEAVE_DECISION",
+                Payload = """{"LeaveRequestId":"cf6ea3f4-40ed-4ea5-b99d-09259abbd593","Decision":"approve"}""",
                 Status = AgentActionStatus.Executing
             });
         var service = new PendingAgentActionService(
@@ -485,6 +602,66 @@ public sealed class AgentServiceTests
             It.IsAny<int>(),
             It.IsAny<Guid?>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ClaimExecution_UsesLeaveDecisionTeamPermissionForDecisionAction()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var pendingAction = new PendingAgentAction
+        {
+            Id = actionId,
+            EmployeeId = employeeId,
+            SessionSid = sid,
+            ActionType = "LEAVE_DECISION",
+            Payload = """{"LeaveRequestId":"cf6ea3f4-40ed-4ea5-b99d-09259abbd593","Decision":"approve"}""",
+            Status = AgentActionStatus.Confirmed
+        };
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid, employeeId, fixedNow.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.GetActionAsync(
+                actionId, employeeId, sid, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pendingAction);
+        repository.Setup(item => item.ClaimActionExecutionAsync(
+                actionId,
+                employeeId,
+                sid,
+                fixedNow.UtcDateTime,
+                fixedNow.UtcDateTime.AddMinutes(-2),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PendingAgentAction
+            {
+                Id = actionId,
+                EmployeeId = employeeId,
+                SessionSid = sid,
+                ActionType = "LEAVE_DECISION",
+                Payload = pendingAction.Payload,
+                Status = AgentActionStatus.Executing,
+                ExecutionStartedAtUtc = fixedNow.UtcDateTime
+            });
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.decide", "Team")),
+            new AgentOptions(),
+            new FixedTimeProvider(fixedNow));
+
+        var result = await service.ClaimExecutionAsync(actionId, employeeId, sid);
+
+        Assert.Equal("LEAVE_DECISION", result.ActionType);
+        Assert.Equal("claimed", result.Status);
+        repository.Verify(item => item.ClaimActionExecutionAsync(
+            actionId, employeeId, sid, fixedNow.UtcDateTime,
+            fixedNow.UtcDateTime.AddMinutes(-2), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

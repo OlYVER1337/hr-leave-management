@@ -204,7 +204,7 @@ public class HrDbContext(DbContextOptions<HrDbContext> options) : DbContext(opti
             e.ToTable("PendingAgentActions", table =>
                 table.HasCheckConstraint(
                     "CK_PendingAgentActions_ActionType",
-                    "[ActionType] IN (N'LEAVE_CREATE', N'LEAVE_CANCEL')"));
+                    "[ActionType] IN (N'LEAVE_CREATE', N'LEAVE_CANCEL', N'LEAVE_DECISION')"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.ActionType).HasMaxLength(80).IsRequired();

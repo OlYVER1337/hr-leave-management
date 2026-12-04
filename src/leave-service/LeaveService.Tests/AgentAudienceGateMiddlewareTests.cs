@@ -88,6 +88,37 @@ public sealed class AgentAudienceGateMiddlewareTests
         Assert.Equal("/api/v1/agent-sessions/current", sessionHandler.LastRequestPath);
     }
 
+    [Theory]
+    [InlineData("GET", "/api/v1/leave-requests/pending-approval")]
+    [InlineData("GET", "/api/v1/leave-requests/summary")]
+    [InlineData("PATCH", "/api/v1/leave-requests/00000000-0000-0000-0000-000000000001/decision")]
+    public async Task AllowsManagerApprovalEndpointsForAgentTokenAfterValidatingSession(
+        string method,
+        string path)
+    {
+        var nextCalled = false;
+        var sessionHandler = new SessionHandler();
+        using var client = new HttpClient(sessionHandler)
+        {
+            BaseAddress = new Uri("http://hr.test")
+        };
+        var middleware = new AgentAudienceGateMiddleware(
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            },
+            new SingleClientFactory(client),
+            NullLogger<AgentAudienceGateMiddleware>.Instance);
+        var context = CreateAgentContext(method, path);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.True(nextCalled);
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal("/api/v1/agent-sessions/current", sessionHandler.LastRequestPath);
+    }
+
     [Fact]
     public async Task AllowsLeaveRequestCancellationForAgentTokenAfterValidatingSession()
     {

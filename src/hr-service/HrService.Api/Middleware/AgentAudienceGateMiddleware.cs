@@ -34,11 +34,12 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
             return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/leave-policies")
             return true;
+        if (HttpMethods.IsPost(method) && path == "/api/v1/lookup/employees/batch")
+            return true;
         if (HttpMethods.IsGet(method) &&
             path.StartsWithSegments("/api/v1/lookup/employees", out var employeeRemainder) &&
             Guid.TryParse(employeeRemainder.Value?.Trim('/'), out var targetEmployeeId) &&
-            targetEmployeeId != Guid.Empty &&
-            AuthorizationClaimReader.GetEmployeeId(user) == targetEmployeeId)
+            targetEmployeeId != Guid.Empty)
         {
             return true;
         }
@@ -54,7 +55,9 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
             return true;
         }
         if (HttpMethods.IsPost(method) &&
-            (path == "/api/v1/agent-actions" || path == "/api/v1/agent-actions/cancel-leave"))
+            (path == "/api/v1/agent-actions" ||
+             path == "/api/v1/agent-actions/cancel-leave" ||
+             path == "/api/v1/agent-actions/decision-leave"))
             return true;
 
         if (!path.StartsWithSegments("/api/v1/agent-actions", out var remainder))
