@@ -142,6 +142,45 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task ProposeCancelLeaveRequestAsync_PreservesStructuredErrorWhenDetailsLookupFails()
+    {
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((_, _) => Task.FromResult(
+            JsonResponse("""{"title":"Forbidden","status":403}""", HttpStatusCode.Forbidden)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var result = JsonDocument.Parse(await service.ProposeCancelLeaveRequestAsync(
+            leaveRequestId.ToString(), null, CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
+        Assert.Single(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task ProposeCancelLeaveRequestAsync_PreservesStructuredErrorWhenLeaveTypeLookupFails()
+    {
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == $"/api/v1/leave-requests/{leaveRequestId:D}"
+                ? JsonResponse(
+                    $"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0}""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var result = JsonDocument.Parse(await service.ProposeCancelLeaveRequestAsync(
+            leaveRequestId.ToString(), null, CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("not_found", result.RootElement.GetProperty("code").GetString());
+        Assert.Equal(2, handler.RequestedPathAndQueries.Count);
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/agent-actions", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task GetMyBalancesSummaryAsync_ReturnsHumanReadableCurrentYearBalances()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
