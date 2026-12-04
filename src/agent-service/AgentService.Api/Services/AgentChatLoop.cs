@@ -233,7 +233,8 @@ public sealed class AgentChatLoop(
 
                     var resultText = AgentToolResultParser.ToResultText(toolResult);
                     if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
-                        AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction))
+                        AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction) &&
+                        pendingAction is not null)
                     {
                         var confirmationMessage = pendingAction.ActionType switch
                         {
