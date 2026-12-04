@@ -433,6 +433,59 @@ public sealed class AgentServiceTests
     }
 
     [Fact]
+    public async Task SetResultAsync_RequiresPermissionForTheActionType()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var fixedNow = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var repository = new Mock<IAgentRepository>();
+        repository.Setup(item => item.GetValidSessionAsync(
+                sid, employeeId, fixedNow.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                ExpiresAtUtc = fixedNow.UtcDateTime.AddMinutes(10)
+            });
+        repository.Setup(item => item.GetActionAsync(
+                actionId, employeeId, sid, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PendingAgentAction
+            {
+                Id = actionId,
+                EmployeeId = employeeId,
+                SessionSid = sid,
+                ActionType = "LEAVE_CANCEL",
+                Payload = """{"LeaveRequestId":"cf6ea3f4-40ed-4ea5-b99d-09259abbd593"}""",
+                Status = AgentActionStatus.Executing
+            });
+        var service = new PendingAgentActionService(
+            repository.Object,
+            CreateAuthorizationService(("leaves.read", "Self")),
+            new AgentOptions(),
+            new FixedTimeProvider(fixedNow));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.SetResultAsync(
+            actionId,
+            employeeId,
+            sid,
+            new AgentActionResultRequest(
+                Succeeded: false,
+                ResultCode: 504,
+                OutcomeUnknown: true)));
+
+        repository.Verify(item => item.SetActionResultAsync(
+            actionId,
+            employeeId,
+            sid,
+            It.IsAny<bool>(),
+            It.IsAny<bool>(),
+            It.IsAny<int>(),
+            It.IsAny<Guid?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ClaimExecution_UsesLeaveCancelSelfPermissionForCancellationAction()
     {
         var employeeId = Guid.NewGuid();
