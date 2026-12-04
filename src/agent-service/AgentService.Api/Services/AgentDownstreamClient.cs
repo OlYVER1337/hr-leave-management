@@ -265,7 +265,7 @@ public sealed class AgentDownstreamClient(
                 if (!AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
                 {
                     var window = TryReadLeaveWindow(windowResult);
-                    if (window?.Overlapping.Count > 0)
+                    if (window is not null && window.Overlapping is { Count: > 0 })
                         return windowResult;
                 }
             }
