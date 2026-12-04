@@ -28,6 +28,19 @@ public sealed class CreatePendingLeaveActionRequest
     public string Reason { get; init; } = string.Empty;
 }
 
+public sealed class CreatePendingLeaveCancellationActionRequest
+{
+    [Required]
+    public Guid LeaveRequestId { get; init; }
+
+    [Required]
+    [StringLength(500, MinimumLength = 1)]
+    public string Summary { get; init; } = string.Empty;
+
+    [StringLength(1000)]
+    public string? Note { get; init; }
+}
+
 public sealed record PendingAgentActionResponse(
     Guid Id,
     string ActionType,
