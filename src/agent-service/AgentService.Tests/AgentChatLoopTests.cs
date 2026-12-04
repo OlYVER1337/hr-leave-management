@@ -607,10 +607,10 @@ public sealed class AgentChatLoopTests
             {
                 proposalCalls++;
                 Assert.Equal("ANNUAL", leaveTypeCode);
-                Assert.Equal("ngày mai", startDate);
+                Assert.Equal("2026-12-02", startDate);
                 Assert.Equal("bị ốm", reason);
                 Assert.Null(workingDays);
-                Assert.Equal("10/12", endDate);
+                Assert.Equal("2026-12-10", endDate);
                 return """
                     {
                       "status":"awaiting_confirmation",
@@ -628,10 +628,10 @@ public sealed class AgentChatLoopTests
             new Dictionary<string, object?>
             {
                 ["leaveTypeCode"] = "ANNUAL",
-                ["startDate"] = "ngày mai",
+                ["startDate"] = "2026-12-02",
                 ["reason"] = "bị ốm",
                 ["workingDays"] = null,
-                ["endDate"] = "10/12"
+                ["endDate"] = "2026-12-10"
             })));
         var loop = CreateLoop(
             chatClient.Object,
