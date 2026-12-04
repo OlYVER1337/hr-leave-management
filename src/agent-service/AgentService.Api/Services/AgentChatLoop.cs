@@ -287,11 +287,11 @@ public sealed class AgentChatLoop(
                     }
 
                     if (call.Name == "check_my_leave_window" &&
-                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
+                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var leaveWindowOverlapMessage))
                     {
                         return new AgentChatResponse(
                             "completed",
-                            AgentResponseProtector.Protect(overlapMessage));
+                            AgentResponseProtector.Protect(leaveWindowOverlapMessage));
                     }
 
                 }
