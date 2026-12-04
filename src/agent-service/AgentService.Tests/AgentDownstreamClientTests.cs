@@ -216,7 +216,8 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "ANNUAL", "2026-11-30", "2026-12-01", "Kiểm thử ngày quá khứ", CancellationToken.None);
+            leaveTypeCode: "ANNUAL", startDateText: "2026-11-30", workingDays: null,
+            endDateText: "2026-12-01", reason: "Kiểm thử ngày quá khứ", cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
@@ -248,7 +249,8 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "ANNUAL", "2026-12-04", "2026-12-10", "Kiểm thử mã lỗi", CancellationToken.None);
+            leaveTypeCode: "ANNUAL", startDateText: "2026-12-04", workingDays: null,
+            endDateText: "2026-12-10", reason: "Kiểm thử mã lỗi", cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
@@ -265,7 +267,8 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "SICK", "mai", "2026-12-04", "Bị bệnh", CancellationToken.None);
+            leaveTypeCode: "SICK", startDateText: "mai", workingDays: null,
+            endDateText: "2026-12-04", reason: "Bị bệnh", cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
@@ -281,11 +284,12 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "SICK",
-            "2026-12-02",
-            "2026-12-04",
-            "Bị bệnh",
-            CancellationToken.None);
+            leaveTypeCode: "SICK",
+            startDateText: "2026-12-02",
+            workingDays: null,
+            endDateText: "2026-12-04",
+            reason: "Bị bệnh",
+            cancellationToken: CancellationToken.None);
 
         using var response = JsonDocument.Parse(result);
         Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
@@ -392,11 +396,12 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            leaveTypeCode,
-            "2026-12-02",
-            "2026-12-04",
-            "Kiểm thử mã loại nghỉ",
-            CancellationToken.None);
+            leaveTypeCode: leaveTypeCode,
+            startDateText: "2026-12-02",
+            workingDays: null,
+            endDateText: "2026-12-04",
+            reason: "Kiểm thử mã loại nghỉ",
+            cancellationToken: CancellationToken.None);
 
         using var response = JsonDocument.Parse(result);
         Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
@@ -416,11 +421,12 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            leaveTypeCode,
-            "2026-12-02",
-            "2026-12-04",
-            "Kiểm thử mã không hợp lệ",
-            CancellationToken.None);
+            leaveTypeCode: leaveTypeCode,
+            startDateText: "2026-12-02",
+            workingDays: null,
+            endDateText: "2026-12-04",
+            reason: "Kiểm thử mã không hợp lệ",
+            cancellationToken: CancellationToken.None);
 
         using var response = JsonDocument.Parse(result);
         Assert.Equal("leave_type_not_found", response.RootElement.GetProperty("code").GetString());
@@ -445,7 +451,8 @@ public sealed class AgentDownstreamClientTests
         var service = CreateService(httpClient);
 
         var result = await service.ProposeCreateLeaveActionAsync(
-            "ANNUAL", "2026-12-02", "2026-12-10", "Nghỉ phép", CancellationToken.None);
+            leaveTypeCode: "ANNUAL", startDateText: "2026-12-02", workingDays: null,
+            endDateText: "2026-12-10", reason: "Nghỉ phép", cancellationToken: CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("error", json.RootElement.GetProperty("status").GetString());
