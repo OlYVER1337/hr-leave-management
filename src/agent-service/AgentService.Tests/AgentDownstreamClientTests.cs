@@ -74,7 +74,7 @@ public sealed class AgentDownstreamClientTests
         {
             switch (request.RequestUri!.AbsolutePath)
             {
-                case $"/api/v1/leave-requests/{leaveRequestId:D}":
+                case var requestPath when requestPath == $"/api/v1/leave-requests/{leaveRequestId:D}":
                     Assert.Equal(HttpMethod.Get, request.Method);
                     return JsonResponse(
                         $$"""{"id":"{{leaveRequestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0}""");
