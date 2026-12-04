@@ -41,6 +41,66 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_FindsEmployeeAndReturnsScopedLeaveRequests()
+    {
+        var employeeId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/employees" => JsonResponse(
+                    $"""[{"id":"{{employeeId}}","code":"Employee001","fullName":"Nguyễn Văn B","email":"b@example.test","role":"Employee","isActive":true,"departmentId":1,"departmentName":"Demo","managerId":null,"managerName":null}]"""),
+                "/api/v1/leave-requests" => JsonResponse(
+                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-07","totalDays":2,"reason":"Nghỉ ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, 5, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal("Nguyễn Văn B", root.GetProperty("employee").GetProperty("fullName").GetString());
+        Assert.Equal("Employee001", root.GetProperty("employee").GetProperty("code").GetString());
+        Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
+        Assert.Equal(leaveRequestId, root.GetProperty("requests")[0].GetProperty("id").GetGuid());
+        Assert.Equal(
+            new[]
+            {
+                "/api/v1/employees?page=1&pageSize=100&search=Nguy%E1%BB%85n%20V%C4%83n%20B&sortBy=fullName&sortDirection=asc",
+                $"/api/v1/leave-requests?page=1&pageSize=5&employeeId={employeeId:D}",
+                "/api/v1/leave-types?authoritative=true"
+            },
+            handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_AsksForClarificationWhenEmployeeNameIsAmbiguous()
+    {
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/employees"
+                ? JsonResponse(
+                    $"""[{"id":"{{firstId}}","code":"E001","fullName":"Nguyễn Văn B"},{"id":"{{secondId}}","code":"E002","fullName":"Nguyễn Văn B"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.SearchEmployeeLeaveRequestsAsync(
+            "Nguyễn Văn B", null, 10, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        Assert.Equal("ambiguous", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(2, json.RootElement.GetProperty("candidates").GetArrayLength());
+        Assert.Single(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
     public async Task GetMyLeaveRequestsAsync_ReturnsOnlyOwnRequestDetailsAndNormalizesStatus()
     {
         const string requestId = "cbff2e26-cc55-43ce-83a9-bf3ea52d81b6";
