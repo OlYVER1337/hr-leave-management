@@ -1142,6 +1142,7 @@ public sealed class AgentChatLoopTests
     [InlineData("```json\n{\"status\":\"awaiting_confirmation\",\"actionId\":\"123\"}\n```", "thông tin kỹ thuật nội bộ")]
     [InlineData("Mã tham chiếu nội bộ: af9d5aeb-328e-4773-857c-bb0f7f8453ef", "thông tin kỹ thuật nội bộ")]
     [InlineData("Mã đơn là 123456", "thông tin kỹ thuật nội bộ")]
+    [InlineData("Phản hồi trả về: []", "thông tin kỹ thuật nội bộ")]
     [InlineData("Token: Bearer abc.def.ghi", "thông tin kỹ thuật nội bộ")]
     [InlineData("JWT nội bộ: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c", "thông tin kỹ thuật nội bộ")]
     [InlineData("Thời điểm hết hạn: 2026-12-03T09:30:00Z", "thông tin kỹ thuật nội bộ")]
