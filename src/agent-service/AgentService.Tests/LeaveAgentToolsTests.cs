@@ -78,9 +78,14 @@ public sealed class LeaveAgentToolsTests
         var parameters = method!.GetParameters();
         Assert.Equal("employeeQuery", parameters[0].Name);
         Assert.Equal("status", parameters[1].Name);
-        Assert.True(parameters[1].IsOptional);
-        Assert.Equal("limit", parameters[2].Name);
-        Assert.True(parameters[2].IsOptional);
+        Assert.Equal("leaveTypeCode", parameters[2].Name);
+        Assert.Equal("fromDate", parameters[3].Name);
+        Assert.Equal("toDate", parameters[4].Name);
+        Assert.Equal("limit", parameters[5].Name);
+        Assert.All(parameters.Skip(1).Take(5), parameter => Assert.True(parameter.IsOptional));
+        Assert.Equal(typeof(string), parameters[2].ParameterType);
+        Assert.Equal(typeof(string), parameters[3].ParameterType);
+        Assert.Equal(typeof(string), parameters[4].ParameterType);
     }
 
     [Fact]
