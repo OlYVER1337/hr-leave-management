@@ -70,17 +70,23 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "search_employee_leave_requests")]
     [Description(
-        "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ của người đó trong phạm vi quyền hiện tại. " +
-        "Dùng khi HR/Manager hỏi đơn nghỉ của một nhân viên khác; có thể lọc Pending, Approved, Rejected hoặc Cancelled. " +
-        "Tìm kiếm nhân viên tôn trọng quyền employees.read và danh sách đơn tiếp tục bị backend giới hạn bởi leaves.read Self/Team/All. " +
+        "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ trong phạm vi quyền hiện tại. " +
+        "Có bộ lọc trạng thái Pending/Approved/Rejected/Cancelled, loại nghỉ ANNUAL/SICK/UNPAID và khoảng ngày fromDate/toDate. " +
+        "Nếu không nêu bộ lọc, chỉ lấy 10 đơn gần nhất; mỗi lượt tối đa 20 đơn. " +
+        "Kết quả gồm totalCount và mayHaveMore để biết còn dữ liệu cần thu hẹp bộ lọc. " +
+        "employees.read và leaves.read Self/Team/All vẫn được backend kiểm tra; bộ lọc không mở rộng quyền. " +
         "Nếu có nhiều nhân viên phù hợp, trả danh sách tên/mã để hỏi người dùng chọn; không tự chọn. " +
-        "Kết quả tối đa 20 đơn mới nhất, có mã nội bộ để gọi get_leave_request_details; không hiển thị mã cho người dùng.")]
+        "ID đơn chỉ dùng nội bộ để gọi get_leave_request_details, không hiển thị cho người dùng.")]
     public Task<string> SearchEmployeeLeaveRequests(
         [Description("Họ tên hoặc mã nhân viên; nhập ít nhất 2 ký tự.")] string employeeQuery,
-        [Description("Lọc theo Pending, Approved, Rejected hoặc Cancelled; để trống để lấy mọi trạng thái.")] string? status = null,
+        [Description("Trạng thái Pending, Approved, Rejected hoặc Cancelled; để trống để lấy mọi trạng thái.")] string? status = null,
+        [Description("Mã loại nghỉ ANNUAL, SICK hoặc UNPAID; để trống để lấy mọi loại.")] string? leaveTypeCode = null,
+        [Description("Ngày bắt đầu lọc theo yyyy-MM-dd; chỉ lấy đơn giao với ngày này trở đi.")] string? fromDate = null,
+        [Description("Ngày kết thúc lọc theo yyyy-MM-dd; chỉ lấy đơn giao với ngày này trở về trước.")] string? toDate = null,
         [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
         CancellationToken cancellationToken = default) =>
-        downstreamClient.SearchEmployeeLeaveRequestsAsync(employeeQuery, status, limit, cancellationToken);
+        downstreamClient.SearchEmployeeLeaveRequestsAsync(
+            employeeQuery, status, leaveTypeCode, fromDate, toDate, limit, cancellationToken);
 
     [McpServerTool(Name = "get_leave_request_details")]
     [Description(
