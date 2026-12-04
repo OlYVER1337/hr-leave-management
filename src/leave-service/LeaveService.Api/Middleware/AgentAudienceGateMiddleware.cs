@@ -72,7 +72,20 @@ public sealed class AgentAudienceGateMiddleware(
         (HttpMethods.IsPost(method) &&
          (path.Equals("/api/v1/leave-requests/check-window", StringComparison.OrdinalIgnoreCase) ||
           path.Equals("/api/v1/leave-requests/validate", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase)));
+          path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase) ||
+          IsLeaveRequestCancelPath(path)));
+
+    private static bool IsLeaveRequestCancelPath(PathString path)
+    {
+        if (!path.StartsWithSegments("/api/v1/leave-requests", out var remainder))
+            return false;
+
+        var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments is { Length: 2 } &&
+               Guid.TryParse(segments[0], out var requestId) &&
+               requestId != Guid.Empty &&
+               string.Equals(segments[1], "cancel", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool IsLeaveRequestDetailsPath(PathString path)
     {
