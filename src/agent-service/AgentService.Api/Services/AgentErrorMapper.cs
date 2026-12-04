@@ -63,6 +63,7 @@ internal static class AgentErrorMapper
         "invalid_response" => "Dịch vụ trả về dữ liệu không hợp lệ. Vui lòng thử lại.",
         "leave_request_not_pending" => "Đơn nghỉ này không còn ở trạng thái chờ duyệt nên không thể hủy.",
         "invalid_leave_request_id" => "Chưa xác định được đơn nghỉ cần hủy. Vui lòng chọn lại đơn cần hủy.",
+        "invalid_note" => "Ghi chú hủy đơn không được vượt quá 1000 ký tự.",
         _ => "Không thể xử lý yêu cầu nghỉ phép lúc này. Vui lòng thử lại hoặc liên hệ HR để được hỗ trợ."
     };
 
