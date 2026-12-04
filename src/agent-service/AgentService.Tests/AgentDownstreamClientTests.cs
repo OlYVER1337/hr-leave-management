@@ -15,6 +15,57 @@ public sealed class AgentDownstreamClientTests
         """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":3,"code":"UNPAID","name":"Nghỉ không lương","isPaid":false,"deductsBalance":false,"isActive":true}]""";
 
     [Fact]
+    public async Task GetMyLeaveRequestsAsync_ReturnsOnlyOwnRequestDetailsAndNormalizesStatus()
+    {
+        const string requestId = "cbff2e26-cc55-43ce-83a9-bf3ea52d81b6";
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-requests/mine" => JsonResponse(
+                    $"""[{"id":"{{requestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z"}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.GetMyLeaveRequestsAsync(
+            "pending", 5, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(1, root.GetProperty("count").GetInt32());
+        var item = root.GetProperty("requests")[0];
+        Assert.Equal(requestId, item.GetProperty("id").GetString());
+        Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
+        Assert.Equal("2026-12-07", item.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-08", item.GetProperty("endDate").GetString());
+        Assert.Equal(2m, item.GetProperty("workingDays").GetDecimal());
+        Assert.Equal("Bị bệnh", item.GetProperty("reason").GetString());
+        Assert.Equal("Pending", item.GetProperty("status").GetString());
+        Assert.Equal("/api/v1/leave-requests/mine?page=1&pageSize=5&status=Pending", handler.FirstPathAndQuery);
+    }
+
+    [Fact]
+    public async Task GetMyLeaveRequestsAsync_RejectsInvalidStatusAndLimitWithoutCallingServices()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi dịch vụ khi trạng thái hoặc số lượng đơn không hợp lệ."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var invalidStatus = JsonDocument.Parse(
+            await service.GetMyLeaveRequestsAsync("Đang chờ", 10, CancellationToken.None));
+        Assert.Equal("invalid_status", invalidStatus.RootElement.GetProperty("code").GetString());
+
+        using var invalidLimit = JsonDocument.Parse(
+            await service.GetMyLeaveRequestsAsync(null, 21, CancellationToken.None));
+        Assert.Equal("invalid_limit", invalidLimit.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
     public async Task GetMyBalancesSummaryAsync_ReturnsHumanReadableCurrentYearBalances()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
