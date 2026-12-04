@@ -117,7 +117,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             employeeId.Value,
             authorization,
             id,
-            LeaveAccess.FromClaims(User),
+            User.FindFirstValue("token_use") == "agent"
+                ? LeaveAccess.AgentSelfOnly
+                : LeaveAccess.FromClaims(User),
             cancellationToken);
         return Ok(details);
     }
