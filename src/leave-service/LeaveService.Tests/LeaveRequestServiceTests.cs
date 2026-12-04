@@ -930,6 +930,20 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             new DateOnly(2026, 12, 10),
             new DateOnly(2026, 12, 1)));
 
+        await Assert.ThrowsAsync<LeaveValidationException>(() => service.GetVisiblePagedAsync(
+            Guid.NewGuid(),
+            "Bearer hr",
+            access,
+            1,
+            10,
+            null,
+            null,
+            null,
+            CancellationToken.None,
+            null,
+            new DateOnly(2026, 1, 1),
+            new DateOnly(2027, 1, 2)));
+
         hrClient.VerifyNoOtherCalls();
         repository.VerifyNoOtherCalls();
     }
