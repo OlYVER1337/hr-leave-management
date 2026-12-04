@@ -313,6 +313,72 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("2026-12-04", proposal.RootElement.GetProperty("endDate").GetString());
     }
 
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_ResolvesEndDateFromWorkingDays()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"status":"ok","startDate":"2026-12-02","endDate":"2026-12-04","workingDays":2,"workingDaysByYear":{"2026":2},"returnDate":"2026-12-07","nonWorkingDays":[],"overlapping":[]}"""),
+                "/api/v1/leave-requests/validate" => JsonResponse("""{"workingDays":2}"""),
+                "/api/v1/agent-actions" => JsonResponse(
+                    """{"id":"a845302a-4822-4c8b-9a52-df3f95f1709c","actionType":"LEAVE_CREATE","summary":"Test proposal","status":"Pending","expiresAtUtc":"2026-12-01T10:00:00Z"}""",
+                    HttpStatusCode.Created),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "SICK",
+            "2026-12-02",
+            workingDays: 2,
+            endDateText: null,
+            reason: "Bị bệnh",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("awaiting_confirmation", response.RootElement.GetProperty("status").GetString());
+        Assert.Contains("2026-12-04", response.RootElement.GetProperty("summary").GetString());
+        using var windowCheck = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
+        Assert.Equal(2, windowCheck.RootElement.GetProperty("workingDays").GetInt32());
+        Assert.Equal(JsonValueKind.Null, windowCheck.RootElement.GetProperty("endDate").ValueKind);
+        using var validation = JsonDocument.Parse(handler.LeaveValidationBody!);
+        Assert.Equal("2026-12-04", validation.RootElement.GetProperty("endDate").GetString());
+        Assert.NotNull(handler.PendingActionBody);
+    }
+
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_ReturnsOverlapBeforeCreatingPendingActionWhenUsingWorkingDays()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"status":"ok","startDate":"2026-12-02","endDate":"2026-12-04","workingDays":2,"workingDaysByYear":{"2026":2},"returnDate":"2026-12-07","nonWorkingDays":[],"overlapping":[{"startDate":"2026-12-03","endDate":"2026-12-04","status":"Pending"}]}"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            "SICK",
+            "2026-12-02",
+            workingDays: 2,
+            endDateText: null,
+            reason: "Bị bệnh",
+            CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("ok", response.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, response.RootElement.GetProperty("overlapping").GetArrayLength());
+        Assert.Null(handler.LeaveValidationBody);
+        Assert.Null(handler.PendingActionBody);
+    }
+
     [Theory]
     [InlineData("ANNUAL", 1)]
     [InlineData("SICK", 2)]
