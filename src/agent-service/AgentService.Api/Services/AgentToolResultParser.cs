@@ -144,11 +144,19 @@ internal static class AgentToolResultParser
                 return false;
             }
 
+            var actionType = root.TryGetProperty("actionType", out var actionTypeElement) &&
+                             actionTypeElement.ValueKind == JsonValueKind.String
+                ? actionTypeElement.GetString()
+                : "LEAVE_CREATE";
+            if (actionType is not ("LEAVE_CREATE" or "LEAVE_CANCEL"))
+                return false;
+
             pendingAction = new AgentPendingActionCard(
                 id,
                 summaryElement.GetString() ?? string.Empty,
                 expiry,
-                actionStatusElement.GetString() ?? "Pending");
+                actionStatusElement.GetString() ?? "Pending",
+                actionType);
             return !string.IsNullOrWhiteSpace(pendingAction.Summary);
         }
         catch (JsonException)
