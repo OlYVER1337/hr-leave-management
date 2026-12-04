@@ -159,19 +159,23 @@ public sealed class AgentDownstreamClient(
     public async Task<string> ProposeCreateLeaveActionAsync(
         string leaveTypeCode,
         string startDateText,
-        string endDateText,
+        int? workingDays,
+        string? endDateText,
         string reason,
         CancellationToken cancellationToken)
     {
+        var hasEndDate = !string.IsNullOrWhiteSpace(endDateText);
         if (string.IsNullOrWhiteSpace(leaveTypeCode) ||
             !TryParseIsoDate(startDateText, out var startDate) ||
-            !TryParseIsoDate(endDateText, out var endDate) ||
+            workingDays.HasValue == hasEndDate ||
+            workingDays is < 1 or > 366 ||
+            (hasEndDate && !TryParseIsoDate(endDateText, out _)) ||
             string.IsNullOrWhiteSpace(reason) ||
             reason.Trim().Length > 1000)
         {
             return Error(
                 "invalid_request",
-                "Cần loại nghỉ, ngày bắt đầu, ngày kết thúc và lý do hợp lệ để chuẩn bị đề xuất.");
+                "Cần loại nghỉ, ngày bắt đầu, đúng một trong số ngày làm việc hoặc ngày kết thúc và lý do hợp lệ.");
         }
 
         if (!TryGetAuthorization(out var authorization))
@@ -204,6 +208,49 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
+        var windowResult = await CheckDateWindowAsync(
+            startDateText,
+            workingDays,
+            endDateText,
+            allowPastDates: false,
+            cancellationToken);
+        if (AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
+            return windowResult;
+
+        AgentLeaveWindowCheckResponse? window;
+        try
+        {
+            using var windowDocument = JsonDocument.Parse(windowResult);
+            if (!AgentToolResultParser.TryGetPropertyIgnoreCase(windowDocument.RootElement, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
+            }
+
+            window = JsonSerializer.Deserialize<AgentLeaveWindowCheckResponse>(
+                windowResult,
+                AgentHttpRequest.JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
+        }
+
+        if (window is null ||
+            window.EndDate < startDate ||
+            window.WorkingDays < 0 ||
+            window.Overlapping is null)
+        {
+            return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
+        }
+
+        if (window.Overlapping.Count > 0)
+            return windowResult;
+        if (window.WorkingDays <= 0)
+            return Error("invalid_working_day_count", "Khoảng ngày nghỉ không có ngày làm việc hợp lệ.");
+
+        var endDate = window.EndDate;
         var leaveType = matchingTypes[0];
         using var validationRequest = AgentHttpRequest.Create(
             HttpMethod.Post,
