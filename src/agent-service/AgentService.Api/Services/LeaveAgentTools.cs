@@ -16,8 +16,8 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "Tra cứu các đơn nghỉ phép của chính nhân viên đang đăng nhập. " +
         "Dùng khi người dùng hỏi đơn của mình, đơn gần đây hoặc trạng thái đơn; không dùng để tra cứu đơn của người khác. " +
         "Có thể lọc theo một trạng thái Pending, Approved, Rejected hoặc Cancelled; bỏ trống để lấy tất cả trạng thái. " +
-        "Trả về mã đơn nội bộ cùng loại nghỉ, khoảng ngày, số ngày, lý do và trạng thái để Agent nhận diện đúng đơn. " +
-        "Chỉ đọc dữ liệu, không sửa hoặc hủy đơn.")]
+        "Trả về các đơn mới nhất trước, tối đa 20 đơn, gồm mã nội bộ, loại nghỉ, khoảng ngày, số ngày, lý do và trạng thái để Agent nhận diện đúng đơn. " +
+        "Không suy luận tổng số đơn từ số lượng kết quả trả về. Chỉ đọc dữ liệu, không sửa hoặc hủy đơn.")]
     public Task<string> GetMyLeaveRequests(
         [Description("Lọc theo Pending, Approved, Rejected hoặc Cancelled; để trống để lấy mọi trạng thái.")] string? status = null,
         [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
