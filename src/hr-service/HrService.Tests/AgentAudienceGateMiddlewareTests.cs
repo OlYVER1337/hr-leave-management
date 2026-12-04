@@ -9,6 +9,9 @@ public sealed class AgentAudienceGateMiddlewareTests
 {
     [Theory]
     [InlineData("GET", "/api/v1/holidays", true)]
+    [InlineData("GET", "/api/v1/employees", true)]
+    [InlineData("POST", "/api/v1/employees", false)]
+    [InlineData("GET", "/api/v1/employees/overview", false)]
     [InlineData("GET", "/api/v1/leave-catalog", true)]
     [InlineData("GET", "/api/v1/leave-types", true)]
     [InlineData("GET", "/api/v1/leave-policies", true)]
