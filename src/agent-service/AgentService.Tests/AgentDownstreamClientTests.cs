@@ -22,7 +22,7 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-requests/mine" => JsonResponse(
-                    $"""[{"id":"{{requestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z"}]"""),
+                    $$"""[{"id":"{{requestId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Bị bệnh","status":0,"createdAtUtc":"2026-12-01T10:00:00Z"}]"""),
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
