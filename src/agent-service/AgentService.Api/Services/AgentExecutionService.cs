@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using AgentService.Application;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +10,6 @@ public sealed class AgentExecutionService(
     IHttpClientFactory httpClientFactory,
     ILogger<AgentExecutionService> logger)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task<AgentExecutionResult> ExecuteAsync(
         Guid actionId,
@@ -20,7 +18,7 @@ public sealed class AgentExecutionService(
     {
         // HR chiếm quyền thực thi bằng một cập nhật có điều kiện nguyên tử.
         // Chỉ một request có thể sở hữu claim tại một thời điểm.
-        using var claimRequest = CreateRequest(
+        using var claimRequest = AgentHttpRequest.Create(
             HttpMethod.Post,
             $"/api/v1/agent-actions/{actionId}/execution/claim",
             authorization);
@@ -71,7 +69,7 @@ public sealed class AgentExecutionService(
         ConfirmedLeavePayload? payload;
         try
         {
-            payload = JsonSerializer.Deserialize<ConfirmedLeavePayload>(claim.Payload, JsonOptions);
+            payload = JsonSerializer.Deserialize<ConfirmedLeavePayload>(claim.Payload, AgentHttpRequest.JsonOptions);
         }
         catch (JsonException exception)
         {
@@ -178,7 +176,7 @@ public sealed class AgentExecutionService(
         var client = httpClientFactory.CreateClient(AgentHttpClients.Leave);
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            using var request = CreateRequest(
+            using var request = AgentHttpRequest.Create(
                 HttpMethod.Post,
                 "/api/v1/leave-requests",
                 authorization,
@@ -251,7 +249,7 @@ public sealed class AgentExecutionService(
         Guid? leaveRequestId,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(
+        using var request = AgentHttpRequest.Create(
             HttpMethod.Post,
             $"/api/v1/agent-actions/{actionId}/result",
             authorization,
@@ -290,7 +288,7 @@ public sealed class AgentExecutionService(
                 return (null, response.StatusCode, MessageForStatus(response.StatusCode));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
+            var value = await response.Content.ReadFromJsonAsync<T>(AgentHttpRequest.JsonOptions, cancellationToken);
             return (value, response.StatusCode, value is null ? "HR trả về dữ liệu không hợp lệ." : null);
         }
         catch (HttpRequestException exception)
@@ -328,24 +326,6 @@ public sealed class AgentExecutionService(
         {
             return null;
         }
-    }
-
-    private static HttpRequestMessage CreateRequest(
-        HttpMethod method,
-        string path,
-        string authorization,
-        object? body = null)
-    {
-        var request = new HttpRequestMessage(method, path)
-        {
-            Headers = { Authorization = AuthenticationHeaderValue.Parse(authorization) }
-        };
-        if (body is not null)
-        {
-            request.Content = JsonContent.Create(body, options: JsonOptions);
-        }
-
-        return request;
     }
 
     private static string MessageForStatus(HttpStatusCode statusCode) =>
