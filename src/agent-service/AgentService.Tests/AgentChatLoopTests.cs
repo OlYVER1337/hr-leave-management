@@ -566,7 +566,7 @@ public sealed class AgentChatLoopTests
                 Assert.Equal("SICK", leaveTypeCode);
                 Assert.Equal("2026-12-02", startDate);
                 Assert.Equal("bị ốm", reason);
-                Assert.Equal(2, workingDays);
+                Assert.Equal<int?>(2, workingDays);
                 Assert.Null(endDate);
                 return """
                     {"status":"awaiting_confirmation","id":"674faee8-c0c8-41d6-bc75-f427458c983d","summary":"Nghỉ ốm từ ngày mai đến ngày kia","expiresAtUtc":"2026-12-01T10:00:00Z","actionStatus":"Pending"}
@@ -879,7 +879,7 @@ public sealed class AgentChatLoopTests
                 Assert.Equal("SICK", leaveTypeCode);
                 Assert.Equal("2026-12-14", startDate);
                 Assert.Equal("Bị ốm", reason);
-                Assert.Equal(10, workingDays);
+                Assert.Equal<int?>(10, workingDays);
                 Assert.Null(endDate);
                 return windowPayload;
             },
