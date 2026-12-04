@@ -77,13 +77,13 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_ReturnsCancellationConfirmationCardWhenToolPreparesAction()
     {
         const string actionId = "e1e1a4b2-d319-4adf-8abc-bd61d196fddb";
-        const string leaveRequestId = "cf6ea3f4-40ed-4ea5-b99d-09259abbd593";
+        const string leaveRequestIdValue = "cf6ea3f4-40ed-4ea5-b99d-09259abbd593";
         var proposalCalls = 0;
         var proposal = AIFunctionFactory.Create(
-            (string leaveRequestIdArgument, string? note) =>
+            (string leaveRequestId, string? note) =>
             {
                 proposalCalls++;
-                Assert.Equal(leaveRequestId, leaveRequestIdArgument);
+                Assert.Equal(leaveRequestIdValue, leaveRequestId);
                 Assert.Equal("Đổi kế hoạch", note);
                 return $"""
                     {"status":"awaiting_confirmation","actionType":"LEAVE_CANCEL","id":"{{actionId}}","summary":"Hủy đơn nghỉ từ 07/12 đến 08/12","expiresAtUtc":"2026-12-04T10:00:00Z","actionStatus":"Pending"}
@@ -95,7 +95,7 @@ public sealed class AgentChatLoopTests
             "propose_cancel_leave_request",
             new Dictionary<string, object?>
             {
-                ["leaveRequestIdArgument"] = leaveRequestId,
+                ["leaveRequestId"] = leaveRequestIdValue,
                 ["note"] = "Đổi kế hoạch"
             })));
         var loop = CreateLoop(
