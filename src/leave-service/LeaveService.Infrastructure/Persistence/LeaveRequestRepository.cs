@@ -462,7 +462,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             string? search,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Guid? employeeIdFilter = null)
     {
         var query = context.LeaveRequests.AsNoTracking().AsQueryable();
 
@@ -492,6 +493,10 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
                 query = query.Where(item => false);
             }
         }
+
+        // Bộ lọc nhân viên luôn được áp dụng sau điều kiện Self/Team/All; không thể mở rộng scope.
+        if (employeeIdFilter.HasValue)
+            query = query.Where(item => item.EmployeeId == employeeIdFilter.Value);
 
         if (calendarOnly)
         {
