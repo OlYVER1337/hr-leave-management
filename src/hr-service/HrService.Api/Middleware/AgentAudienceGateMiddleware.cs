@@ -53,7 +53,8 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
         {
             return true;
         }
-        if (HttpMethods.IsPost(method) && path == "/api/v1/agent-actions")
+        if (HttpMethods.IsPost(method) &&
+            (path == "/api/v1/agent-actions" || path == "/api/v1/agent-actions/cancel-leave"))
             return true;
 
         if (!path.StartsWithSegments("/api/v1/agent-actions", out var remainder))
