@@ -18,6 +18,7 @@ type ChatEntry = {
   content: string;
   pendingAction?: AgentPendingAction;
   actionState?: ActionState;
+  actionConfirmed?: boolean;
   actionResult?: string;
 };
 
@@ -30,6 +31,13 @@ function createEntryId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+}
+
+function isUnknownActionOutcome(error: unknown): boolean {
+  return typeof error === 'object' &&
+    error !== null &&
+    'outcomeUnknown' in error &&
+    error.outcomeUnknown === true;
 }
 
 function formatExpiry(value: string): string {
@@ -123,21 +131,7 @@ export function AgentChatWidget() {
           ? 'pending'
           : undefined,
       };
-      const actionOutcome = response.actionOutcome;
-      setEntries((current) => [
-        ...current.map((item) => {
-          if (!actionOutcome || item.pendingAction?.id !== actionOutcome.actionId) {
-            return item;
-          }
-
-          return {
-            ...item,
-            actionState: actionOutcome.status,
-            actionResult: actionOutcome.status === 'succeeded' ? response.text : undefined,
-          };
-        }),
-        assistantEntry,
-      ]);
+      setEntries((current) => [...current, assistantEntry]);
       if (!isOpenRef.current) setHasUnread(true);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
@@ -170,18 +164,70 @@ export function AgentChatWidget() {
       const agentToken = await getAgentToken();
       await confirmAgentAction(agentToken, entry.pendingAction.id);
       confirmed = true;
-      const result = await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
+      await executeAgentAction(agentToken, entry.pendingAction.id);
+      const resultText = entry.pendingAction.actionType === 'LEAVE_CANCEL'
+        ? 'Đã hủy đơn nghỉ thành công.'
+        : entry.pendingAction.actionType === 'LEAVE_DECISION'
+          ? 'Đã xử lý đơn nghỉ thành công.'
+          : 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
       setEntries((current) => current.map((item) => item.id === entry.id
-        ? { ...item, actionState: 'succeeded' as const, actionResult: resultText }
+        ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
         : item));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Không thể thực hiện đề xuất.';
+      const outcomeUnknown = isUnknownActionOutcome(error);
       setEntries((current) => current.map((item) => item.id === entry.id
-        ? { ...item, actionState: confirmed ? 'unknown' : 'failed' }
+        ? {
+            ...item,
+            actionState: outcomeUnknown ? 'unknown' : 'failed',
+            actionConfirmed: confirmed,
+          }
         : item));
-      setErrorMessage(confirmed
-        ? message + ' Kết quả chưa xác định; hãy kiểm tra danh sách đơn nghỉ trước khi gửi lại.'
+      setErrorMessage(outcomeUnknown
+        ? message + ' Kết quả chưa xác định; hãy đối soát lại chính đề xuất này.'
+        : message);
+    } finally {
+      setActingEntryId(null);
+    }
+  }
+
+  async function handleRetry(entry: ChatEntry) {
+    if (!entry.pendingAction || entry.actionState !== 'unknown' || actingEntryId) return;
+    setActingEntryId(entry.id);
+    setErrorMessage(null);
+    setEntries((current) => current.map((item) =>
+      item.id === entry.id ? { ...item, actionState: 'processing' } : item));
+
+    let confirmed = entry.actionConfirmed === true;
+    try {
+      const agentToken = await getAgentToken();
+      // Nếu lần xác nhận trước bị timeout, HR có thể đã ghi nhận Confirmed.
+      // Endpoint confirm idempotent nên gọi lại chỉ xác nhận cùng action, không tạo action mới.
+      if (!confirmed) {
+        await confirmAgentAction(agentToken, entry.pendingAction.id);
+        confirmed = true;
+      }
+      await executeAgentAction(agentToken, entry.pendingAction.id);
+      const resultText = entry.pendingAction.actionType === 'LEAVE_CANCEL'
+        ? 'Đã xác minh đơn nghỉ đã được hủy thành công.'
+        : entry.pendingAction.actionType === 'LEAVE_DECISION'
+          ? 'Đã xác minh quyết định xử lý đơn nghỉ thành công.'
+          : 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.';
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
+        : item));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Chưa thể xác minh kết quả thực hiện.';
+      const outcomeUnknown = isUnknownActionOutcome(error);
+      setEntries((current) => current.map((item) => item.id === entry.id
+        ? {
+            ...item,
+            actionState: outcomeUnknown ? 'unknown' as const : 'failed' as const,
+            actionConfirmed: confirmed,
+          }
+        : item));
+      setErrorMessage(outcomeUnknown
+        ? message + ' Có thể thử đối soát lại bằng chính đề xuất này; không tạo đề xuất mới.'
         : message);
     } finally {
       setActingEntryId(null);
@@ -263,7 +309,11 @@ export function AgentChatWidget() {
                     <div className="agent-action-card">
                       <div className="agent-action-card-title">
                         <CalendarDays size={16} />
-                        <strong>Đề xuất tạo đơn nghỉ</strong>
+                        <strong>{entry.pendingAction.actionType === 'LEAVE_CANCEL'
+                          ? 'Đề xuất hủy đơn nghỉ'
+                          : entry.pendingAction.actionType === 'LEAVE_DECISION'
+                            ? 'Đề xuất xử lý đơn nghỉ'
+                            : 'Đề xuất tạo đơn nghỉ'}</strong>
                       </div>
                       <p>{entry.pendingAction.summary}</p>
                       <small>Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
@@ -275,7 +325,11 @@ export function AgentChatWidget() {
                             disabled={actingEntryId !== null}
                             onClick={() => void handleConfirm(entry)}
                           >
-                            <Check size={15} /> Xác nhận tạo đơn
+                            <Check size={15} /> {entry.pendingAction.actionType === 'LEAVE_CANCEL'
+                              ? 'Xác nhận hủy đơn'
+                              : entry.pendingAction.actionType === 'LEAVE_DECISION'
+                                ? 'Xác nhận quyết định'
+                                : 'Xác nhận tạo đơn'}
                           </button>
                           <button
                             type="button"
@@ -283,7 +337,7 @@ export function AgentChatWidget() {
                             disabled={actingEntryId !== null}
                             onClick={() => void handleCancel(entry)}
                           >
-                            Hủy
+                            Bỏ đề xuất
                           </button>
                         </div>
                       )}
@@ -300,7 +354,19 @@ export function AgentChatWidget() {
                         <div className="agent-action-status is-error"><XCircle size={15} /> Không thể xác nhận đề xuất</div>
                       )}
                       {entry.actionState === 'unknown' && (
-                        <div className="agent-action-status is-warning"><XCircle size={15} /> Chưa xác định kết quả thực hiện</div>
+                        <>
+                          <div className="agent-action-status is-warning"><XCircle size={15} /> Chưa xác định kết quả thực hiện</div>
+                          <div className="agent-action-buttons">
+                            <button
+                              type="button"
+                              className="agent-action-confirm"
+                              disabled={actingEntryId !== null}
+                              onClick={() => void handleRetry(entry)}
+                            >
+                              <Check size={15} /> Thử đối soát lại
+                            </button>
+                          </div>
+                        </>
                       )}
                     </div>
                   )}

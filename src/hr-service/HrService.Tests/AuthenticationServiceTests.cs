@@ -357,6 +357,51 @@ public sealed class AuthenticationServiceTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task RevokeAsync_RevokesRefreshTokenAndAgentSessionsInOneTransaction()
+    {
+        var employeeId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 12, 3, 7, 0, 0, TimeSpan.Zero);
+        var refreshTokens = new Mock<IRefreshTokenRepository>();
+        var agents = new Mock<IAgentRepository>();
+        var unitOfWork = new Mock<IUnitOfWork>();
+        var transactionExecuted = false;
+
+        refreshTokens
+            .Setup(item => item.RevokeAsync(
+                It.IsAny<string>(),
+                now.UtcDateTime,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employeeId);
+        unitOfWork
+            .Setup(item => item.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>(async (operation, ct) =>
+            {
+                transactionExecuted = true;
+                await operation(ct);
+            });
+
+        var service = CreateService(
+            Mock.Of<IEmployeeRepository>(),
+            Mock.Of<IPasswordHasher>(),
+            Mock.Of<IJwtTokenGenerator>(),
+            refreshTokens.Object,
+            unitOfWork.Object,
+            Mock.Of<IAuthorizationRepository>(),
+            new FixedTimeProvider(now),
+            agents.Object);
+
+        await service.RevokeAsync("refresh-token", null);
+
+        Assert.True(transactionExecuted);
+        refreshTokens.Verify(item => item.RevokeAsync(
+            It.IsAny<string>(), now.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once);
+        agents.Verify(item => item.RevokeSessionsAsync(
+            employeeId, now.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static AuthenticationService CreateService(
         IEmployeeRepository employeeRepository,
         IPasswordHasher passwordHasher,
@@ -364,12 +409,14 @@ public sealed class AuthenticationServiceTests
         IRefreshTokenRepository refreshTokenRepository,
         IUnitOfWork unitOfWork,
         IAuthorizationRepository authorizationRepository,
-        TimeProvider timeProvider) =>
+        TimeProvider timeProvider,
+        IAgentRepository? agentRepository = null) =>
         new(
             employeeRepository,
             passwordHasher,
             jwtTokenGenerator,
             refreshTokenRepository,
+            agentRepository ?? Mock.Of<IAgentRepository>(),
             unitOfWork,
             new AuthorizationService(authorizationRepository, timeProvider),
             timeProvider);

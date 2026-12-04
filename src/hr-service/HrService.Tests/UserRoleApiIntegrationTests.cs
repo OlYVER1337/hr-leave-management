@@ -194,7 +194,11 @@ public sealed class UserRoleApiIntegrationTests
                 ..roleGrants
             ]);
 
-        using var host = await CreateHostAsync(userRoleRepository, authorizationRepository);
+        var agentRepository = new Mock<IAgentRepository>();
+        using var host = await CreateHostAsync(
+            userRoleRepository,
+            authorizationRepository,
+            agentRepository);
         using var client = host.GetTestClient();
         AddAuthorizationHeaders(
             client,
@@ -211,6 +215,12 @@ public sealed class UserRoleApiIntegrationTests
         Assert.Contains("Quản lý", body, StringComparison.Ordinal);
         userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
         userRoleRepository.Verify(item => item.Add(It.IsAny<AuthzAuditLog>()), Times.Once);
+        agentRepository.Verify(
+            item => item.RevokeSessionsAsync(
+                targetId,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     private static void AddAuthorizationHeaders(
@@ -225,9 +235,17 @@ public sealed class UserRoleApiIntegrationTests
 
     private static async Task<IHost> CreateHostAsync(
         Mock<IUserRoleRepository> userRoleRepository,
-        Mock<IAuthorizationRepository> authorizationRepository)
+        Mock<IAuthorizationRepository> authorizationRepository,
+        Mock<IAgentRepository>? agentRepository = null)
     {
         var unitOfWork = new Mock<IUnitOfWork>();
+        agentRepository ??= new Mock<IAgentRepository>();
+        agentRepository
+            .Setup(item => item.RevokeSessionsAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         userRoleRepository
             .Setup(item => item.ExecuteSerializableTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task>>(),
@@ -261,6 +279,7 @@ public sealed class UserRoleApiIntegrationTests
                     services.AddScoped<UserRoleService>();
                     services.AddSingleton<IUserRoleRepository>(userRoleRepository.Object);
                     services.AddSingleton<IAuthorizationRepository>(authorizationRepository.Object);
+                    services.AddSingleton<IAgentRepository>(agentRepository.Object);
                     services.AddSingleton<IUnitOfWork>(unitOfWork.Object);
                     services.AddSingleton(TimeProvider.System);
                 });

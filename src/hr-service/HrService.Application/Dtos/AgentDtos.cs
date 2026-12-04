@@ -28,7 +28,35 @@ public sealed class CreatePendingLeaveActionRequest
     public string Reason { get; init; } = string.Empty;
 }
 
-public sealed record AgentPendingActionConfirmationResponse(Guid Id);
+public sealed class CreatePendingLeaveCancellationActionRequest
+{
+    [Required]
+    public Guid LeaveRequestId { get; init; }
+
+    [Required]
+    [StringLength(500, MinimumLength = 1)]
+    public string Summary { get; init; } = string.Empty;
+
+    [StringLength(1000)]
+    public string? Note { get; init; }
+}
+
+public sealed class CreatePendingLeaveDecisionActionRequest
+{
+    [Required]
+    public Guid LeaveRequestId { get; init; }
+
+    [Required]
+    [RegularExpression("^(approve|reject)$", ErrorMessage = "Decision must be approve or reject.")]
+    public string Decision { get; init; } = string.Empty;
+
+    [Required]
+    [StringLength(500, MinimumLength = 1)]
+    public string Summary { get; init; } = string.Empty;
+
+    [StringLength(1000)]
+    public string? Note { get; init; }
+}
 
 public sealed record PendingAgentActionResponse(
     Guid Id,
@@ -37,11 +65,20 @@ public sealed record PendingAgentActionResponse(
     string Status,
     DateTime ExpiresAtUtc);
 
-public sealed record ConfirmedAgentActionResponse(
+public sealed record AgentActionIdempotencyResponse(
     Guid Id,
     string ActionType,
     string Payload);
 
+public sealed record AgentActionExecutionClaimResponse(
+     Guid Id,
+    string ActionType,
+    string Payload,
+    string Status,
+    Guid? LeaveRequestId);
+
 public sealed record AgentActionResultRequest(
     bool Succeeded,
-    [Range(100, 599)] int ResultCode);
+    [Range(100, 599)] int ResultCode,
+    bool OutcomeUnknown = false,
+    Guid? LeaveRequestId = null);

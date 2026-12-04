@@ -14,6 +14,8 @@ public sealed class PendingAgentActionService(
     TimeProvider timeProvider)
 {
     private const string LeaveCreateAction = "LEAVE_CREATE";
+    private const string LeaveCancelAction = "LEAVE_CANCEL";
+    private const string LeaveDecisionAction = "LEAVE_DECISION";
 
     public async Task<PendingAgentActionResponse> CreateLeaveAsync(
         Guid employeeId,
@@ -47,7 +49,7 @@ public sealed class PendingAgentActionService(
         });
         var summary = string.Format(
             CultureInfo.InvariantCulture,
-            "Nghỉ {0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
+            "{0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
             request.LeaveTypeName.Trim(),
             request.StartDate,
             request.EndDate,
@@ -62,6 +64,114 @@ public sealed class PendingAgentActionService(
             Summary = summary,
             Status = AgentActionStatus.Pending,
             ExpiresAtUtc = expiresAtUtc
+        };
+
+        await repository.AddPendingActionAsync(action, cancellationToken);
+        return ToResponse(action);
+    }
+
+    public async Task<PendingAgentActionResponse> CreateCancelLeaveAsync(
+        Guid employeeId,
+        Guid sid,
+        CreatePendingLeaveCancellationActionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.LeaveRequestId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Summary) ||
+            request.Summary.Trim().Length > 500 ||
+            request.Note?.Trim().Length > 1000)
+        {
+            throw new RequestValidationException(new Dictionary<string, string[]>
+            {
+                [nameof(request.LeaveRequestId)] = ["A valid leave request ID is required."]
+            });
+        }
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        if (!authorization.HasScope("leaves.cancel", "Self"))
+            throw new ForbiddenException("The assistant requires leaves.cancel with Self scope.");
+
+        var now = timeProvider.GetUtcNow();
+        var session = await repository.GetValidSessionAsync(
+            sid,
+            employeeId,
+            now.UtcDateTime,
+            cancellationToken)
+            ?? throw new UnauthorizedException("The agent session is expired or revoked.");
+        var action = new PendingAgentAction
+        {
+            EmployeeId = employeeId,
+            SessionSid = sid,
+            ActionType = LeaveCancelAction,
+            Payload = JsonSerializer.Serialize(new
+            {
+                request.LeaveRequestId,
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()
+            }),
+            Summary = request.Summary.Trim(),
+            Status = AgentActionStatus.Pending,
+            ExpiresAtUtc = Min(
+                now.AddMinutes(options.PendingActionMinutes).UtcDateTime,
+                session.ExpiresAtUtc)
+        };
+
+        await repository.AddPendingActionAsync(action, cancellationToken);
+        return ToResponse(action);
+    }
+
+    public async Task<PendingAgentActionResponse> CreateLeaveDecisionAsync(
+        Guid employeeId,
+        Guid sid,
+        CreatePendingLeaveDecisionActionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var decision = request.Decision?.Trim().ToLowerInvariant();
+        if (request.LeaveRequestId == Guid.Empty ||
+            decision is not ("approve" or "reject") ||
+            string.IsNullOrWhiteSpace(request.Summary) ||
+            request.Summary.Trim().Length > 500 ||
+            request.Note?.Trim().Length > 1000)
+        {
+            throw new RequestValidationException(new Dictionary<string, string[]>
+            {
+                [nameof(request.LeaveRequestId)] = ["A valid pending leave request ID is required."],
+                [nameof(request.Decision)] = ["Decision must be approve or reject."]
+            });
+        }
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        if (!authorization.HasScope("leaves.decide", "Team") &&
+            !authorization.HasScope("leaves.decide", "All"))
+            throw new ForbiddenException("The assistant requires leaves.decide with Team or All scope.");
+
+        var now = timeProvider.GetUtcNow();
+        var session = await repository.GetValidSessionAsync(
+            sid,
+            employeeId,
+            now.UtcDateTime,
+            cancellationToken)
+            ?? throw new UnauthorizedException("The agent session is expired or revoked.");
+        var action = new PendingAgentAction
+        {
+            EmployeeId = employeeId,
+            SessionSid = sid,
+            ActionType = LeaveDecisionAction,
+            Payload = JsonSerializer.Serialize(new
+            {
+                request.LeaveRequestId,
+                Decision = decision,
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+                ActorId = employeeId
+            }),
+            Summary = request.Summary.Trim(),
+            Status = AgentActionStatus.Pending,
+            ExpiresAtUtc = Min(
+                now.AddMinutes(options.PendingActionMinutes).UtcDateTime,
+                session.ExpiresAtUtc)
         };
 
         await repository.AddPendingActionAsync(action, cancellationToken);
@@ -97,37 +207,6 @@ public sealed class PendingAgentActionService(
         }
     }
 
-    public async Task<Guid> ConfirmSinglePendingAsync(
-        Guid employeeId,
-        Guid sid,
-        CancellationToken cancellationToken = default)
-    {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
-            throw new UnauthorizedException("The agent session is expired or revoked.");
-
-        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
-            employeeId,
-            cancellationToken);
-        if (!authorization.HasScope("leaves.create", "Self"))
-            throw new ForbiddenException("The assistant requires leaves.create with Self scope.");
-
-        var (result, actionId) = await repository.ConfirmSinglePendingActionAsync(
-            employeeId,
-            sid,
-            now,
-            cancellationToken);
-        return result switch
-        {
-            ConfirmAgentActionResult.Confirmed when actionId is not null => actionId.Value,
-            ConfirmAgentActionResult.Expired => throw new GoneException("The pending action has expired."),
-            ConfirmAgentActionResult.NotFound => throw new NotFoundException("No pending leave action was found."),
-            ConfirmAgentActionResult.AmbiguousPending =>
-                throw new ConflictException("Multiple pending leave actions were found."),
-            _ => throw new ConflictException("The pending action has already been used.")
-        };
-    }
-
     public async Task CancelAsync(
         Guid actionId,
         Guid employeeId,
@@ -152,36 +231,114 @@ public sealed class PendingAgentActionService(
             throw new ConflictException("The pending action has already been used.");
     }
 
-    public async Task<ConfirmedAgentActionResponse> GetConfirmedAsync(
+    public async Task<AgentActionExecutionClaimResponse> ClaimExecutionAsync(
         Guid actionId,
         Guid employeeId,
         Guid sid,
         CancellationToken cancellationToken = default)
     {
-        var action = await repository.GetConfirmedActionAsync(
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
+            throw new UnauthorizedException("The agent session is expired or revoked.");
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        var pending = await repository.GetActionAsync(
             actionId,
             employeeId,
             sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+
+        var hasPermission = pending.ActionType switch
+        {
+            LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
+            LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+            LeaveDecisionAction => authorization.HasScope("leaves.decide", "Team") ||
+                                   authorization.HasScope("leaves.decide", "All"),
+            _ => false
+        };
+        if (!hasPermission)
+            throw new ForbiddenException("The assistant does not have permission to execute this action.");
+
+        var action = await repository.ClaimActionExecutionAsync(
+            actionId,
+            employeeId,
+            sid,
+            now,
+            now.AddMinutes(-2),
             cancellationToken);
-        return action is null
-            ? throw new ConflictException("The action is not confirmed or has already completed.")
-            : new ConfirmedAgentActionResponse(action.Id, action.ActionType, action.Payload);
+        if (action is not null)
+        {
+            return new AgentActionExecutionClaimResponse(
+                action.Id,
+                action.ActionType,
+                action.Payload,
+                "claimed",
+                null);
+        }
+
+        var existing = await repository.GetActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+
+        return existing.Status switch
+        {
+            AgentActionStatus.Succeeded => new AgentActionExecutionClaimResponse(
+                existing.Id,
+                existing.ActionType,
+                existing.Payload,
+                "succeeded",
+                existing.LeaveRequestId),
+            AgentActionStatus.Executing => new AgentActionExecutionClaimResponse(
+                existing.Id,
+                existing.ActionType,
+                string.Empty,
+                "in_progress",
+                null),
+            AgentActionStatus.Failed => new AgentActionExecutionClaimResponse(
+                existing.Id,
+                existing.ActionType,
+                string.Empty,
+                "failed",
+                null),
+            _ => throw new ConflictException("The action is not confirmed or is no longer executable.")
+        };
     }
 
-    public async Task<ConfirmedAgentActionResponse> GetReplayableAsync(
+    public async Task<AgentActionIdempotencyResponse> GetExecutingLeaveActionAsync(
         Guid actionId,
         Guid employeeId,
         Guid sid,
         CancellationToken cancellationToken = default)
     {
-        var action = await repository.GetReplayableActionAsync(
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
+            throw new UnauthorizedException("The agent session is expired or revoked.");
+
+        var action = await repository.GetActionAsync(
             actionId,
             employeeId,
             sid,
-            cancellationToken);
-        return action is null
-            ? throw new ConflictException("The action is not confirmed or has no successful result.")
-            : new ConfirmedAgentActionResponse(action.Id, action.ActionType, action.Payload);
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+
+        // Chỉ Leave Service đang thực thi mới được đọc payload để đối chiếu idempotency.
+        if (!string.Equals(action.ActionType, LeaveCreateAction, StringComparison.Ordinal) ||
+            action.Status != AgentActionStatus.Executing ||
+            string.IsNullOrWhiteSpace(action.Payload))
+        {
+            throw new ConflictException("The agent action is not currently being executed.");
+        }
+
+        return new AgentActionIdempotencyResponse(
+            action.Id,
+            action.ActionType,
+            action.Payload);
     }
 
     public async Task SetResultAsync(
@@ -191,22 +348,49 @@ public sealed class PendingAgentActionService(
         AgentActionResultRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.Succeeded != (request.ResultCode == 201))
+        var isSuccessStatusCode = request.ResultCode is 200 or 201;
+        if ((request.OutcomeUnknown && (request.Succeeded || isSuccessStatusCode)) ||
+            (!request.OutcomeUnknown && request.Succeeded != isSuccessStatusCode) ||
+            (!request.Succeeded && request.LeaveRequestId.HasValue))
+        {
             throw new RequestValidationException(new Dictionary<string, string[]>
             {
-                [nameof(request.ResultCode)] = ["Succeeded must be true only for HTTP 201."]
+                [nameof(request.ResultCode)] = ["Result status must match the downstream HTTP result."]
             });
+        }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
             throw new UnauthorizedException("The agent session is expired or revoked.");
+
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        var action = await repository.GetActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+        var hasPermission = action.ActionType switch
+        {
+            LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
+            LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+            LeaveDecisionAction => authorization.HasScope("leaves.decide", "Team") ||
+                                   authorization.HasScope("leaves.decide", "All"),
+            _ => false
+        };
+        if (!hasPermission)
+            throw new ForbiddenException("The assistant does not have permission to record this action result.");
 
         var updated = await repository.SetActionResultAsync(
             actionId,
             employeeId,
             sid,
             request.Succeeded,
+            request.OutcomeUnknown,
             request.ResultCode,
+            request.LeaveRequestId,
             cancellationToken);
         if (!updated)
             throw new ConflictException("The action is not confirmed or has already completed.");

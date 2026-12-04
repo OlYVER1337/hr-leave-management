@@ -1,6 +1,6 @@
 # Tài liệu bàn giao hệ thống HR Leave Management
 
-*Cập nhật: 30/11/2026*
+*Cập nhật: 04/12/2026*
 
 Tài liệu dành cho người tiếp nhận source, dựng môi trường, kiểm thử, demo và kiểm tra giới hạn trước khi nghiệm thu. Nội dung tách biệt **tính năng đã có**, **bằng chứng đã chạy** và **việc chưa được xác minh**.
 
@@ -397,6 +397,7 @@ Bảng đầy đủ các lượt arrival-rate ngày 26/11 (cả lượt hợp l�
 - Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27). Chỉ HR có `roles.manage:All` ở API mode mới thấy thao tác; chỉ nhân viên active có phân loại Manager mới đủ điều kiện. UI chỉ cấp/thu hồi role Manager với đúng 7 grant allowlist: `employees.read:Self`, `employees.read:Team`, `leaves.read:Self`, `leaves.read:Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Không cấp HR, Auditor hoặc Scope All; không tự cấp; không gán chồng role đặc quyền. Nhân viên mới nhận baseline Employee trong transaction tạo hồ sơ; profile Manager không tự có quyền RBAC Manager. Thu hồi bị chặn khi còn direct reports; khi hợp lệ, UserRole và `Employee.Role` được cập nhật trong cùng transaction và ghi audit. Người dùng đã nghiệm thu runtime các luồng này trên HR Bench. CRUD Role/Permission catalog vẫn chưa có.
 - Leave request lưu policy version và quota snapshot theo yearly allocation. Policy được chọn theo ngày tạo đơn ở business timezone UTC+07; request cũ giữ snapshot đã tạo.
 - Balance dùng PolicyDays, Used và Pending; Entitled được suy ra để tránh số dư âm khi quota giảm. Chưa có bulk reconciliation cho toàn bộ nhân viên.
+- AI Agent trên nhánh `fix/agent-leave-conversation-flow` hỗ trợ tra cứu số dư, lịch HR, khoảng nghỉ trùng, danh sách đơn cá nhân, chuẩn bị tạo đơn và chuẩn bị hủy đơn. Luồng hủy dùng `propose_cancel_leave_request`, chỉ cho đơn của chính nhân viên ở trạng thái Pending; yêu cầu `leaves.cancel:Self`, xác minh lại chủ sở hữu/trạng thái khi tạo đề xuất và khi thực thi. Người dùng phải bấm nút **Xác nhận hủy đơn**; tin nhắn xác nhận trong chat không tự thực thi. Timeout được ghi nhận `OutcomeUnknown` và lần thử lại đọc trạng thái đơn trước khi gửi lại yêu cầu. Chưa hỗ trợ sửa đơn; thay đổi này chưa được nghiệm thu runtime và không được xem là đã triển khai production.
 - Access JWT xác thực stateless; thay đổi/revoke UserRole không thu hồi tức thời access token đã phát, token cũ còn hiệu lực đến expiry. Refresh token có thể bị thu hồi.
 - Readiness/liveness đã được tách qua PR #26: HR kiểm tra SQL; Leave kiểm tra SQL + HR; Redis là cache tùy chọn. HR HttpClient hiện vẫn chưa có circuit breaker/retry.
 - Chưa có bằng chứng kiểm thử triển khai từ clean environment, TLS, secret manager, backup/restore và rollback rehearsal.

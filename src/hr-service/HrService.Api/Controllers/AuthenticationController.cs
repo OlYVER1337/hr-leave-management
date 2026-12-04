@@ -10,7 +10,6 @@ namespace HrService.Api.Controllers;
 [Route("api/v1/auth")]
 public sealed class AuthenticationController(
     AuthenticationService authenticationService,
-    AgentSessionService agentSessionService,
     IWebHostEnvironment environment) : ControllerBase
 {
     private const string RefreshTokenCookieName = "hr_leave_refresh";
@@ -48,10 +47,8 @@ public sealed class AuthenticationController(
     {
         await authenticationService.RevokeAsync(
             Request.Cookies[RefreshTokenCookieName],
+            AuthorizationClaimReader.GetEmployeeId(User),
             cancellationToken);
-        var employeeId = AuthorizationClaimReader.GetEmployeeId(User);
-        if (employeeId.HasValue)
-            await agentSessionService.RevokeAllAsync(employeeId.Value, cancellationToken);
         ClearRefreshTokenCookie();
         return NoContent();
     }

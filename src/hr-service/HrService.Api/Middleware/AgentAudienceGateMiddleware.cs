@@ -26,6 +26,8 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
     {
         if (HttpMethods.IsGet(method) && path == "/api/v1/agent-sessions/current")
             return true;
+        if (HttpMethods.IsGet(method) && path == "/api/v1/employees")
+            return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/holidays")
             return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/leave-catalog")
@@ -34,11 +36,12 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
             return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/leave-policies")
             return true;
+        if (HttpMethods.IsPost(method) && path == "/api/v1/lookup/employees/batch")
+            return true;
         if (HttpMethods.IsGet(method) &&
             path.StartsWithSegments("/api/v1/lookup/employees", out var employeeRemainder) &&
             Guid.TryParse(employeeRemainder.Value?.Trim('/'), out var targetEmployeeId) &&
-            targetEmployeeId != Guid.Empty &&
-            AuthorizationClaimReader.GetEmployeeId(user) == targetEmployeeId)
+            targetEmployeeId != Guid.Empty)
         {
             return true;
         }
@@ -53,20 +56,33 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
         {
             return true;
         }
-        if (HttpMethods.IsPost(method) && path == "/api/v1/agent-actions")
-            return true;
-        if (HttpMethods.IsPost(method) && path == "/api/v1/agent-actions/confirm-pending")
+        if (HttpMethods.IsPost(method) &&
+            (path == "/api/v1/agent-actions" ||
+             path == "/api/v1/agent-actions/cancel-leave" ||
+             path == "/api/v1/agent-actions/decision-leave"))
             return true;
 
         if (!path.StartsWithSegments("/api/v1/agent-actions", out var remainder))
             return false;
 
         var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments is not { Length: 2 } || !Guid.TryParse(segments[0], out _))
+        if (segments is null || segments.Length < 2 || !Guid.TryParse(segments[0], out _))
             return false;
 
-        return (HttpMethods.IsGet(method) && segments[1] is "confirmed" or "idempotency") ||
-               (HttpMethods.IsPost(method) &&
-                segments[1] is "confirm" or "cancel" or "result");
+        if (segments.Length == 3)
+        {
+            return HttpMethods.IsPost(method) &&
+                   segments[1] == "execution" &&
+                   segments[2] == "claim";
+        }
+
+        if (segments.Length != 2)
+            return false;
+
+        if (HttpMethods.IsGet(method) && segments[1] == "idempotency")
+            return true;
+
+        return HttpMethods.IsPost(method) &&
+               segments[1] is "confirm" or "cancel" or "result";
     }
 }

@@ -283,6 +283,12 @@ namespace HrService.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ConfirmedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("ExecutionStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("LeaveRequestId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
@@ -317,7 +323,7 @@ namespace HrService.Infrastructure.Persistence.Migrations
 
                     b.ToTable("PendingAgentActions", null, t =>
                         {
-                            t.HasCheckConstraint("CK_PendingAgentActions_ActionType", "[ActionType] = N'LEAVE_CREATE'");
+                            t.HasCheckConstraint("CK_PendingAgentActions_ActionType", "[ActionType] IN (N'LEAVE_CREATE', N'LEAVE_CANCEL', N'LEAVE_DECISION')");
                         });
                 });
 

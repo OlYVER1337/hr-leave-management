@@ -109,74 +109,17 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
             return ConfirmAgentActionResult.Expired;
         }
 
-        return existing.Status == AgentActionStatus.Expired
-            ? ConfirmAgentActionResult.Expired
-            : ConfirmAgentActionResult.AlreadyUsed;
-    }
-
-    public async Task<(ConfirmAgentActionResult Result, Guid? ActionId)> ConfirmSinglePendingActionAsync(
-        Guid employeeId,
-        Guid sid,
-        DateTime utcNow,
-        CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await context.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
-            cancellationToken);
-
-        var pendingActions = await context.PendingAgentActions
-            .Where(action =>
-                action.EmployeeId == employeeId &&
-                action.SessionSid == sid &&
-                action.ActionType == "LEAVE_CREATE" &&
-                action.Status == AgentActionStatus.Pending &&
-                action.ExpiresAtUtc > utcNow)
-            .Select(action => action.Id)
-            .Take(2)
-            .ToListAsync(cancellationToken);
-
-        if (pendingActions.Count > 1)
+        return existing.Status switch
         {
-            await transaction.CommitAsync(cancellationToken);
-            return (ConfirmAgentActionResult.AmbiguousPending, null);
-        }
-
-        if (pendingActions.Count == 0)
-        {
-            var expiredCount = await context.PendingAgentActions
-                .Where(action =>
-                    action.EmployeeId == employeeId &&
-                    action.SessionSid == sid &&
-                    action.ActionType == "LEAVE_CREATE" &&
-                    action.Status == AgentActionStatus.Pending &&
-                    action.ExpiresAtUtc <= utcNow)
-                .ExecuteUpdateAsync(
-                    setters => setters.SetProperty(action => action.Status, AgentActionStatus.Expired),
-                    cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return (
-                expiredCount > 0 ? ConfirmAgentActionResult.Expired : ConfirmAgentActionResult.NotFound,
-                null);
-        }
-
-        var actionId = pendingActions[0];
-        var updated = await context.PendingAgentActions
-            .Where(action =>
-                action.Id == actionId &&
-                action.EmployeeId == employeeId &&
-                action.SessionSid == sid &&
-                action.Status == AgentActionStatus.Pending &&
-                action.ExpiresAtUtc > utcNow)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(action => action.Status, AgentActionStatus.Confirmed)
-                    .SetProperty(action => action.ConfirmedAtUtc, utcNow),
-                cancellationToken);
-
-        await transaction.CommitAsync(cancellationToken);
-        return updated == 1
-            ? (ConfirmAgentActionResult.Confirmed, actionId)
-            : (ConfirmAgentActionResult.AlreadyUsed, null);
+            AgentActionStatus.Expired => ConfirmAgentActionResult.Expired,
+            // Retry cùng nút sau timeout không tạo lần xác nhận mới.
+            // Những trạng thái này đã được xác nhận trước đó, nên coi confirm là thành công idempotent.
+            AgentActionStatus.Confirmed or
+            AgentActionStatus.Executing or
+            AgentActionStatus.OutcomeUnknown or
+            AgentActionStatus.Succeeded => ConfirmAgentActionResult.Confirmed,
+            _ => ConfirmAgentActionResult.AlreadyUsed
+        };
     }
 
     public async Task<ConfirmAgentActionResult> CancelPendingActionAsync(
@@ -225,26 +168,65 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
             return ConfirmAgentActionResult.Expired;
         }
 
-        return existing.Status == AgentActionStatus.Expired
-            ? ConfirmAgentActionResult.Expired
-            : ConfirmAgentActionResult.AlreadyUsed;
+        return existing.Status switch
+        {
+            AgentActionStatus.Expired => ConfirmAgentActionResult.Expired,
+            // Retry cùng thẻ sau khi response bị mất chỉ xác nhận lại cùng action.
+            // Không tạo action mới và không thay đổi thời điểm confirm ban đầu.
+            AgentActionStatus.Confirmed or
+            AgentActionStatus.Executing or
+            AgentActionStatus.OutcomeUnknown or
+            AgentActionStatus.Succeeded => ConfirmAgentActionResult.Confirmed,
+            _ => ConfirmAgentActionResult.AlreadyUsed
+        };
     }
 
-    public Task<PendingAgentAction?> GetConfirmedActionAsync(
+    public async Task<PendingAgentAction?> ClaimActionExecutionAsync(
         Guid actionId,
         Guid employeeId,
         Guid sid,
-        CancellationToken cancellationToken = default) =>
-        context.PendingAgentActions
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                action => action.Id == actionId &&
-                          action.EmployeeId == employeeId &&
-                          action.SessionSid == sid &&
-                          action.Status == AgentActionStatus.Confirmed,
+        DateTime utcNow,
+        DateTime staleExecutionBeforeUtc,
+        CancellationToken cancellationToken = default)
+    {
+        // Chỉ một request đồng thời được chuyển Confirmed/OutcomeUnknown sang Executing.
+        // Claim Executing cũ chỉ được lấy lại sau khi lease hết hạn; mọi lần gửi Leave đều
+        // dùng cùng Idempotency-Key nên có thể đối soát an toàn sau timeout/crash.
+        var updated = await context.PendingAgentActions
+            .Where(action =>
+                action.Id == actionId &&
+                action.EmployeeId == employeeId &&
+                action.SessionSid == sid &&
+                (action.Status == AgentActionStatus.Confirmed ||
+                 action.Status == AgentActionStatus.OutcomeUnknown ||
+                 (action.Status == AgentActionStatus.Executing &&
+                  action.ExecutionStartedAtUtc.HasValue &&
+                  action.ExecutionStartedAtUtc.Value <= staleExecutionBeforeUtc)))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(action => action.Status, AgentActionStatus.Executing)
+                    .SetProperty(action => action.ExecutionStartedAtUtc, utcNow)
+                    .SetProperty(action => action.ResultCode, (int?)null)
+                    .SetProperty(action => action.LeaveRequestId, (Guid?)null),
                 cancellationToken);
 
-    public Task<PendingAgentAction?> GetReplayableActionAsync(
+        if (updated != 1)
+        {
+            return null;
+        }
+
+        return await context.PendingAgentActions
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                action => action.Id == actionId &&
+                          action.EmployeeId == employeeId &&
+                          action.SessionSid == sid &&
+                          action.Status == AgentActionStatus.Executing &&
+                          action.ExecutionStartedAtUtc == utcNow,
+                cancellationToken);
+    }
+
+    public Task<PendingAgentAction?> GetActionAsync(
         Guid actionId,
         Guid employeeId,
         Guid sid,
@@ -254,9 +236,7 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
             .SingleOrDefaultAsync(
                 action => action.Id == actionId &&
                           action.EmployeeId == employeeId &&
-                          action.SessionSid == sid &&
-                          (action.Status == AgentActionStatus.Confirmed ||
-                           (action.Status == AgentActionStatus.Succeeded && action.ResultCode == 201)),
+                          action.SessionSid == sid,
                 cancellationToken);
 
     public async Task<bool> SetActionResultAsync(
@@ -264,20 +244,27 @@ public sealed class AgentRepository(HrDbContext context) : IAgentRepository
         Guid employeeId,
         Guid sid,
         bool succeeded,
+        bool outcomeUnknown,
         int resultCode,
+        Guid? leaveRequestId,
         CancellationToken cancellationToken = default)
     {
-        var targetStatus = succeeded ? AgentActionStatus.Succeeded : AgentActionStatus.Failed;
+        var targetStatus = outcomeUnknown
+            ? AgentActionStatus.OutcomeUnknown
+            : succeeded
+                ? AgentActionStatus.Succeeded
+                : AgentActionStatus.Failed;
         var updated = await context.PendingAgentActions
             .Where(action =>
                 action.Id == actionId &&
                 action.EmployeeId == employeeId &&
                 action.SessionSid == sid &&
-                action.Status == AgentActionStatus.Confirmed)
+                action.Status == AgentActionStatus.Executing)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(action => action.Status, targetStatus)
-                    .SetProperty(action => action.ResultCode, resultCode),
+                    .SetProperty(action => action.ResultCode, resultCode)
+                    .SetProperty(action => action.LeaveRequestId, leaveRequestId),
                 cancellationToken);
         return updated == 1;
     }

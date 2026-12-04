@@ -530,9 +530,14 @@ public sealed class EmployeeService(
         if (employee.IsActive)
         {
             employee.IsActive = false;
+            var revokedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+            await agentRepository.RevokeSessionsAsync(
+                employee.Id,
+                revokedAtUtc,
+                cancellationToken);
             await refreshTokenRepository.RevokeAllAsync(
                 employee.Id,
-                timeProvider.GetUtcNow().UtcDateTime,
+                revokedAtUtc,
                 cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using AgentService.Application;
 using Microsoft.AspNetCore.Mvc;
@@ -11,97 +10,91 @@ public sealed class AgentExecutionService(
     IHttpClientFactory httpClientFactory,
     ILogger<AgentExecutionService> logger)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    public async Task<AgentChatActionExecution> ConfirmPendingAndExecuteAsync(
-        string authorization,
-        CancellationToken cancellationToken)
-    {
-        using var request = CreateRequest(
-            HttpMethod.Post,
-            "/api/v1/agent-actions/confirm-pending",
-            authorization);
-        var (confirmation, statusCode, error) =
-            await SendHrJsonAsync<PendingAgentActionConfirmation>(request, cancellationToken);
-        if (confirmation is null)
-        {
-            var message = statusCode switch
-            {
-                HttpStatusCode.NotFound =>
-                    "Không có đề xuất đơn nghỉ nào đang chờ xác nhận trong phiên này. Chưa tạo đơn.",
-                HttpStatusCode.Conflict =>
-                    "Có nhiều đề xuất đang chờ xác nhận. Hãy xác nhận từng đề xuất bằng nút trên thẻ; chưa tạo đơn nào.",
-                HttpStatusCode.Gone =>
-                    "Đề xuất đã hết hạn. Hãy tạo đề xuất mới nếu bạn vẫn muốn nghỉ.",
-                _ => error ?? "Không thể xác nhận đề xuất. Chưa tạo đơn."
-            };
-            return new AgentChatActionExecution(message, null);
-        }
-
-        var execution = await ExecuteAsync(
-            confirmation.Id,
-            authorization,
-            cancellationToken);
-        if (execution.Response is { Status: "succeeded" })
-        {
-            return new AgentChatActionExecution(
-                "Đơn nghỉ của bạn đã được tạo thành công.",
-                new AgentChatActionOutcome(confirmation.Id, "succeeded"));
-        }
-
-        var outcomeStatus = execution.ErrorCode is "leave_result_unknown" or "action_result_unavailable"
-            ? "unknown"
-            : "failed";
-        return new AgentChatActionExecution(
-            execution.Message ?? "Không thể hoàn tất đề xuất. Chưa xác nhận được kết quả tạo đơn.",
-            new AgentChatActionOutcome(confirmation.Id, outcomeStatus));
-    }
 
     public async Task<AgentExecutionResult> ExecuteAsync(
         Guid actionId,
         string authorization,
         CancellationToken cancellationToken)
     {
-        using var confirmedRequest = CreateRequest(
-            HttpMethod.Get,
-            $"/api/v1/agent-actions/{actionId}/confirmed",
+        // HR chiếm quyền thực thi bằng một cập nhật có điều kiện nguyên tử.
+        // Chỉ một request có thể sở hữu claim tại một thời điểm.
+        using var claimRequest = AgentHttpRequest.Create(
+            HttpMethod.Post,
+            $"/api/v1/agent-actions/{actionId}/execution/claim",
             authorization);
-        var (action, confirmedStatus, confirmedError) =
-            await SendHrJsonAsync<ConfirmedAgentAction>(confirmedRequest, cancellationToken);
-        var isReplay = false;
+        var (claim, claimStatus, claimError) =
+            await SendHrJsonAsync<AgentActionExecutionClaim>(claimRequest, cancellationToken);
 
-        if (action is null && confirmedStatus == HttpStatusCode.Conflict)
+        if (claim is null)
         {
-            using var replayRequest = CreateRequest(
-                HttpMethod.Get,
-                $"/api/v1/agent-actions/{actionId}/idempotency",
-                authorization);
-            (action, _, confirmedError) = await SendHrJsonAsync<ConfirmedAgentAction>(
-                replayRequest,
-                cancellationToken);
-            isReplay = action is not null;
-        }
-
-        if (action is null)
-        {
+            var outcomeUnknown = claimStatus is { } status &&
+                (status == HttpStatusCode.Conflict ||
+                 status == HttpStatusCode.RequestTimeout ||
+                 status == HttpStatusCode.GatewayTimeout ||
+                 status == HttpStatusCode.ServiceUnavailable ||
+                 status == HttpStatusCode.BadGateway ||
+                 (int)status == 429 ||
+                 (int)status >= 500);
             return AgentExecutionResult.Failure(
-                (int)(confirmedStatus ?? HttpStatusCode.ServiceUnavailable),
-                "action_not_executable",
-                confirmedError ?? "Đề xuất chưa được xác nhận hoặc không còn khả dụng.");
+                (int)(claimStatus ?? HttpStatusCode.ServiceUnavailable),
+                outcomeUnknown ? "leave_result_unknown" : "action_not_executable",
+                outcomeUnknown
+                    ? "Chưa xác định được trạng thái nhận xử lý. Có thể thử đối soát lại bằng chính đề xuất này."
+                    : claimError ?? "Đề xuất chưa được xác nhận hoặc không còn khả dụng.");
         }
 
-        if (!string.Equals(action.ActionType, "LEAVE_CREATE", StringComparison.Ordinal))
+        if (string.Equals(claim.Status, "succeeded", StringComparison.OrdinalIgnoreCase))
+        {
+            return AgentExecutionResult.Success(
+                new AgentExecuteResponse(actionId, claim.LeaveRequestId, "succeeded"));
+        }
+
+        if (string.Equals(claim.Status, "in_progress", StringComparison.OrdinalIgnoreCase))
         {
             return AgentExecutionResult.Failure(
                 StatusCodes.Status409Conflict,
-                "unsupported_action",
-                "Loại đề xuất này chưa được hỗ trợ thực thi.");
+                "leave_result_unknown",
+                "Đề xuất đang được xử lý. Hãy kiểm tra lại sau; không tạo đề xuất mới.");
+        }
+
+        if (!string.Equals(claim.Status, "claimed", StringComparison.OrdinalIgnoreCase))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status409Conflict,
+                "action_not_executable",
+                "Đề xuất không ở trạng thái có thể thực thi.");
+        }
+
+        if (string.Equals(claim.ActionType, "LEAVE_CANCEL", StringComparison.Ordinal))
+        {
+            return await ExecuteCancelLeaveAsync(
+                actionId,
+                authorization,
+                claim.Payload,
+                cancellationToken);
+        }
+
+        if (string.Equals(claim.ActionType, "LEAVE_DECISION", StringComparison.Ordinal))
+        {
+            return await ExecuteLeaveDecisionAsync(
+                actionId,
+                authorization,
+                claim.Payload,
+                cancellationToken);
+        }
+
+        if (!string.Equals(claim.ActionType, "LEAVE_CREATE", StringComparison.Ordinal))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status409Conflict,
+                "action_not_executable",
+                "Loại đề xuất không được hỗ trợ.");
         }
 
         ConfirmedLeavePayload? payload;
         try
         {
-            payload = JsonSerializer.Deserialize<ConfirmedLeavePayload>(action.Payload, JsonOptions);
+            payload = JsonSerializer.Deserialize<ConfirmedLeavePayload>(claim.Payload, AgentHttpRequest.JsonOptions);
         }
         catch (JsonException exception)
         {
@@ -130,10 +123,18 @@ public sealed class AgentExecutionService(
             cancellationToken);
         if (sendResult.Response is null)
         {
+            await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: false,
+                outcomeUnknown: true,
+                resultCode: sendResult.FailureStatusCode,
+                leaveRequestId: null,
+                cancellationToken);
             return AgentExecutionResult.Failure(
                 sendResult.FailureStatusCode,
                 "leave_result_unknown",
-                "Chưa xác định được Leave Service đã tạo đơn hay chưa. Đề xuất vẫn được giữ để đối soát an toàn bằng cùng idempotency key.");
+                "Chưa xác định được Leave Service đã tạo đơn hay chưa. Đề xuất đã được giữ ở trạng thái chờ đối soát; có thể thử lại an toàn bằng cùng khóa idempotency.");
         }
 
         using (var leaveResponse = sendResult.Response)
@@ -142,31 +143,38 @@ public sealed class AgentExecutionService(
             var succeeded = leaveResponse.StatusCode == HttpStatusCode.Created;
             if (!succeeded && !IsDefinitiveLeaveRejection(leaveResponse.StatusCode))
             {
+                await RecordResultAsync(
+                    actionId,
+                    authorization,
+                    succeeded: false,
+                    outcomeUnknown: true,
+                    resultCode,
+                    leaveRequestId: null,
+                    cancellationToken);
                 return AgentExecutionResult.Failure(
                     StatusForUnknownOutcome(leaveResponse.StatusCode),
                     "leave_result_unknown",
-                    "Leave Service chưa trả kết quả cuối cùng. Đề xuất vẫn được giữ để đối soát an toàn bằng cùng idempotency key.");
+                    "Leave Service chưa trả kết quả cuối cùng. Đề xuất đã được giữ ở trạng thái chờ đối soát; có thể thử lại an toàn bằng cùng khóa idempotency.");
             }
 
             var leaveRequestId = succeeded
                 ? await ReadLeaveRequestIdAsync(leaveResponse, cancellationToken)
                 : null;
 
-            if (!isReplay)
+            var recorded = await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded,
+                outcomeUnknown: false,
+                resultCode,
+                leaveRequestId,
+                cancellationToken);
+            if (!recorded)
             {
-                var recorded = await RecordResultAsync(
-                    actionId,
-                    authorization,
-                    succeeded,
-                    resultCode,
-                    cancellationToken);
-                if (!recorded)
-                {
-                    return AgentExecutionResult.Failure(
-                        StatusCodes.Status503ServiceUnavailable,
-                        "action_result_unavailable",
-                        "Đơn có thể đã được xử lý nhưng chưa ghi nhận được kết quả. Có thể thử lại an toàn.");
-                }
+                return AgentExecutionResult.Failure(
+                    StatusCodes.Status503ServiceUnavailable,
+                    "action_result_unavailable",
+                    "Leave Service đã trả kết quả nhưng HR chưa ghi nhận được. Hãy thử đối soát lại; hệ thống sẽ dùng cùng khóa idempotency để tránh tạo đơn trùng.");
             }
 
             if (!succeeded)
@@ -184,6 +192,501 @@ public sealed class AgentExecutionService(
         }
     }
 
+    private async Task<AgentExecutionResult> ExecuteCancelLeaveAsync(
+        Guid actionId,
+        string authorization,
+        string payloadJson,
+        CancellationToken cancellationToken)
+    {
+        ConfirmedLeaveCancellationPayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<ConfirmedLeaveCancellationPayload>(
+                payloadJson, AgentHttpRequest.JsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            logger.LogError(exception, "Confirmed cancellation action {ActionId} has invalid payload.", actionId);
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "invalid_action_payload",
+                "Không thể xác minh nội dung đề xuất hủy.");
+        }
+
+        if (payload is null || payload.LeaveRequestId == Guid.Empty ||
+            payload.Note?.Length > 1000)
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "invalid_action_payload",
+                "Nội dung đề xuất hủy không hợp lệ.");
+        }
+
+        var (leaveRequest, readStatus) = await ReadLeaveRequestAsync(
+            payload.LeaveRequestId, authorization, cancellationToken);
+        if (leaveRequest is null)
+        {
+            if (IsTransientStatus(readStatus))
+                return await RecordUnknownCancelOutcomeAsync(actionId, authorization, readStatus, cancellationToken);
+
+            return await RecordFailedCancelOutcomeAsync(
+                actionId, authorization, readStatus, "Không thể xác minh đơn nghỉ cần hủy.", cancellationToken);
+        }
+
+        var status = ParseLeaveStatus(leaveRequest.Status);
+        if (status == "Cancelled")
+            return await CompleteCancelActionAsync(actionId, authorization, cancellationToken);
+
+        if (!string.Equals(status, "Pending", StringComparison.Ordinal))
+        {
+            return await RecordFailedCancelOutcomeAsync(
+                actionId,
+                authorization,
+                HttpStatusCode.Conflict,
+                "Chỉ có thể hủy đơn nghỉ đang chờ duyệt. Trạng thái đơn đã thay đổi.",
+                cancellationToken);
+        }
+
+        using var request = AgentHttpRequest.Create(
+            HttpMethod.Post,
+            $"/api/v1/leave-requests/{payload.LeaveRequestId:D}/cancel",
+            authorization,
+            new CancelLeaveRequest(payload.Note));
+        HttpResponseMessage response;
+        try
+        {
+            response = await httpClientFactory
+                .CreateClient(AgentHttpClients.Leave)
+                .SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException exception)
+        {
+            logger.LogWarning(exception, "Leave cancellation request failed for action {ActionId}.", actionId);
+            return await RecordUnknownCancelOutcomeAsync(
+                actionId, authorization, HttpStatusCode.ServiceUnavailable, cancellationToken);
+        }
+        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Leave cancellation request timed out for action {ActionId}.", actionId);
+            return await RecordUnknownCancelOutcomeAsync(
+                actionId, authorization, HttpStatusCode.GatewayTimeout, cancellationToken);
+        }
+
+        using (response)
+        {
+            if (response.IsSuccessStatusCode)
+                return await CompleteCancelActionAsync(actionId, authorization, cancellationToken);
+
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                var (latestRequest, latestStatus) = await ReadLeaveRequestAsync(
+                    payload.LeaveRequestId, authorization, cancellationToken);
+                if (latestRequest is not null &&
+                    string.Equals(ParseLeaveStatus(latestRequest.Status), "Cancelled", StringComparison.Ordinal))
+                    return await CompleteCancelActionAsync(actionId, authorization, cancellationToken);
+                if (latestRequest is null && IsTransientStatus(latestStatus))
+                    return await RecordUnknownCancelOutcomeAsync(
+                        actionId, authorization, latestStatus, cancellationToken);
+            }
+
+            if (IsTransientStatus(response.StatusCode))
+                return await RecordUnknownCancelOutcomeAsync(
+                    actionId, authorization, response.StatusCode, cancellationToken);
+
+            return await RecordFailedCancelOutcomeAsync(
+                actionId,
+                authorization,
+                response.StatusCode,
+                response.StatusCode == HttpStatusCode.Conflict
+                    ? "Đơn nghỉ đã thay đổi trạng thái hoặc không còn chờ duyệt."
+                    : MessageForStatus(response.StatusCode),
+                cancellationToken);
+        }
+    }
+
+    private async Task<AgentExecutionResult> ExecuteLeaveDecisionAsync(
+        Guid actionId,
+        string authorization,
+        string payloadJson,
+        CancellationToken cancellationToken)
+    {
+        ConfirmedLeaveDecisionPayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<ConfirmedLeaveDecisionPayload>(
+                payloadJson, AgentHttpRequest.JsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            logger.LogError(exception, "Confirmed leave decision action {ActionId} has invalid payload.", actionId);
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "invalid_action_payload",
+                "Không thể xác minh nội dung quyết định nghỉ.");
+        }
+
+        if (payload is null || payload.LeaveRequestId == Guid.Empty ||
+            payload.ActorId == Guid.Empty ||
+            payload.Decision is not ("approve" or "reject") ||
+            payload.Note?.Length > 1000)
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "invalid_action_payload",
+                "Nội dung quyết định nghỉ không hợp lệ.");
+        }
+
+        var (leaveRequest, readStatus) = await ReadLeaveRequestAsync(
+            payload.LeaveRequestId, authorization, cancellationToken);
+        if (leaveRequest is null)
+        {
+            if (IsTransientStatus(readStatus))
+                return await RecordUnknownDecisionOutcomeAsync(actionId, authorization, payload, readStatus, cancellationToken);
+            return await RecordFailedDecisionOutcomeAsync(
+                actionId, authorization, readStatus, "Không thể xác minh đơn nghỉ cần xử lý.", cancellationToken);
+        }
+
+        var targetStatus = payload.Decision == "approve" ? "Approved" : "Rejected";
+        var currentStatus = ParseLeaveStatus(leaveRequest.Status);
+        if (string.Equals(currentStatus, targetStatus, StringComparison.Ordinal))
+        {
+            if (WasDecisionMadeByActor(leaveRequest, targetStatus, payload.ActorId))
+                return await CompleteDecisionActionAsync(actionId, authorization, payload, cancellationToken);
+
+            return await RecordFailedDecisionOutcomeAsync(
+                actionId, authorization, HttpStatusCode.Conflict,
+                "Đơn nghỉ đã được xử lý bởi một thao tác khác.", cancellationToken);
+        }
+
+        if (!string.Equals(currentStatus, "Pending", StringComparison.Ordinal))
+        {
+            return await RecordFailedDecisionOutcomeAsync(
+                actionId, authorization, HttpStatusCode.Conflict,
+                "Đơn nghỉ không còn ở trạng thái chờ duyệt.", cancellationToken);
+        }
+
+        using var request = AgentHttpRequest.Create(
+            HttpMethod.Patch,
+            $"/api/v1/leave-requests/{payload.LeaveRequestId:D}/decision",
+            authorization,
+            new LeaveDecisionCommand(payload.Decision, payload.Note));
+        HttpResponseMessage response;
+        try
+        {
+            response = await httpClientFactory
+                .CreateClient(AgentHttpClients.Leave)
+                .SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException exception)
+        {
+            logger.LogWarning(exception, "Leave decision request failed for action {ActionId}.", actionId);
+            return await ResolveDecisionAfterFailureAsync(
+                actionId, authorization, payload, HttpStatusCode.ServiceUnavailable, cancellationToken);
+        }
+        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Leave decision request timed out for action {ActionId}.", actionId);
+            return await ResolveDecisionAfterFailureAsync(
+                actionId, authorization, payload, HttpStatusCode.GatewayTimeout, cancellationToken);
+        }
+
+        using (response)
+        {
+            if (response.IsSuccessStatusCode)
+                return await CompleteDecisionActionAsync(actionId, authorization, payload, cancellationToken);
+
+            if (IsTransientStatus(response.StatusCode) || response.StatusCode == HttpStatusCode.Conflict)
+                return await ResolveDecisionAfterFailureAsync(
+                    actionId, authorization, payload, response.StatusCode, cancellationToken);
+
+            return await RecordFailedDecisionOutcomeAsync(
+                actionId,
+                authorization,
+                response.StatusCode,
+                MessageForStatus(response.StatusCode),
+                cancellationToken);
+        }
+    }
+
+    private async Task<AgentExecutionResult> ResolveDecisionAfterFailureAsync(
+        Guid actionId,
+        string authorization,
+        ConfirmedLeaveDecisionPayload payload,
+        HttpStatusCode failureStatus,
+        CancellationToken cancellationToken)
+    {
+        var (latest, latestStatus) = await ReadLeaveRequestAsync(
+            payload.LeaveRequestId, authorization, cancellationToken);
+        var targetStatus = payload.Decision == "approve" ? "Approved" : "Rejected";
+
+        if (latest is not null &&
+            string.Equals(ParseLeaveStatus(latest.Status), targetStatus, StringComparison.Ordinal) &&
+            WasDecisionMadeByActor(latest, targetStatus, payload.ActorId))
+            return await CompleteDecisionActionAsync(actionId, authorization, payload, cancellationToken);
+
+        if (latest is null && IsTransientStatus(latestStatus))
+            return await RecordUnknownDecisionOutcomeAsync(
+                actionId, authorization, payload, latestStatus, cancellationToken);
+
+        if (IsTransientStatus(failureStatus) && latest is not null &&
+            string.Equals(ParseLeaveStatus(latest.Status), "Pending", StringComparison.Ordinal))
+            return await RecordUnknownDecisionOutcomeAsync(
+                actionId, authorization, payload, failureStatus, cancellationToken);
+
+        return await RecordFailedDecisionOutcomeAsync(
+            actionId,
+            authorization,
+            latest is null ? latestStatus : HttpStatusCode.Conflict,
+            latest is not null && !string.Equals(ParseLeaveStatus(latest.Status), "Pending", StringComparison.Ordinal)
+                ? "Đơn nghỉ đã thay đổi trạng thái bởi một thao tác khác."
+                : "Không thể hoàn tất quyết định cho đơn nghỉ.",
+            cancellationToken);
+    }
+
+    private static bool WasDecisionMadeByActor(
+        LeaveRequestStatusSnapshot request,
+        string targetStatus,
+        Guid actorId) =>
+        request.History?
+            .OrderByDescending(item => item.CreatedAtUtc)
+            .ThenByDescending(item => item.Id)
+            .FirstOrDefault() is { } latest &&
+        latest.ActorId == actorId &&
+        string.Equals(latest.ToStatus, targetStatus, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<AgentExecutionResult> CompleteDecisionActionAsync(
+        Guid actionId,
+        string authorization,
+        ConfirmedLeaveDecisionPayload payload,
+        CancellationToken cancellationToken)
+    {
+        if (!await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: true,
+                outcomeUnknown: false,
+                resultCode: StatusCodes.Status200OK,
+                leaveRequestId: payload.LeaveRequestId,
+                cancellationToken))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "action_result_unavailable",
+                "Đơn có thể đã được xử lý nhưng HR chưa ghi nhận kết quả. Hãy đối soát lại chính đề xuất này.");
+        }
+
+        return AgentExecutionResult.Success(
+            new AgentExecuteResponse(actionId, payload.LeaveRequestId, "succeeded"));
+    }
+
+    private async Task<AgentExecutionResult> RecordFailedDecisionOutcomeAsync(
+        Guid actionId,
+        string authorization,
+        HttpStatusCode statusCode,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var resultCode = (int)statusCode;
+        if (!await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: false,
+                outcomeUnknown: false,
+                resultCode,
+                leaveRequestId: null,
+                cancellationToken))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "action_result_unavailable",
+                "HR chưa ghi nhận được kết quả quyết định đơn nghỉ.");
+        }
+
+        return AgentExecutionResult.Failure(
+            resultCode is >= 400 and < 600 ? resultCode : StatusCodes.Status502BadGateway,
+            "leave_decision_rejected",
+            message);
+    }
+
+    private async Task<AgentExecutionResult> RecordUnknownDecisionOutcomeAsync(
+        Guid actionId,
+        string authorization,
+        ConfirmedLeaveDecisionPayload payload,
+        HttpStatusCode statusCode,
+        CancellationToken cancellationToken)
+    {
+        var resultCode = statusCode == HttpStatusCode.RequestTimeout
+            ? StatusCodes.Status504GatewayTimeout
+            : (int)statusCode;
+        if (!await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: false,
+                outcomeUnknown: true,
+                resultCode,
+                leaveRequestId: null,
+                cancellationToken))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "action_result_unavailable",
+                "Chưa xác định được kết quả quyết định và HR chưa ghi nhận trạng thái đối soát.");
+        }
+
+        return AgentExecutionResult.Failure(
+            statusCode == HttpStatusCode.RequestTimeout
+                ? StatusCodes.Status504GatewayTimeout
+                : (int)statusCode,
+            "leave_result_unknown",
+            "Chưa xác định được đơn đã được xử lý hay chưa. Hãy đối soát lại chính đề xuất này; hệ thống sẽ kiểm tra trạng thái và lịch sử trước khi gửi lại.");
+    }
+
+    private async Task<(LeaveRequestStatusSnapshot? Request, HttpStatusCode Status)> ReadLeaveRequestAsync(
+        Guid leaveRequestId,
+        string authorization,
+        CancellationToken cancellationToken)
+    {
+        using var request = AgentHttpRequest.Create(
+            HttpMethod.Get,
+            $"/api/v1/leave-requests/{leaveRequestId:D}",
+            authorization);
+        try
+        {
+            using var response = await httpClientFactory
+                .CreateClient(AgentHttpClients.Leave)
+                .SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return (null, response.StatusCode);
+
+            var leaveRequest = await response.Content.ReadFromJsonAsync<LeaveRequestStatusSnapshot>(
+                AgentHttpRequest.JsonOptions, cancellationToken);
+            return leaveRequest is null || leaveRequest.Id != leaveRequestId
+                ? (null, HttpStatusCode.BadGateway)
+                : (leaveRequest, response.StatusCode);
+        }
+        catch (HttpRequestException exception)
+        {
+            logger.LogWarning(exception, "Could not read leave request {LeaveRequestId} for cancellation.", leaveRequestId);
+            return (null, HttpStatusCode.ServiceUnavailable);
+        }
+        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Reading leave request {LeaveRequestId} for cancellation timed out.", leaveRequestId);
+            return (null, HttpStatusCode.GatewayTimeout);
+        }
+        catch (JsonException exception)
+        {
+            logger.LogWarning(exception, "Leave Service returned invalid cancellation status for {LeaveRequestId}.", leaveRequestId);
+            return (null, HttpStatusCode.BadGateway);
+        }
+    }
+
+    private async Task<AgentExecutionResult> CompleteCancelActionAsync(
+        Guid actionId,
+        string authorization,
+        CancellationToken cancellationToken)
+    {
+        if (!await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: true,
+                outcomeUnknown: false,
+                resultCode: StatusCodes.Status200OK,
+                leaveRequestId: null,
+                cancellationToken))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "action_result_unavailable",
+                "Đơn có thể đã được hủy nhưng HR chưa ghi nhận kết quả. Hãy thử đối soát lại chính đề xuất này.");
+        }
+
+        return AgentExecutionResult.Success(new AgentExecuteResponse(actionId, null, "succeeded"));
+    }
+
+    private async Task<AgentExecutionResult> RecordFailedCancelOutcomeAsync(
+        Guid actionId,
+        string authorization,
+        HttpStatusCode statusCode,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var resultCode = (int)statusCode;
+        if (!await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: false,
+                outcomeUnknown: false,
+                resultCode,
+                leaveRequestId: null,
+                cancellationToken))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "action_result_unavailable",
+                "HR chưa ghi nhận được kết quả hủy đơn. Hãy kiểm tra lại trạng thái đơn.");
+        }
+
+        return AgentExecutionResult.Failure(
+            resultCode is >= 400 and < 600 ? resultCode : StatusCodes.Status502BadGateway,
+            "leave_cancellation_rejected",
+            message);
+    }
+
+    private async Task<AgentExecutionResult> RecordUnknownCancelOutcomeAsync(
+        Guid actionId,
+        string authorization,
+        HttpStatusCode statusCode,
+        CancellationToken cancellationToken)
+    {
+        var resultCode = statusCode is HttpStatusCode.RequestTimeout
+            ? StatusCodes.Status504GatewayTimeout
+            : (int)statusCode;
+        if (!await RecordResultAsync(
+                actionId,
+                authorization,
+                succeeded: false,
+                outcomeUnknown: true,
+                resultCode,
+                leaveRequestId: null,
+                cancellationToken))
+        {
+            return AgentExecutionResult.Failure(
+                StatusCodes.Status503ServiceUnavailable,
+                "action_result_unavailable",
+                "Chưa xác định được kết quả hủy đơn và HR chưa ghi nhận trạng thái đối soát.");
+        }
+
+        return AgentExecutionResult.Failure(
+            statusCode == HttpStatusCode.RequestTimeout
+                ? StatusCodes.Status504GatewayTimeout
+                : (int)statusCode,
+            "leave_result_unknown",
+            "Chưa xác định được đơn đã hủy hay chưa. Hãy thử đối soát lại chính đề xuất này; hệ thống sẽ kiểm tra trạng thái đơn trước khi gửi lại yêu cầu.");
+    }
+
+    private static bool IsTransientStatus(HttpStatusCode statusCode) =>
+        statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout or
+            HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway ||
+        (int)statusCode == 429 || (int)statusCode >= 500;
+
+    private static string? ParseLeaveStatus(JsonElement status)
+    {
+        if (status.ValueKind == JsonValueKind.String)
+        {
+            var statusName = status.GetString();
+            return new[] { "Pending", "Approved", "Rejected", "Cancelled" }
+                .FirstOrDefault(item => string.Equals(item, statusName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (status.ValueKind == JsonValueKind.Number &&
+            status.TryGetInt32(out var statusValue) &&
+            statusValue >= 0 && statusValue <= 3)
+            return new[] { "Pending", "Approved", "Rejected", "Cancelled" }[statusValue];
+
+        return null;
+    }
+
     private async Task<LeaveRequestSendResult> SendLeaveRequestAsync(
         Guid actionId,
         string authorization,
@@ -193,7 +696,7 @@ public sealed class AgentExecutionService(
         var client = httpClientFactory.CreateClient(AgentHttpClients.Leave);
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            using var request = CreateRequest(
+            using var request = AgentHttpRequest.Create(
                 HttpMethod.Post,
                 "/api/v1/leave-requests",
                 authorization,
@@ -261,14 +764,16 @@ public sealed class AgentExecutionService(
         Guid actionId,
         string authorization,
         bool succeeded,
+        bool outcomeUnknown,
         int resultCode,
+        Guid? leaveRequestId,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(
+        using var request = AgentHttpRequest.Create(
             HttpMethod.Post,
             $"/api/v1/agent-actions/{actionId}/result",
             authorization,
-            new AgentActionResultRequest(succeeded, resultCode));
+            new AgentActionResultRequest(succeeded, resultCode, outcomeUnknown, leaveRequestId));
         try
         {
             using var response = await httpClientFactory
@@ -303,7 +808,7 @@ public sealed class AgentExecutionService(
                 return (null, response.StatusCode, MessageForStatus(response.StatusCode));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
+            var value = await response.Content.ReadFromJsonAsync<T>(AgentHttpRequest.JsonOptions, cancellationToken);
             return (value, response.StatusCode, value is null ? "HR trả về dữ liệu không hợp lệ." : null);
         }
         catch (HttpRequestException exception)
@@ -343,24 +848,6 @@ public sealed class AgentExecutionService(
         }
     }
 
-    private static HttpRequestMessage CreateRequest(
-        HttpMethod method,
-        string path,
-        string authorization,
-        object? body = null)
-    {
-        var request = new HttpRequestMessage(method, path)
-        {
-            Headers = { Authorization = AuthenticationHeaderValue.Parse(authorization) }
-        };
-        if (body is not null)
-        {
-            request.Content = JsonContent.Create(body, options: JsonOptions);
-        }
-
-        return request;
-    }
-
     private static string MessageForStatus(HttpStatusCode statusCode) =>
         statusCode switch
         {
@@ -374,9 +861,12 @@ public sealed class AgentExecutionService(
             _ => "Leave Service từ chối yêu cầu."
         };
 
-    private sealed record ConfirmedAgentAction(Guid Id, string ActionType, string Payload);
-
-    private sealed record PendingAgentActionConfirmation(Guid Id);
+    private sealed record AgentActionExecutionClaim(
+        Guid Id,
+        string ActionType,
+        string Payload,
+        string Status,
+        Guid? LeaveRequestId);
 
     private sealed record ConfirmedLeavePayload(
         int LeaveTypeId,
@@ -384,22 +874,44 @@ public sealed class AgentExecutionService(
         DateOnly EndDate,
         string Reason);
 
+    private sealed record ConfirmedLeaveCancellationPayload(Guid LeaveRequestId, string? Note);
+
+    private sealed record ConfirmedLeaveDecisionPayload(
+        Guid LeaveRequestId,
+        string Decision,
+        string? Note,
+        Guid ActorId);
+
+    private sealed record LeaveDecisionCommand(string Decision, string? Note);
+
+    private sealed record LeaveRequestHistorySnapshot(
+        Guid Id,
+        Guid ActorId,
+        string Action,
+        string? FromStatus,
+        string ToStatus,
+        string? Note,
+        DateTime CreatedAtUtc);
+
+    private sealed record LeaveRequestStatusSnapshot(
+        Guid Id,
+        JsonElement Status,
+        IReadOnlyList<LeaveRequestHistorySnapshot>? History = null);
+
+    private sealed record CancelLeaveRequest(string? Note);
+
     private sealed record CreateLeaveRequest(
         int LeaveTypeId,
         DateOnly StartDate,
         DateOnly EndDate,
         string Reason);
 
-    private sealed record AgentActionResultRequest(bool Succeeded, int ResultCode);
+    private sealed record AgentActionResultRequest(bool Succeeded, int ResultCode, bool OutcomeUnknown, Guid? LeaveRequestId);
 
     private sealed record LeaveRequestSendResult(
         HttpResponseMessage? Response,
         int FailureStatusCode);
 }
-
-public sealed record AgentChatActionExecution(
-    string Message,
-    AgentChatActionOutcome? ActionOutcome);
 
 public sealed record AgentExecutionResult(
     int StatusCode,

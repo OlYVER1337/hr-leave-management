@@ -100,7 +100,75 @@ describe('AgentChatWidget', () => {
     expect(screen.queryByText(/leave-123/)).not.toBeInTheDocument();
   });
 
-  it('updates the proposal card after the user confirms in chat', async () => {
+  it('confirms a leave cancellation proposal with cancellation-specific labels', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'awaiting_confirmation',
+      text: 'Đề xuất hủy đơn nghỉ đã được chuẩn bị.',
+      pendingAction: {
+        id: 'cancel-action-1',
+        actionType: 'LEAVE_CANCEL',
+        summary: 'Hủy đơn nghỉ ốm từ ngày 07/12 đến ngày 08/12',
+        expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        status: 'Pending',
+      },
+    });
+    mocks.executeAgentAction.mockResolvedValue({
+      actionId: 'cancel-action-1',
+      leaveRequestId: null,
+      status: 'succeeded',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Hủy đơn nghỉ ốm');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByText('Đề xuất hủy đơn nghỉ')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xác nhận hủy đơn' }));
+
+    await waitFor(() => {
+      expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'cancel-action-1');
+      expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'cancel-action-1');
+    });
+    expect(await screen.findByText('Đã hủy đơn nghỉ thành công.')).toBeInTheDocument();
+  });
+
+  it('confirms a manager leave decision only from the decision card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'awaiting_confirmation',
+      text: 'Đề xuất xử lý đơn nghỉ đã được chuẩn bị.',
+      pendingAction: {
+        id: 'decision-action-1',
+        actionType: 'LEAVE_DECISION',
+        summary: 'Duyệt đơn nghỉ ốm của Nguyễn Văn A từ ngày 07/12 đến 08/12',
+        expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        status: 'Pending',
+      },
+    });
+    mocks.executeAgentAction.mockResolvedValue({
+      actionId: 'decision-action-1',
+      leaveRequestId: 'leave-decision-1',
+      status: 'succeeded',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Duyệt đơn nghỉ ốm');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByText('Đề xuất xử lý đơn nghỉ')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xác nhận quyết định' }));
+
+    await waitFor(() => {
+      expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-action-1');
+      expect(mocks.executeAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-action-1');
+    });
+    expect(await screen.findByText('Đã xử lý đơn nghỉ thành công.')).toBeInTheDocument();
+  });
+
+  it('does not execute a proposal when the user types confirmation in chat', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat
       .mockResolvedValueOnce({
@@ -115,8 +183,7 @@ describe('AgentChatWidget', () => {
       })
       .mockResolvedValueOnce({
         status: 'completed',
-        text: 'Đơn nghỉ của bạn đã được tạo thành công.',
-        actionOutcome: { actionId: 'action-chat-confirm', status: 'succeeded' },
+        text: 'Bạn vui lòng bấm nút “Xác nhận tạo đơn” trên thẻ đề xuất.',
       });
 
     render(<AgentChatWidget />);
@@ -130,15 +197,84 @@ describe('AgentChatWidget', () => {
     await user.type(input, 'xác nhận, tạo đi');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
-    expect(await screen.findAllByText('Đơn nghỉ của bạn đã được tạo thành công.')).toHaveLength(2);
-    expect(screen.getByText('Đơn nghỉ của bạn đã được tạo thành công.', { selector: '.agent-action-status' }))
-      .toBeInTheDocument();
-    expect(screen.queryByText('action-chat-confirm')).not.toBeInTheDocument();
-    expect(mocks.sendAgentChat).toHaveBeenLastCalledWith('in-memory-agent-token', [
-      { role: 'user', content: 'Nghỉ ốm ngày mai đến thứ sáu' },
-      { role: 'assistant', content: 'Đề xuất đã sẵn sàng.' },
-      { role: 'user', content: 'xác nhận, tạo đi' },
-    ]);
+    expect(await screen.findByText('Bạn vui lòng bấm nút “Xác nhận tạo đơn” trên thẻ đề xuất.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận tạo đơn' })).toBeInTheDocument();
+    expect(mocks.confirmAgentAction).not.toHaveBeenCalled();
+    expect(mocks.executeAgentAction).not.toHaveBeenCalled();
+  });
+
+  it('allows retrying an unknown execution result without confirming the proposal twice', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'awaiting_confirmation',
+      text: 'Xem lại đề xuất trước khi tạo đơn.',
+      pendingAction: {
+        id: 'action-retry',
+        summary: 'Nghỉ ngày 2026-12-03',
+        expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        status: 'Pending',
+      },
+    });
+    mocks.executeAgentAction
+      .mockRejectedValueOnce(Object.assign(new Error('Leave Service timeout'), { outcomeUnknown: true }))
+      .mockResolvedValueOnce({
+        actionId: 'action-retry',
+        leaveRequestId: 'leave-retry',
+        status: 'succeeded',
+      });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Xin nghỉ ngày 03/12');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+    await user.click(await screen.findByRole('button', { name: 'Xác nhận tạo đơn' }));
+
+    expect(await screen.findByRole('button', { name: 'Thử đối soát lại' })).toBeInTheDocument();
+    expect(mocks.confirmAgentAction).toHaveBeenCalledTimes(1);
+    expect(mocks.executeAgentAction).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Thử đối soát lại' }));
+
+    expect(await screen.findByText('Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.')).toBeInTheDocument();
+    expect(mocks.confirmAgentAction).toHaveBeenCalledTimes(1);
+    expect(mocks.executeAgentAction).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries confirmation when the first confirmation response is lost', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'awaiting_confirmation',
+      text: 'Xem lại đề xuất trước khi tạo đơn.',
+      pendingAction: {
+        id: 'action-confirm-retry',
+        summary: 'Nghỉ ngày 2026-12-03',
+        expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+        status: 'Pending',
+      },
+    });
+    mocks.confirmAgentAction
+      .mockRejectedValueOnce(Object.assign(new Error('HR confirmation timeout'), { outcomeUnknown: true }))
+      .mockResolvedValueOnce(undefined);
+    mocks.executeAgentAction.mockResolvedValue({
+      actionId: 'action-confirm-retry',
+      leaveRequestId: 'leave-confirm-retry',
+      status: 'succeeded',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Xin nghỉ ngày 03/12');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+    await user.click(await screen.findByRole('button', { name: 'Xác nhận tạo đơn' }));
+
+    expect(await screen.findByRole('button', { name: 'Thử đối soát lại' })).toBeInTheDocument();
+    expect(mocks.executeAgentAction).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Thử đối soát lại' }));
+
+    expect(await screen.findByText('Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.')).toBeInTheDocument();
+    expect(mocks.confirmAgentAction).toHaveBeenCalledTimes(2);
+    expect(mocks.executeAgentAction).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a pending proposal without executing it', async () => {
@@ -158,7 +294,7 @@ describe('AgentChatWidget', () => {
     await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
     await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Tôi muốn nghỉ');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
-    await user.click(await screen.findByRole('button', { name: 'Hủy' }));
+    await user.click(await screen.findByRole('button', { name: 'Bỏ đề xuất' }));
 
     await waitFor(() => expect(mocks.cancelAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'action-3'));
     expect(mocks.executeAgentAction).not.toHaveBeenCalled();

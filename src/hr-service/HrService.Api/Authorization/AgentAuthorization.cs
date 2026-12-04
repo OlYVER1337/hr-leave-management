@@ -42,6 +42,8 @@ public static class AgentPolicies
 {
     public const string Session = "agent:session";
     public const string CreateLeave = "agent:leave-create";
+    public const string CancelLeave = "agent:leave-cancel";
+    public const string DecideLeave = "agent:leave-decide";
 }
 
 public sealed class AgentSessionRequirement : IAuthorizationRequirement;
@@ -90,6 +92,18 @@ public static class AgentAuthorizationExtensions
                     .AddRequirements(
                         new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.create", "Self")));
+            options.AddPolicy(AgentPolicies.CancelLeave, policy =>
+                policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(
+                        new AgentSessionRequirement(),
+                        new PermissionRequirement("leaves.cancel", "Self")));
+            options.AddPolicy(AgentPolicies.DecideLeave, policy =>
+                policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(
+                        new AgentSessionRequirement(),
+                        new PermissionRequirement("leaves.decide", "Team", "All")));
         });
         return services;
     }

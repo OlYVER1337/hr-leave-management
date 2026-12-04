@@ -103,10 +103,15 @@ public sealed class UserRoleServiceTests
         unitOfWork.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
+        var agentRepository = new Mock<IAgentRepository>();
+        agentRepository.Setup(item => item.RevokeSessionsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         var service = CreateService(
             repository,
             unitOfWork,
-            [..RoleManagerActorGrants(), ..ManagerGrants]);
+            [..RoleManagerActorGrants(), ..ManagerGrants],
+            agentRepository);
 
         var result = await service.GrantAsync(
             actorId,
@@ -114,6 +119,10 @@ public sealed class UserRoleServiceTests
             new GrantUserRoleRequest(" Manager ", null));
 
         Assert.Equal("Manager", result.RoleCode);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            targetId,
+            Now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(targetId, addedAssignment?.EmployeeId);
         Assert.Equal(manager.Id, addedAssignment?.RoleId);
         Assert.Equal(actorId, addedAssignment?.GrantedByEmployeeId);
@@ -426,7 +435,11 @@ public sealed class UserRoleServiceTests
         var unitOfWork = new Mock<IUnitOfWork>();
         unitOfWork.Setup(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
-        var service = CreateService(repository, unitOfWork, RoleManagerActorGrants());
+        var agentRepository = new Mock<IAgentRepository>();
+        agentRepository.Setup(item => item.RevokeSessionsAsync(
+                targetId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var service = CreateService(repository, unitOfWork, RoleManagerActorGrants(), agentRepository);
 
         await service.RevokeAsync(actorId, targetId, "Manager");
 
@@ -434,6 +447,10 @@ public sealed class UserRoleServiceTests
         Assert.Equal(actorId, assignment.RevokedByEmployeeId);
         Assert.Equal(Role.Employee, employee.Role);
         Assert.Equal("USER_ROLE_REVOKED", audit?.Action);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            targetId,
+            Now.UtcDateTime,
+            It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(actorId, audit?.ActorEmployeeId);
         Assert.Equal(targetId, audit?.TargetEmployeeId);
         Assert.NotNull(audit?.BeforeJson);
@@ -447,7 +464,8 @@ public sealed class UserRoleServiceTests
     private static UserRoleService CreateService(
         Mock<IUserRoleRepository> repository,
         Mock<IUnitOfWork> unitOfWork,
-        IReadOnlyList<PermissionScopeGrant> actorGrants)
+        IReadOnlyList<PermissionScopeGrant> actorGrants,
+        Mock<IAgentRepository>? agentRepository = null)
     {
         repository
             .Setup(item => item.ExecuteSerializableTransactionAsync(
@@ -467,8 +485,17 @@ public sealed class UserRoleServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(actorGrants);
 
+        agentRepository ??= new Mock<IAgentRepository>();
+        agentRepository
+            .Setup(item => item.RevokeSessionsAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
         return new UserRoleService(
             repository.Object,
+            agentRepository.Object,
             new AuthorizationService(authorizationRepository.Object, new FixedTimeProvider(Now)),
             unitOfWork.Object,
             new FixedTimeProvider(Now));

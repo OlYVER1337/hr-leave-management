@@ -21,6 +21,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         [FromQuery] string? search = null,
         [FromQuery] string? status = null,
         [FromQuery] int? leaveTypeId = null,
+        [FromQuery(Name = "employeeId")] Guid? employeeIdFilter = null,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsValidPagination(page, pageSize))
@@ -51,7 +54,10 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             search,
             status,
             leaveTypeId,
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilter,
+            from,
+            to);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
     }
@@ -77,6 +83,23 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             to,
             cancellationToken);
         return Ok(requests);
+    }
+
+    [HttpPost("check-window")]
+    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    public async Task<ActionResult<LeaveWindowCheckResponse>> CheckWindow(
+        [FromBody] LeaveWindowCheckRequest request,
+        CancellationToken cancellationToken)
+    {
+        var employeeId = GetCurrentEmployeeId();
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
+            return Unauthorized();
+
+        var access = LeaveAccess.FromClaims(User);
+        var result = await leaveRequestService.CheckWindowAsync(
+            employeeId.Value, authorization, access, request, cancellationToken);
+        return Ok(result);
     }
 
     [HttpGet("{id:guid}")]
@@ -131,6 +154,22 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             employeeId.Value, page!.Value, pageSize!.Value, search, status, leaveTypeId, cancellationToken);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
+    }
+
+    [HttpPost("validate")]
+    [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
+    public async Task<ActionResult<LeaveRequestValidationResponse>> Validate(
+        [FromBody] CreateLeaveRequest request,
+        CancellationToken cancellationToken)
+    {
+        var employeeId = GetCurrentEmployeeId();
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
+            return Unauthorized();
+
+        var result = await leaveRequestService.ValidateAsync(
+            employeeId.Value, authorization, request, cancellationToken);
+        return Ok(result);
     }
 
     [HttpPost]

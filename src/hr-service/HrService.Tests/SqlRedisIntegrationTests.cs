@@ -84,7 +84,10 @@ public sealed class SqlRedisIntegrationTests : IClassFixture<SqlRedisIntegration
             await seedContext.SaveChangesAsync();
         }
 
-        async Task<ConfirmAgentActionResult> ConfirmAsync(Guid actionId, Guid actorId)
+        async Task<ConfirmAgentActionResult> ConfirmAsync(
+            Guid actionId,
+            Guid actorId,
+            DateTime? confirmedAtUtc = null)
         {
             await using var context = new HrDbContext(
                 new DbContextOptionsBuilder<HrDbContext>()
@@ -94,15 +97,23 @@ public sealed class SqlRedisIntegrationTests : IClassFixture<SqlRedisIntegration
                 actionId,
                 actorId,
                 sid,
-                now,
+                confirmedAtUtc ?? now,
                 CancellationToken.None);
         }
 
+        // Hai request đồng thời đều nhận thành công: request đầu chuyển Pending -> Confirmed,
+        // request còn lại retry cùng action nên trả Confirmed mà không tạo lần xác nhận mới.
         var concurrent = await Task.WhenAll(
             ConfirmAsync(confirmId, employeeId),
             ConfirmAsync(confirmId, employeeId));
-        Assert.Single(concurrent, result => result == ConfirmAgentActionResult.Confirmed);
-        Assert.Single(concurrent, result => result == ConfirmAgentActionResult.AlreadyUsed);
+        Assert.All(
+            concurrent,
+            result => Assert.Equal(ConfirmAgentActionResult.Confirmed, result));
+
+        // Retry sau đó vẫn thành công nhưng không được ghi đè thời điểm xác nhận ban đầu.
+        Assert.Equal(
+            ConfirmAgentActionResult.Confirmed,
+            await ConfirmAsync(confirmId, employeeId, now.AddSeconds(1)));
         Assert.Equal(ConfirmAgentActionResult.Expired, await ConfirmAsync(expiredId, employeeId));
         Assert.Equal(ConfirmAgentActionResult.NotFound, await ConfirmAsync(confirmId, Guid.NewGuid()));
 
@@ -110,9 +121,10 @@ public sealed class SqlRedisIntegrationTests : IClassFixture<SqlRedisIntegration
             new DbContextOptionsBuilder<HrDbContext>()
                 .UseSqlServer(_fixture.DatabaseConnectionString)
                 .Options);
-        Assert.Equal(
-            AgentActionStatus.Confirmed,
-            (await verifyContext.PendingAgentActions.SingleAsync(action => action.Id == confirmId)).Status);
+        var confirmedAction = await verifyContext.PendingAgentActions
+            .SingleAsync(action => action.Id == confirmId);
+        Assert.Equal(AgentActionStatus.Confirmed, confirmedAction.Status);
+        Assert.Equal(now, confirmedAction.ConfirmedAtUtc);
         Assert.Equal(
             AgentActionStatus.Expired,
             (await verifyContext.PendingAgentActions.SingleAsync(action => action.Id == expiredId)).Status);

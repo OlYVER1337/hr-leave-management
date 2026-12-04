@@ -1,55 +1,195 @@
-using System.Text.Json;
+using System.Reflection;
 using AgentService.Api.Services;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using ModelContextProtocol.Server;
+using Xunit;
 
 namespace AgentService.Tests;
 
 public sealed class LeaveAgentToolsTests
 {
     [Fact]
-    public void CalculateNumbers_ReturnsExactDecimalResult()
+    public void CheckMyLeaveWindow_RequiresOneOfWorkingDaysOrEndDate()
     {
-        var tools = CreateTools();
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.CheckMyLeaveWindow));
+        Assert.NotNull(method);
 
-        var result = tools.CalculateNumbers("add", 12.5m, 2.5m);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal(15m, json.RootElement.GetProperty("result").GetDecimal());
+        var parameters = method!.GetParameters();
+        Assert.Equal("startDate", parameters[0].Name);
+        Assert.Equal("workingDays", parameters[1].Name);
+        Assert.Equal(typeof(int?), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+        Assert.Equal("endDate", parameters[2].Name);
+        Assert.Equal(typeof(string), parameters[2].ParameterType);
+        Assert.True(parameters[2].IsOptional);
     }
 
     [Fact]
-    public void CalculateNumbers_ComparesWithoutRelyingOnModelArithmetic()
+    public void GetPendingLeaveApprovals_UsesOptionalLimit()
     {
-        var tools = CreateTools();
-
-        var result = tools.CalculateNumbers("compare", 0m, 0m);
-
-        using var json = JsonDocument.Parse(result);
-        Assert.Equal("equal", json.RootElement.GetProperty("comparison").GetString());
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetPendingLeaveApprovals));
+        Assert.NotNull(method);
+        Assert.Equal("limit", method!.GetParameters()[0].Name);
+        Assert.True(method.GetParameters()[0].IsOptional);
     }
 
     [Fact]
-    public void CalculateNumbers_ReturnsStructuredErrorsForInvalidOperations()
+    public void ProposeLeaveDecision_RequiresRequestAndDecision()
     {
-        var tools = CreateTools();
-
-        using var divideResult = JsonDocument.Parse(tools.CalculateNumbers("divide", 1m, 0m));
-        using var unknownResult = JsonDocument.Parse(tools.CalculateNumbers("power", 2m, 3m));
-
-        Assert.Equal("division_by_zero", divideResult.RootElement.GetProperty("code").GetString());
-        Assert.Equal("unsupported_operation", unknownResult.RootElement.GetProperty("code").GetString());
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeLeaveDecision));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("leaveRequestId", parameters[0].Name);
+        Assert.Equal("decision", parameters[1].Name);
     }
 
-    private static LeaveAgentTools CreateTools()
+    [Fact]
+    public void GetHrHolidays_RequiresDateRange()
     {
-        var downstreamClient = new AgentDownstreamClient(
-            new HttpContextAccessor(),
-            Mock.Of<IHttpClientFactory>(),
-            TimeProvider.System,
-            NullLogger<AgentDownstreamClient>.Instance);
-        return new LeaveAgentTools(downstreamClient);
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetHrHolidays));
+        Assert.NotNull(method);
+        Assert.Equal("fromDate", method!.GetParameters()[0].Name);
+        Assert.Equal("toDate", method.GetParameters()[1].Name);
+    }
+
+    [Fact]
+    public void GetLeavePolicies_UsesOptionalYear()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetLeavePolicies));
+        Assert.NotNull(method);
+        Assert.Equal("year", method!.GetParameters()[0].Name);
+        Assert.True(method.GetParameters()[0].IsOptional);
+    }
+
+    [Fact]
+    public void GetMyLeaveCalendar_RequiresDateRange()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetMyLeaveCalendar));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("fromDate", parameters[0].Name);
+        Assert.Equal("toDate", parameters[1].Name);
+    }
+
+    [Fact]
+    public void SearchEmployeeLeaveRequests_UsesEmployeeQueryAndOptionalFilters()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.SearchEmployeeLeaveRequests));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("employeeQuery", parameters[0].Name);
+        Assert.Equal("status", parameters[1].Name);
+        Assert.Equal("leaveTypeCode", parameters[2].Name);
+        Assert.Equal("fromDate", parameters[3].Name);
+        Assert.Equal("toDate", parameters[4].Name);
+        Assert.Equal("limit", parameters[5].Name);
+        Assert.Equal(10, parameters[5].DefaultValue);
+        Assert.All(parameters.Skip(1).Take(5), parameter => Assert.True(parameter.IsOptional));
+        Assert.Equal(typeof(string), parameters[2].ParameterType);
+        Assert.Equal(typeof(string), parameters[3].ParameterType);
+        Assert.Equal(typeof(string), parameters[4].ParameterType);
+        var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description;
+        Assert.NotNull(description);
+        Assert.Contains("BẮT BUỘC", description, StringComparison.Ordinal);
+        Assert.Contains("không gọi tool", description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void GetLeaveRequestDetails_RequiresLeaveRequestId()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetLeaveRequestDetails));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("leaveRequestId", parameters[0].Name);
+        Assert.Equal(typeof(string), parameters[0].ParameterType);
+    }
+
+    [Fact]
+    public void GetMyLeaveRequests_UsesOptionalStatusAndLimit()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetMyLeaveRequests));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("status", parameters[0].Name);
+        Assert.Equal(typeof(string), parameters[0].ParameterType);
+        Assert.True(parameters[0].IsOptional);
+        Assert.Equal("limit", parameters[1].Name);
+        Assert.Equal(typeof(int), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+    }
+
+    [Fact]
+    public void ProposeCancelLeaveRequest_UsesLeaveRequestIdAndOptionalNote()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCancelLeaveRequest));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("leaveRequestId", parameters[0].Name);
+        Assert.Equal(typeof(string), parameters[0].ParameterType);
+        Assert.Equal("note", parameters[1].Name);
+        Assert.Equal(typeof(string), parameters[1].ParameterType);
+        Assert.True(parameters[1].IsOptional);
+    }
+
+    [Fact]
+    public void ProposeCreateLeaveRequest_UsesCanonicalLeaveTypeCodeParameter()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
+        Assert.NotNull(method);
+        Assert.Equal("leaveTypeCode", method!.GetParameters()[0].Name);
+        Assert.Equal(typeof(string), method.GetParameters()[0].ParameterType);
+    }
+
+    [Fact]
+    public void ProposeCreateLeaveRequestAcceptsWorkingDaysOrEndDate()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
+        Assert.NotNull(method);
+
+        var parameters = method!.GetParameters();
+        Assert.Equal("leaveTypeCode", parameters[0].Name);
+        Assert.Equal("startDate", parameters[1].Name);
+        Assert.Equal("reason", parameters[2].Name);
+        Assert.Equal("workingDays", parameters[3].Name);
+        Assert.Equal(typeof(int?), parameters[3].ParameterType);
+        Assert.True(parameters[3].IsOptional);
+        Assert.Equal("endDate", parameters[4].Name);
+        Assert.Equal(typeof(string), parameters[4].ParameterType);
+        Assert.True(parameters[4].IsOptional);
+    }
+
+    [Fact]
+    public void ExposesOnlyApprovedLeaveTools()
+    {
+        var toolNames = typeof(LeaveAgentTools)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            new[]
+            {
+                "check_my_leave_window",
+                "check_working_day_calendar",
+                "get_hr_holidays",
+                "get_leave_policies",
+                "get_leave_request_details",
+                "get_leave_request_summary",
+                "get_my_balances",
+                "get_my_leave_calendar",
+                "get_my_leave_requests",
+                "get_pending_leave_approvals",
+                "get_today",
+                "propose_cancel_leave_request",
+                "propose_create_leave_request",
+                "propose_leave_decision",
+                "search_employee_leave_requests"
+            },
+            toolNames);
+        Assert.DoesNotContain("find_leave_type", toolNames);
+        Assert.DoesNotContain("calculate_numbers", toolNames);
     }
 }

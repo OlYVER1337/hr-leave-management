@@ -613,6 +613,7 @@ public sealed class EmployeeServiceTests
         var employee = CreateEmployee(Guid.NewGuid());
         var repository = new Mock<IEmployeeRepository>();
         var refreshTokenRepository = new Mock<IRefreshTokenRepository>();
+        var agentRepository = new Mock<IAgentRepository>();
         var unitOfWork = new Mock<IUnitOfWork>();
         repository
             .Setup(item => item.GetForUpdateByIdAsync(employee.Id, It.IsAny<CancellationToken>()))
@@ -620,11 +621,18 @@ public sealed class EmployeeServiceTests
         var service = CreateService(
             repository,
             unitOfWork: unitOfWork,
-            refreshTokenRepository: refreshTokenRepository);
+            refreshTokenRepository: refreshTokenRepository,
+            agentRepository: agentRepository);
 
         var result = await service.DeactivateAsync(employee.Id);
 
         Assert.False(result.IsActive);
+        agentRepository.Verify(
+            item => item.RevokeSessionsAsync(
+                employee.Id,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
         refreshTokenRepository.Verify(
             item => item.RevokeAllAsync(
                 employee.Id,

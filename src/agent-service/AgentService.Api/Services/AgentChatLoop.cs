@@ -1,77 +1,23 @@
-using System.Globalization;
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using AgentService.Application;
 using Microsoft.Extensions.AI;
+using Google.GenAI.Types;
 
 namespace AgentService.Api.Services;
 
 public sealed class AgentChatLoop(
     IChatClient chatClient,
-    ILeaveRequestOrchestrator leaveRequestOrchestrator,
     IAgentMcpSessionFactory mcpSessionFactory,
-    IAgentLeaveRequestOrchestrator leaveRequestOrchestrator,
-    AgentExecutionService executionService,
     AgentHostOptions options,
-    TimeProvider timeProvider,
+    AgentPromptBuilder promptBuilder,
     ILogger<AgentChatLoop> logger)
 {
-    private static readonly TimeSpan BusinessOffset = TimeSpan.FromHours(7);
-    private static readonly string[] InternalToolNames =
-    [
-        "get_my_balances",
-        "find_leave_type",
-        "propose_create_leave_request",
-        "calculate_numbers"
-    ];
-    private static readonly Regex InternalGuidPattern = new(
-        @"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex InternalIdPattern = new(
-        @"\b(?:id|mã)\b[^\r\n.]{0,40}\b(?:là|:)\s*#?\d+\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex InternalPayloadPattern = new(
-        @"(?is)(?:\{\s*""(?:arguments|leaveTypeId|startDate|endDate|tool|tool_call_id)""\s*:|```(?:json)?\s*\{)",
-        RegexOptions.Compiled);
-
-    private const string SystemPrompt =
-        "Bạn là trợ lý nhân sự nội bộ, trả lời bằng tiếng Việt. " +
-        "Trả lời ngắn gọn, tự nhiên; không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. " +
-        "Chỉ dùng dữ liệu trả về từ công cụ để khẳng định số dư hoặc trạng thái đơn. " +
-        "Nếu công cụ tra cứu số dư trả status=no_data, nói rõ chưa có dữ liệu số dư cho năm đó; không suy ra số dư bằng 0. " +
-        "Nếu người dùng hỏi năm nay hoặc năm hiện tại, dùng công cụ tra cứu số dư không truyền year để hệ thống tự chọn năm hiện tại; chỉ truyền year khi người dùng nêu rõ một năm khác. " +
-        "Với ngày tương đối hoặc thứ trong tuần, truyền nguyên cụm người dùng nói vào công cụ; backend tự chuẩn hóa theo ngày hiện tại Việt Nam. Không tự tính hoặc đoán ngày. " +
-        "Khi giải thích ngày trong hội thoại, chỉ dùng ngày cụ thể được cung cấp trong hướng dẫn hệ thống; không tự suy luận lịch. " +
-        "Đề xuất nghỉ phép do bộ điều phối nghiệp vụ phía máy chủ xử lý, không do model tự gọi công cụ. Không khẳng định đã tạo đề xuất hoặc đơn nghỉ nếu máy chủ chưa trả thẻ xác nhận hoặc kết quả thực thi. " +
-        "Nếu thiếu loại nghỉ, ngày bắt đầu, ngày kết thúc hoặc lý do, đọc lại toàn bộ hội thoại và chỉ hỏi các thông tin còn thiếu; hỏi tất cả mục còn thiếu trong một lần, không hỏi lại dữ liệu người dùng đã cung cấp. " +
-        "Dùng công cụ tính toán cho phép tính hoặc so sánh số; không tính nhẩm. " +
-        "Tin nhắn xác nhận chỉ thực hiện khi có đúng một đề xuất còn hạn của tài khoản và phiên hiện tại; chỉ báo thành công nếu Leave Service xác nhận đã tạo đơn.";
-
     public async Task<AgentChatResponse> RunAsync(
         AgentChatRequest request,
         string authorization,
         CancellationToken cancellationToken)
     {
-        if (IsConfirmationIntent(request.Messages))
-        {
-            var confirmation = await executionService.ConfirmPendingAndExecuteAsync(
-                authorization,
-                cancellationToken);
-            return new AgentChatResponse(
-                "completed",
-                confirmation.Message,
-                ActionOutcome: confirmation.ActionOutcome);
-        }
-
-        var leaveRequestResponse = await leaveRequestOrchestrator.TryHandleAsync(
-            request,
-            cancellationToken);
-        if (leaveRequestResponse is not null)
-        {
-            return leaveRequestResponse;
-        }
-
         IAgentMcpSession toolsSession;
         var mcpConnectionTimer = Stopwatch.StartNew();
         try
@@ -80,19 +26,17 @@ public sealed class AgentChatLoop(
         }
         catch (HttpRequestException exception)
         {
-            logger.LogError(exception, "The MCP tool server is unavailable.");
-            throw new AgentChatLoopException(
-                "mcp_unavailable",
-                "Các công cụ nghiệp vụ hiện không khả dụng.",
-                StatusCodes.Status503ServiceUnavailable);
+            logger.LogError(
+                "The MCP tool server is unavailable; exceptionType={ExceptionType}.",
+                exception.GetType().Name);
+            throw AgentErrorMapper.MapMcpUnavailable();
         }
         catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(exception, "Connecting to the MCP tool server timed out.");
-            throw new AgentChatLoopException(
-                "mcp_timeout",
-                "Kết nối tới công cụ nghiệp vụ phản hồi quá thời gian.",
-                StatusCodes.Status504GatewayTimeout);
+            logger.LogError(
+                "Connecting to the MCP tool server timed out; exceptionType={ExceptionType}.",
+                exception.GetType().Name);
+            throw AgentErrorMapper.MapMcpTimeout();
         }
         finally
         {
@@ -105,7 +49,7 @@ public sealed class AgentChatLoop(
 
         var messages = new List<ChatMessage>
         {
-            new(ChatRole.System, BuildSystemPrompt())
+            new(ChatRole.System, promptBuilder.BuildSystemPrompt())
         };
         messages.AddRange(request.Messages.Select(message =>
             new ChatMessage(
@@ -114,17 +58,20 @@ public sealed class AgentChatLoop(
                     : ChatRole.User,
                 message.Content)));
 
-        var availableTools = toolsSession.Tools
-            .Where(tool => !string.Equals(
-                tool.Name,
-                "propose_create_leave_request",
-                StringComparison.Ordinal))
-            .ToArray();
+        var availableTools = toolsSession.Tools.ToArray();
         var chatOptions = new ChatOptions
         {
             Tools = availableTools.Cast<AITool>().ToList(),
-            MaxOutputTokens = 256
+            MaxOutputTokens = 256,
+            Temperature = options.Temperature,
+            RawRepresentationFactory = _ => new GenerateContentConfig
+            {
+                // Agent xử lý giới hạn độ dài; không để SDK tự phát sinh request tiếp theo ngoài vòng lặp.
+                AutomaticContinuation = false
+            }
         };
+
+        var attemptedProposalArguments = new HashSet<string>(StringComparer.Ordinal);
 
         for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
         {
@@ -132,7 +79,24 @@ public sealed class AgentChatLoop(
             ChatResponse response;
             try
             {
-                response = await chatClient.GetResponseAsync(messages, chatOptions, cancellationToken);
+                response = await AgentRetryPolicy.ExecuteAsync(
+                    token => chatClient.GetResponseAsync(messages, chatOptions, token),
+                    "LLM inference",
+                    retryAllowed: true,
+                    cancellationToken,
+                    logger);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (AgentChatLoopException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                throw AgentErrorMapper.MapProviderFailure(exception, logger);
             }
             finally
             {
@@ -142,7 +106,20 @@ public sealed class AgentChatLoop(
                     inferenceTimer.Elapsed.TotalMilliseconds);
             }
 
-            if (response.FinishReason == ChatFinishReason.Length)
+            logger.LogInformation(
+                "Agent LLM usage: model={ModelId}, inputMessages={InputMessageCount}, inputCharacters={InputCharacters}, inputTokens={InputTokens}, outputTokens={OutputTokens}, reasoningTokens={ReasoningTokens}, cachedInputTokens={CachedInputTokens}, totalTokens={TotalTokens}.",
+                response.ModelId,
+                messages.Count,
+                messages.Sum(message => message.Text.Length),
+                response.Usage?.InputTokenCount,
+                response.Usage?.OutputTokenCount,
+                response.Usage?.ReasoningTokenCount,
+                response.Usage?.CachedInputTokenCount,
+                response.Usage?.TotalTokenCount);
+
+            if (response.FinishReason == ChatFinishReason.Length ||
+                response.RawRepresentation is GenerateContentResponse rawResponse &&
+                rawResponse.Candidates?.Any(candidate => candidate.FinishReason == FinishReason.Continuation) == true)
             {
                 throw new AgentChatLoopException(
                     "response_too_long",
@@ -165,7 +142,7 @@ public sealed class AgentChatLoop(
                         "Trợ lý không tạo được câu trả lời. Vui lòng thử lại.");
                 }
 
-                return new AgentChatResponse("completed", ProtectAssistantResponse(response.Text));
+                return new AgentChatResponse("completed", AgentResponseProtector.Protect(response.Text));
             }
 
             for (var callIndex = 0; callIndex < functionCalls.Length; callIndex++)
@@ -183,15 +160,24 @@ public sealed class AgentChatLoop(
 
                 if (tool is null)
                 {
-                    toolResult = ToolError("tool_not_found", "Công cụ được yêu cầu không tồn tại.");
+                    toolResult = AgentToolResultParser.ToolError("tool_not_found", "Công cụ được yêu cầu không tồn tại.");
                 }
                 else if (call.Exception is not null)
                 {
-                    toolResult = ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
+                    toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
                 else if (call.Arguments is null)
                 {
-                    toolResult = ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
+                    toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
+                }
+                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
+                         !attemptedProposalArguments.Add(JsonSerializer.Serialize(
+                             call.Arguments.OrderBy(argument => argument.Key, StringComparer.Ordinal)
+                                 .ToDictionary(argument => argument.Key, argument => argument.Value))))
+                {
+                    toolResult = AgentToolResultParser.ToolError(
+                        "duplicate_proposal_attempt",
+                        "Thông tin này đã được kiểm tra. Hãy giải thích kết quả trước đó hoặc yêu cầu người dùng thay đổi thông tin; không gọi lại cùng đề xuất.");
                 }
                 else
                 {
@@ -204,7 +190,38 @@ public sealed class AgentChatLoop(
                     var toolTimer = Stopwatch.StartNew();
                     try
                     {
-                        toolResult = await tool.InvokeAsync(arguments, cancellationToken);
+                        toolResult = await AgentRetryPolicy.ExecuteAsync(
+                            async token =>
+                            {
+                                var result = await tool.InvokeAsync(arguments, token);
+                                if (IsReadOnlyTool(call.Name))
+                                {
+                                    var resultText = AgentToolResultParser.ToResultText(result);
+                                    if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _) &&
+                                        AgentErrorMapper.TryCreateTransientToolException(toolErrorCode, out var transientException))
+                                    {
+                                        throw transientException;
+                                    }
+                                }
+
+                                return result;
+                            },
+                            $"MCP tool {call.Name}",
+                            retryAllowed: IsReadOnlyTool(call.Name),
+                            cancellationToken,
+                            logger);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (AgentChatLoopException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        throw AgentErrorMapper.MapProviderFailure(exception, logger);
                     }
                     finally
                     {
@@ -214,20 +231,58 @@ public sealed class AgentChatLoop(
                             toolTimer.Elapsed.TotalMilliseconds);
                     }
 
-                    var resultText = ToResultText(toolResult);
-                    var toolErrorMessage = TryReadToolErrorMessage(resultText);
-                    if (toolErrorMessage is not null)
+                    var resultText = AgentToolResultParser.ToResultText(toolResult);
+                    if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
+                        AgentToolResultParser.TryReadPendingAction(resultText, out var pendingAction) &&
+                        pendingAction is not null)
+                    {
+                        var confirmationMessage = pendingAction.ActionType switch
+                        {
+                            "LEAVE_CANCEL" => "Đề xuất hủy đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            "LEAVE_DECISION" => "Đề xuất xử lý đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
+                            _ => "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác."
+                        };
+                        return new AgentChatResponse(
+                            "awaiting_confirmation",
+                            confirmationMessage,
+                            pendingAction);
+                    }
+
+                    if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _))
+                    {
+                        logger.LogWarning(
+                            "Agent tool returned mapped error: tool={ToolName}, errorCode={ErrorCode}.",
+                            call.Name,
+                            toolErrorCode);
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
+                    }
+
+                    if (call.Name == "propose_create_leave_request" &&
+                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
                     {
                         return new AgentChatResponse(
                             "completed",
-                            ProtectAssistantResponse(toolErrorMessage));
+                            AgentResponseProtector.Protect(overlapMessage));
+                    }
+
+                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision")
+                    {
+                        logger.LogError("The leave action proposal tool returned an invalid response.");
+                        throw new AgentChatLoopException(
+                            "invalid_proposal_response",
+                            "Không thể xác minh kết quả chuẩn bị đơn nghỉ. Chưa tạo đơn.",
+                            StatusCodes.Status502BadGateway);
                     }
 
                     if (call.Name == "get_my_balances")
                     {
-                        if (!TryFormatBalanceResult(resultText, out var balanceMessage))
+                        if (!AgentToolResultParser.TryGetPlainToolText(resultText, out var balanceMessage))
                         {
-                            logger.LogError("The balance tool returned an invalid response.");
+                            logger.LogWarning(
+                                "The balance tool returned an unsupported payload shape: {PayloadShape}.",
+                                AgentToolResultParser.DescribePayloadShape(resultText));
                             throw new AgentChatLoopException(
                                 "invalid_balance_response",
                                 "Không thể đọc dữ liệu số dư phép. Vui lòng thử lại.",
@@ -236,7 +291,33 @@ public sealed class AgentChatLoop(
 
                         return new AgentChatResponse(
                             "completed",
-                            ProtectAssistantResponse(balanceMessage));
+                            AgentResponseProtector.Protect(balanceMessage));
+                    }
+
+                    if (call.Name == "check_working_day_calendar")
+                    {
+                        if (!AgentToolResultParser.TryFormatCalendarResult(resultText, out var calendarMessage))
+                        {
+                            logger.LogWarning(
+                                "The calendar tool returned an unsupported payload shape: {PayloadShape}.",
+                                AgentToolResultParser.DescribePayloadShape(resultText));
+                            throw new AgentChatLoopException(
+                                "invalid_calendar_response",
+                                "Không thể xác minh lịch làm việc cho khoảng ngày này. Vui lòng thử lại.",
+                                StatusCodes.Status502BadGateway);
+                        }
+
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(calendarMessage));
+                    }
+
+                    if (call.Name == "check_my_leave_window" &&
+                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var leaveWindowOverlapMessage))
+                    {
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(leaveWindowOverlapMessage));
                     }
 
                 }
@@ -252,314 +333,19 @@ public sealed class AgentChatLoop(
             "Trợ lý đã đạt giới hạn xử lý. Vui lòng chia nhỏ yêu cầu.");
     }
 
-    private static string ToResultText(object? result) => result switch
-    {
-        string text => ExtractMcpToolText(text),
-        JsonElement element when element.ValueKind == JsonValueKind.String =>
-            ExtractMcpToolText(element.GetString() ?? string.Empty),
-        JsonElement element => ExtractMcpToolText(element),
-        _ => ExtractMcpToolText(JsonSerializer.Serialize(result))
-    };
+    private static bool IsReadOnlyTool(string toolName) =>
+        toolName is
+            "get_today" or
+            "get_my_balances" or
+            "get_leave_request_summary" or
+            "get_my_leave_requests" or
+            "search_employee_leave_requests" or
+            "get_leave_request_details" or
+            "get_my_leave_calendar" or
+            "get_hr_holidays" or
+            "get_leave_policies" or
+            "get_pending_leave_approvals" or
+            "check_working_day_calendar" or
+            "check_my_leave_window";
 
-    private static string ExtractMcpToolText(string result)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(result);
-            var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object &&
-                (TryGetPropertyIgnoreCase(root, "content", out _) ||
-                 TryGetPropertyIgnoreCase(root, "structuredContent", out _)))
-            {
-                return ExtractMcpToolText(root);
-            }
-        }
-        catch (JsonException)
-        {
-            return result;
-        }
-
-        return result;
-    }
-
-    private static string ExtractMcpToolText(JsonElement result)
-    {
-        if (result.ValueKind != JsonValueKind.Object)
-        {
-            return result.GetRawText();
-        }
-
-        if (TryGetPropertyIgnoreCase(result, "content", out var content) &&
-            content.ValueKind == JsonValueKind.Array)
-        {
-            var textBlocks = content.EnumerateArray()
-                .Where(block =>
-                    block.ValueKind == JsonValueKind.Object &&
-                    TryGetPropertyIgnoreCase(block, "text", out var text) &&
-                    text.ValueKind == JsonValueKind.String)
-                .Select(block =>
-                {
-                    TryGetPropertyIgnoreCase(block, "text", out var text);
-                    return text.GetString();
-                })
-                .Where(text => !string.IsNullOrWhiteSpace(text))
-                .ToArray();
-            if (textBlocks.Length > 0)
-            {
-                return string.Join(Environment.NewLine, textBlocks);
-            }
-        }
-
-        if (TryGetPropertyIgnoreCase(result, "structuredContent", out var structuredContent) &&
-            structuredContent.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-        {
-            return structuredContent.GetRawText();
-        }
-
-        return result.GetRawText();
-    }
-
-    private static bool TryGetPropertyIgnoreCase(
-        JsonElement element,
-        string propertyName,
-        out JsonElement value)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var property in element.EnumerateObject())
-            {
-                if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
-                {
-                    value = property.Value;
-                    return true;
-                }
-            }
-        }
-
-        value = default;
-        return false;
-    }
-
-    private static string? TryReadToolErrorMessage(string result)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(result);
-            var root = document.RootElement;
-            return root.TryGetProperty("status", out var status) &&
-                   status.ValueKind == JsonValueKind.String &&
-                   status.GetString() == "error" &&
-                   root.TryGetProperty("message", out var message) &&
-                   message.ValueKind == JsonValueKind.String &&
-                   !string.IsNullOrWhiteSpace(message.GetString())
-                ? message.GetString()
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static bool TryFormatBalanceResult(string result, out string responseText)
-    {
-        responseText = string.Empty;
-        try
-        {
-            using var document = JsonDocument.Parse(result);
-            var root = document.RootElement;
-            if (!root.TryGetProperty("status", out var status) ||
-                status.ValueKind != JsonValueKind.String)
-            {
-                return false;
-            }
-
-            if (!root.TryGetProperty("year", out var yearElement) ||
-                !yearElement.TryGetInt32(out var year))
-            {
-                return false;
-            }
-
-            if (status.GetString() == "no_data")
-            {
-                responseText = $"Năm {year} chưa có dữ liệu số dư phép của bạn.";
-                return true;
-            }
-
-            if (status.GetString() != "ok" ||
-                !root.TryGetProperty("balances", out var balances) ||
-                balances.ValueKind != JsonValueKind.Array)
-            {
-                return false;
-            }
-
-            var lines = new List<string>();
-            foreach (var balance in balances.EnumerateArray())
-            {
-                if (!balance.TryGetProperty("leaveType", out var leaveType) ||
-                    leaveType.ValueKind != JsonValueKind.String ||
-                    !balance.TryGetProperty("available", out var available) ||
-                    !available.TryGetDecimal(out var availableDays) ||
-                    !balance.TryGetProperty("entitled", out var entitled) ||
-                    !entitled.TryGetDecimal(out var entitledDays) ||
-                    !balance.TryGetProperty("used", out var used) ||
-                    !used.TryGetDecimal(out var usedDays) ||
-                    !balance.TryGetProperty("pending", out var pending) ||
-                    !pending.TryGetDecimal(out var pendingDays))
-                {
-                    return false;
-                }
-
-                lines.Add(
-                    $"{leaveType.GetString()}: còn {FormatBalance(availableDays)} ngày " +
-                    $"(được cấp {FormatBalance(entitledDays)}, đã dùng {FormatBalance(usedDays)}, " +
-                    $"đang chờ {FormatBalance(pendingDays)})");
-            }
-
-            responseText = lines.Count == 0
-                ? $"Năm {year} chưa có dữ liệu số dư phép của bạn."
-                : $"Năm {year}, số dư phép của bạn: {string.Join("; ", lines)}.";
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static string FormatBalance(decimal value) =>
-        value.ToString("0.##", CultureInfo.InvariantCulture);
-
-    private string BuildSystemPrompt()
-    {
-        var today = DateOnly.FromDateTime(
-            timeProvider.GetUtcNow().ToOffset(BusinessOffset).DateTime);
-        var tomorrow = today.AddDays(1);
-        var dayAfterTomorrow = today.AddDays(2);
-        var daysSinceMonday = ((int)today.DayOfWeek + 6) % 7;
-        var thisMonday = today.AddDays(-daysSinceMonday);
-        var currentWeek = string.Join(
-            ", ",
-            new[]
-            {
-                $"thứ hai {thisMonday:yyyy-MM-dd}",
-                $"thứ ba {thisMonday.AddDays(1):yyyy-MM-dd}",
-                $"thứ tư {thisMonday.AddDays(2):yyyy-MM-dd}",
-                $"thứ năm {thisMonday.AddDays(3):yyyy-MM-dd}",
-                $"thứ sáu {thisMonday.AddDays(4):yyyy-MM-dd}",
-                $"thứ bảy {thisMonday.AddDays(5):yyyy-MM-dd}",
-                $"chủ nhật {thisMonday.AddDays(6):yyyy-MM-dd}"
-            });
-        return string.Concat(
-            SystemPrompt,
-            " Ngày hiện tại theo giờ Việt Nam (UTC+07:00) là ",
-            today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            "; năm hiện tại là ",
-            today.Year.ToString(CultureInfo.InvariantCulture),
-            "; ngày mai là ",
-            tomorrow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            "; ngày mốt/ngày kia là ",
-            dayAfterTomorrow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            "; ngày trong tuần này là: ",
-            currentWeek,
-            ".");
-    }
-
-    private static string ToolError(string code, string message) =>
-        JsonSerializer.Serialize(new { status = "error", code, message });
-
-    private static bool IsConfirmationIntent(IReadOnlyList<AgentChatMessage> messages)
-    {
-        var lastUserMessage = messages.LastOrDefault(message =>
-            string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase));
-        if (lastUserMessage is null)
-        {
-            return false;
-        }
-
-        var userText = lastUserMessage.Content.Trim().ToLowerInvariant();
-        if (new[]
-            {
-                "không xác nhận",
-                "chưa xác nhận",
-                "không đồng ý",
-                "không chấp nhận",
-                "từ chối",
-                "hủy",
-                "đừng",
-                "chưa muốn"
-            }.Any(phrase => userText.Contains(phrase, StringComparison.Ordinal)) ||
-            userText.Contains('?') ||
-            new[] { "có thể", "làm sao", "như thế nào", "được không" }
-                .Any(phrase => userText.Contains(phrase, StringComparison.Ordinal)))
-        {
-            return false;
-        }
-
-        var hasProposal = HasPendingProposalInHistory(messages);
-        var affirmativeConfirmation = new[]
-        {
-            "xác nhận",
-            "tôi xác nhận",
-            "mình xác nhận",
-            "em xác nhận",
-            "đồng ý",
-            "tôi đồng ý",
-            "mình đồng ý",
-            "chấp nhận",
-            "tôi chấp nhận",
-            "confirm",
-            "ok, xác nhận",
-            "ok xác nhận"
-        }.Any(phrase => StartsWithPhrase(userText, phrase));
-        var createCommand = new[] { "tạo đi", "tạo luôn", "thực hiện" }
-            .Any(phrase => StartsWithPhrase(userText, phrase));
-        return affirmativeConfirmation || (hasProposal && createCommand);
-    }
-
-    private static bool StartsWithPhrase(string text, string phrase) =>
-        text.Equals(phrase, StringComparison.Ordinal) ||
-        text.StartsWith(phrase + " ", StringComparison.Ordinal) ||
-        text.StartsWith(phrase + ",", StringComparison.Ordinal) ||
-        text.StartsWith(phrase + ".", StringComparison.Ordinal) ||
-        text.StartsWith(phrase + "!", StringComparison.Ordinal);
-
-    private static bool HasPendingProposalInHistory(IReadOnlyList<AgentChatMessage> messages) =>
-        messages.Any(message =>
-            string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase) &&
-            message.Content.Contains("đề xuất", StringComparison.OrdinalIgnoreCase) &&
-            (message.Content.Contains("xác nhận", StringComparison.OrdinalIgnoreCase) ||
-             message.Content.Contains("chờ", StringComparison.OrdinalIgnoreCase)));
-
-    private static string ProtectAssistantResponse(string text)
-    {
-        if (InternalToolNames.Any(name => text.Contains(name, StringComparison.OrdinalIgnoreCase)))
-        {
-            return "Mình không thể hiển thị chi tiết kỹ thuật nội bộ. Hãy cung cấp thông tin còn thiếu; đề xuất hợp lệ sẽ có thẻ để bạn kiểm tra.";
-        }
-
-        if (InternalGuidPattern.IsMatch(text) ||
-            InternalIdPattern.IsMatch(text) ||
-            InternalPayloadPattern.IsMatch(text) ||
-            text.Contains("UTC", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("expiresAt", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("mã đơn là", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("đã tạo đơn thành công", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("đã được tạo thành công", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("đơn đã được tạo", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Tin nhắn này chưa tạo đơn. Nếu có thẻ đề xuất, hãy bấm “Xác nhận tạo đơn”; nếu chưa có thẻ, hãy gửi lại thông tin nghỉ.";
-        }
-
-        return text;
-    }
-}
-
-public sealed class AgentChatLoopException(
-    string code,
-    string message,
-    int statusCode = StatusCodes.Status422UnprocessableEntity) : Exception(message)
-{
-    public string Code { get; } = code;
-    public int StatusCode { get; } = statusCode;
 }

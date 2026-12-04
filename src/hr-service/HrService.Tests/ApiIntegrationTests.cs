@@ -403,6 +403,12 @@ public sealed class ApiIntegrationTests
             .ReturnsAsync([]);
         var cache = new Mock<ILeaveCatalogCache>();
         unitOfWork ??= new Mock<IUnitOfWork>();
+        unitOfWork
+            .Setup(work => work.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>(
+                (operation, ct) => operation(ct));
         passwordHasher ??= new Mock<IPasswordHasher>();
         refreshTokenRepository ??= new Mock<IRefreshTokenRepository>();
         tokenGenerator ??= new Mock<IJwtTokenGenerator>();

@@ -8,12 +8,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace HrService.Api.Controllers;
 
 [ApiController]
-[Authorize(Policy = AgentPolicies.CreateLeave)]
+[Authorize(Policy = AgentPolicies.Session)]
 [Route("api/v1/agent-actions")]
 public sealed class PendingAgentActionsController(
     PendingAgentActionService actionService) : ControllerBase
 {
     [HttpPost]
+    [Authorize(Policy = AgentPolicies.CreateLeave)]
     public async Task<ActionResult<PendingAgentActionResponse>> CreateLeave(
         [FromBody] CreatePendingLeaveActionRequest request,
         CancellationToken cancellationToken)
@@ -26,7 +27,41 @@ public sealed class PendingAgentActionsController(
             sid,
             request,
             cancellationToken);
-        return CreatedAtAction(nameof(GetConfirmed), new { id = action.Id }, action);
+        return StatusCode(StatusCodes.Status201Created, action);
+    }
+
+    [HttpPost("cancel-leave")]
+    [Authorize(Policy = AgentPolicies.CancelLeave)]
+    public async Task<ActionResult<PendingAgentActionResponse>> CreateCancelLeave(
+        [FromBody] CreatePendingLeaveCancellationActionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        var action = await actionService.CreateCancelLeaveAsync(
+            employeeId,
+            sid,
+            request,
+            cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, action);
+    }
+
+    [HttpPost("decision-leave")]
+    [Authorize(Policy = AgentPolicies.DecideLeave)]
+    public async Task<ActionResult<PendingAgentActionResponse>> CreateLeaveDecision(
+        [FromBody] CreatePendingLeaveDecisionActionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAgentIdentity(out var employeeId, out var sid))
+            return Unauthorized();
+
+        var action = await actionService.CreateLeaveDecisionAsync(
+            employeeId,
+            sid,
+            request,
+            cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, action);
     }
 
     [HttpPost("{id:guid}/confirm")]
@@ -39,20 +74,6 @@ public sealed class PendingAgentActionsController(
         return NoContent();
     }
 
-    [HttpPost("confirm-pending")]
-    public async Task<ActionResult<AgentPendingActionConfirmationResponse>> ConfirmPending(
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetAgentIdentity(out var employeeId, out var sid))
-            return Unauthorized();
-
-        var actionId = await actionService.ConfirmSinglePendingAsync(
-            employeeId,
-            sid,
-            cancellationToken);
-        return Ok(new AgentPendingActionConfirmationResponse(actionId));
-    }
-
     [HttpPost("{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {
@@ -63,26 +84,35 @@ public sealed class PendingAgentActionsController(
         return NoContent();
     }
 
-    [HttpGet("{id:guid}/confirmed")]
-    public async Task<ActionResult<ConfirmedAgentActionResponse>> GetConfirmed(
+    [HttpPost("{id:guid}/execution/claim")]
+    public async Task<ActionResult<AgentActionExecutionClaimResponse>> ClaimExecution(
         Guid id,
         CancellationToken cancellationToken)
     {
         if (!TryGetAgentIdentity(out var employeeId, out var sid))
             return Unauthorized();
 
-        return Ok(await actionService.GetConfirmedAsync(id, employeeId, sid, cancellationToken));
+        return Ok(await actionService.ClaimExecutionAsync(
+            id,
+            employeeId,
+            sid,
+            cancellationToken));
     }
 
     [HttpGet("{id:guid}/idempotency")]
-    public async Task<ActionResult<ConfirmedAgentActionResponse>> GetReplayable(
+    [Authorize(Policy = AgentPolicies.CreateLeave)]
+    public async Task<ActionResult<AgentActionIdempotencyResponse>> GetExecutingActionForIdempotency(
         Guid id,
         CancellationToken cancellationToken)
     {
         if (!TryGetAgentIdentity(out var employeeId, out var sid))
             return Unauthorized();
 
-        return Ok(await actionService.GetReplayableAsync(id, employeeId, sid, cancellationToken));
+        return Ok(await actionService.GetExecutingLeaveActionAsync(
+            id,
+            employeeId,
+            sid,
+            cancellationToken));
     }
 
     [HttpPost("{id:guid}/result")]

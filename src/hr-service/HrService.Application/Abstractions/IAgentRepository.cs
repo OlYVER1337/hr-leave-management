@@ -8,8 +8,7 @@ public enum ConfirmAgentActionResult
     Cancelled,
     Expired,
     NotFound,
-    AlreadyUsed,
-    AmbiguousPending
+    AlreadyUsed
 }
 
 public interface IAgentRepository
@@ -45,12 +44,6 @@ public interface IAgentRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
-    Task<(ConfirmAgentActionResult Result, Guid? ActionId)> ConfirmSinglePendingActionAsync(
-        Guid employeeId,
-        Guid sid,
-        DateTime utcNow,
-        CancellationToken cancellationToken = default);
-
     Task<ConfirmAgentActionResult> CancelPendingActionAsync(
         Guid actionId,
         Guid employeeId,
@@ -58,13 +51,15 @@ public interface IAgentRepository
         DateTime utcNow,
         CancellationToken cancellationToken = default);
 
-    Task<PendingAgentAction?> GetConfirmedActionAsync(
+    Task<PendingAgentAction?> ClaimActionExecutionAsync(
         Guid actionId,
         Guid employeeId,
         Guid sid,
+        DateTime utcNow,
+        DateTime staleExecutionBeforeUtc,
         CancellationToken cancellationToken = default);
 
-    Task<PendingAgentAction?> GetReplayableActionAsync(
+    Task<PendingAgentAction?> GetActionAsync(
         Guid actionId,
         Guid employeeId,
         Guid sid,
@@ -75,6 +70,8 @@ public interface IAgentRepository
         Guid employeeId,
         Guid sid,
         bool succeeded,
+        bool outcomeUnknown,
         int resultCode,
+        Guid? leaveRequestId,
         CancellationToken cancellationToken = default);
 }

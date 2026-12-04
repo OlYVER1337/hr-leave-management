@@ -199,6 +199,74 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         }
     }
 
+    // employeeId filter never broadens Self/Team/All and can target another employee only when visible.
+    [LeaveSqlFact]
+    public async Task ListVisiblePage_EmployeeFilterIsIntersectedWithGrantedScope()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var outsideEmployeeId = Guid.NewGuid();
+        var teamRequest = await CreateAsync(
+            teamEmployeeId, null, new DateOnly(2030, 5, 1), new DateOnly(2030, 5, 1));
+        var outsideRequest = await CreateAsync(
+            outsideEmployeeId, null, new DateOnly(2030, 5, 2), new DateOnly(2030, 5, 2));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+
+        var allowed = await repository.ListVisiblePageAsync(
+            managerId, ManagerAccess(), [teamEmployeeId], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, teamEmployeeId);
+        Assert.Equal(1, allowed.TotalCount);
+        Assert.Equal(teamRequest.Id, Assert.Single(allowed.Items).Request.Id);
+
+        var denied = await repository.ListVisiblePageAsync(
+            managerId, ManagerAccess(), [teamEmployeeId], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, outsideEmployeeId);
+        Assert.Equal(0, denied.TotalCount);
+        Assert.Empty(denied.Items);
+
+        var global = await repository.ListVisiblePageAsync(
+            managerId, GlobalAccess(), [], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, outsideEmployeeId);
+        Assert.Equal(1, global.TotalCount);
+        Assert.Equal(outsideRequest.Id, Assert.Single(global.Items).Request.Id);
+    }
+
+    // Date filters use overlapping leave windows and remain intersected with employee visibility.
+    [LeaveSqlFact]
+    public async Task ListVisiblePage_DateRangeAndEmployeeFilterNarrowResults()
+    {
+        var employeeId = Guid.NewGuid();
+        var otherEmployeeId = Guid.NewGuid();
+        var overlappingRequest = await CreateAsync(
+            employeeId, null, new DateOnly(2030, 6, 1), new DateOnly(2030, 6, 5));
+        _ = await CreateAsync(
+            employeeId, null, new DateOnly(2030, 6, 10), new DateOnly(2030, 6, 12));
+        _ = await CreateAsync(
+            otherEmployeeId, null, new DateOnly(2030, 6, 2), new DateOnly(2030, 6, 4));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+        var result = await repository.ListVisiblePageAsync(
+            employeeId,
+            GlobalAccess(),
+            [],
+            false,
+            new DateOnly(2030, 6, 3),
+            new DateOnly(2030, 6, 4),
+            null,
+            null,
+            null,
+            1,
+            20,
+            CancellationToken.None,
+            employeeId);
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(overlappingRequest.Id, Assert.Single(result.Items).Request.Id);
+    }
+
     private static LeaveAccess ManagerAccess() =>
         new([
             new LeavePermissionGrant("leaves.read", ["Self", "Team"]),

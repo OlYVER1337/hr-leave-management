@@ -89,6 +89,23 @@ public sealed class LeavePermissionMigrationTests
         Assert.False(access.CanDecideAll);
     }
 
+    // Agent calendar giữ nguyên permission scope trong JWT; công cụ lịch cá nhân tự lọc EmployeeId hiện tại.
+    [Fact]
+    public void AgentCalendarAccess_PreservesGrantedTeamAndAllScopes()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("authz_v", "1"),
+            new Claim("perm", """[{"p":"leaves.read","s":["Self","Team","All"]}]""")
+        ], "agent-test"));
+
+        var access = LeaveAccess.FromClaims(principal);
+
+        Assert.True(access.CanReadSelf);
+        Assert.True(access.CanReadTeam);
+        Assert.True(access.CanReadAll);
+    }
+
     // Claim sai cấu trúc hoặc thiếu version không được coi là quyền hợp lệ.
     [Fact]
     public void LeaveAccess_RejectsInvalidOrUnversionedPermissionClaims()

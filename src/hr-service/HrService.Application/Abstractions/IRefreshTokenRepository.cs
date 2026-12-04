@@ -12,7 +12,7 @@ public interface IRefreshTokenRepository
         DateTime nowUtc,
         CancellationToken cancellationToken = default);
 
-    Task RevokeAsync(
+    Task<Guid?> RevokeAsync(
         string tokenHash,
         DateTime revokedAtUtc,
         CancellationToken cancellationToken = default);

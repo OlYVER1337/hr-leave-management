@@ -18,22 +18,51 @@ export interface AgentPendingAction {
   summary: string;
   expiresAtUtc: string;
   status: string;
+  actionType?: 'LEAVE_CREATE' | 'LEAVE_CANCEL' | 'LEAVE_DECISION';
 }
 
 export interface AgentChatResponse {
   status: 'completed' | 'awaiting_confirmation';
   text: string;
   pendingAction?: AgentPendingAction | null;
-  actionOutcome?: {
-    actionId: string;
-    status: 'succeeded' | 'failed' | 'unknown';
-  } | null;
 }
 
 export interface AgentExecuteResponse {
   actionId: string;
   leaveRequestId: string | null;
   status: string;
+}
+
+export class AgentActionExecutionError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly outcomeUnknown: boolean,
+  ) {
+    super(message);
+    this.name = 'AgentActionExecutionError';
+  }
+}
+
+function toAgentActionError(error: unknown): AgentActionExecutionError {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { title?: string } | undefined;
+    const code = typeof data?.title === 'string' ? data.title : 'agent_action_request_failed';
+    const status = error.response?.status;
+    const outcomeUnknown = !error.response ||
+      status === 408 ||
+      status === 429 ||
+      (status !== undefined && status >= 500) ||
+      code === 'leave_result_unknown' ||
+      code === 'action_result_unavailable';
+    return new AgentActionExecutionError(getApiErrorMessage(error), code, outcomeUnknown);
+  }
+
+  return new AgentActionExecutionError(
+    error instanceof Error ? error.message : 'Không thể xác minh kết quả đề xuất.',
+    'agent_action_request_failed',
+    false,
+  );
 }
 
 const agentApi = axios.create({
@@ -99,7 +128,7 @@ export async function confirmAgentAction(agentToken: string, actionId: string): 
       withAgentAuthorization(agentToken),
     );
   } catch (error) {
-    rethrowApiError(error);
+    throw toAgentActionError(error);
   }
 }
 
@@ -130,6 +159,6 @@ export async function executeAgentAction(
     }
     return data;
   } catch (error) {
-    rethrowApiError(error);
+    throw toAgentActionError(error);
   }
 }

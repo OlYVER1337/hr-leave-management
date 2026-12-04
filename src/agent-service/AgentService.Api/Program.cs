@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using System.Text;
+using AgentService.Api.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using AgentService.Api;
 using AgentService.Api.Middleware;
 using AgentService.Api.Services;
@@ -7,9 +9,10 @@ using AgentService.Application;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.AI;
+using Google.GenAI;
+using Google.GenAI.Types;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
-using OllamaSharp;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,8 +25,8 @@ if (Encoding.UTF8.GetByteCount(signingKey) < 32)
 
 var hrServiceUrl = new Uri(RequiredConfiguration(builder.Configuration, "Services:Hr"));
 var leaveServiceUrl = new Uri(RequiredConfiguration(builder.Configuration, "Services:Leave"));
-var ollamaBaseUrl = new Uri(RequiredConfiguration(builder.Configuration, "Ollama:BaseUrl"));
-var ollamaModel = RequiredConfiguration(builder.Configuration, "Ollama:Model");
+var geminiApiKey = RequiredConfiguration(builder.Configuration, "Gemini:ApiKey");
+var geminiModel = RequiredConfiguration(builder.Configuration, "Gemini:Model");
 var mcpEndpoint = new Uri(RequiredConfiguration(builder.Configuration, "Agent:McpEndpoint"));
 var webOrigin = RequiredConfiguration(builder.Configuration, "Web:Origin");
 var agentOptions = builder.Configuration.GetSection(AgentHostOptions.SectionName).Get<AgentHostOptions>()
@@ -31,6 +34,12 @@ var agentOptions = builder.Configuration.GetSection(AgentHostOptions.SectionName
 if (agentOptions.MaxIterations is < 1 or > 20)
 {
     throw new InvalidOperationException("Configuration 'Agent:MaxIterations' must be between 1 and 20.");
+}
+
+if (!float.IsFinite(agentOptions.Temperature) ||
+    agentOptions.Temperature is < 0f or > 2f)
+{
+    throw new InvalidOperationException("Configuration 'Agent:Temperature' must be between 0 and 2.");
 }
 
 builder.Services.AddHttpContextAccessor();
@@ -55,17 +64,19 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(AgentChatRateLimitPolicy.Configure);
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
-builder.Services.AddSingleton(_ => new HttpClient
-{
-    BaseAddress = ollamaBaseUrl,
-    Timeout = TimeSpan.FromMinutes(4)
-});
+// Dùng Gemini API qua adapter IChatClient để giữ nguyên AgentChatLoop và MCP tools.
+builder.Services.AddSingleton(_ => new Client(
+    apiKey: geminiApiKey,
+    httpOptions: new HttpOptions
+    {
+        // Retry do Agent quản lý; tắt retry mặc định của SDK để giới hạn tổng số lần thử.
+        RetryOptions = new HttpRetryOptions { Attempts = 1 }
+    }));
 builder.Services.AddSingleton<IChatClient>(serviceProvider =>
-    new OllamaApiClient(
-        serviceProvider.GetRequiredService<HttpClient>(),
-        ollamaModel));
+    serviceProvider.GetRequiredService<Client>().AsIChatClient(geminiModel));
 builder.Services.AddHttpClient(AgentHttpClients.Hr, client =>
 {
     client.BaseAddress = hrServiceUrl;
@@ -77,13 +88,12 @@ builder.Services.AddHttpClient(AgentHttpClients.Leave, client =>
     client.Timeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddScoped<AgentDownstreamClient>();
-builder.Services.AddScoped<IAgentLeaveRequestOrchestrator, AgentLeaveRequestOrchestrator>();
-builder.Services.AddScoped<ILeaveRequestOrchestrator, LeaveRequestOrchestrator>();
 builder.Services.AddScoped<AgentExecutionService>();
 builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
     new McpAgentSessionFactory(
         mcpEndpoint,
         serviceProvider.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton<AgentPromptBuilder>();
 builder.Services.AddScoped<AgentChatLoop>();
 builder.Services.AddMcpServer()
     .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
@@ -91,8 +101,10 @@ builder.Services.AddMcpServer()
 
 var app = builder.Build();
 
+app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseMiddleware<AgentSessionMiddleware>();
 app.UseAuthorization();
 
@@ -122,25 +134,27 @@ app.MapPost("/api/v1/agent/chat", async (
         return Results.Problem(
             statusCode: exception.StatusCode,
             title: exception.Code,
-            detail: exception.Message);
+            detail: exception.Message,
+            extensions: exception.ReferenceId is null
+                ? null
+                : new Dictionary<string, object?> { ["referenceId"] = exception.ReferenceId });
     }
-    catch (HttpRequestException exception)
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
-        logger.LogWarning(exception, "The configured LLM provider is unavailable.");
-        return Results.Problem(
-            statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "llm_unavailable",
-            detail: "Mô hình ngôn ngữ hiện không khả dụng.");
+        throw;
     }
-    catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+    catch (Exception exception)
     {
-        logger.LogWarning(exception, "The configured LLM provider timed out.");
+        var mappedException = AgentErrorMapper.MapProviderFailure(exception, logger);
         return Results.Problem(
-            statusCode: StatusCodes.Status504GatewayTimeout,
-            title: "llm_timeout",
-            detail: "Mô hình ngôn ngữ phản hồi quá thời gian.");
+            statusCode: mappedException.StatusCode,
+            title: mappedException.Code,
+            detail: mappedException.Message,
+            extensions: mappedException.ReferenceId is null
+                ? null
+                : new Dictionary<string, object?> { ["referenceId"] = mappedException.ReferenceId });
     }
-}).RequireAuthorization();
+}).RequireAuthorization().RequireRateLimiting(AgentChatRateLimitPolicy.PolicyName);
 
 app.MapPost("/api/v1/agent-actions/{id:guid}/execute", async (
     Guid id,
