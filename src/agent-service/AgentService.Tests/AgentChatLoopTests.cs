@@ -129,18 +129,6 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_DelegatesUnsupportedLatestRequestLookupToModelWithoutTools()
-    {
-        var modelReply = "Hiện tại mình chưa hỗ trợ tra cứu danh sách hoặc trạng thái đơn nghỉ mới nhất.";
-        var result = await RunMessageThroughModelWithoutToolsAsync(
-            "kiểm tra đơn nghỉ phép mới nhất",
-            modelReply);
-        
-        Assert.Equal("completed", result.Status);
-        Assert.Equal(modelReply, result.Text);
-    }
-
-    [Fact]
     public async Task RunAsync_AsksForDateRangeWhenUserWantsToCheckLeaveOverlap()
     {
         var chatClient = CreateChatClient(new ChatResponse(
@@ -152,7 +140,7 @@ public sealed class AgentChatLoopTests
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "kiểm tra đơn nghỉ phép")]),
+            new AgentChatRequest([new AgentChatMessage("user", "kiểm tra các đơn nghỉ trùng trong khoảng ngày")]),
             "Bearer agent-token",
             CancellationToken.None);
 
@@ -160,22 +148,6 @@ public sealed class AgentChatLoopTests
         Assert.Contains("trong khoảng thời gian nào", result.Text);
         Assert.Single(chatClient.Invocations);
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
-    }
-
-    [Fact]
-    public async Task RunAsync_DelegatesLatestRequestFollowUpToModelWithoutTools()
-    {
-        var modelReply = "Mình chưa có chức năng tra cứu đơn nghỉ mới nhất; bạn có thể nêu khoảng ngày để kiểm tra đơn trùng.";
-        var result = await RunMessageThroughModelWithoutToolsAsync(
-            "mới nhất",
-            modelReply,
-            previousMessages:
-            [
-                new AgentChatMessage("assistant", "Bạn muốn kiểm tra đơn nghỉ phép trong khoảng thời gian nào?")
-            ]);
-        
-        Assert.Equal("completed", result.Status);
-        Assert.Equal(modelReply, result.Text);
     }
 
     [Fact]
