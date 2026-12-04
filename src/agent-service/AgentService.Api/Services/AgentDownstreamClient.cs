@@ -130,6 +130,129 @@ public sealed class AgentDownstreamClient(
         }, AgentHttpRequest.JsonOptions);
     }
 
+    public async Task<string> SearchEmployeeLeaveRequestsAsync(
+        string employeeQuery,
+        string? status,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var query = employeeQuery?.Trim();
+        if (string.IsNullOrWhiteSpace(query) || query.Length < 2 || query.Length > 100)
+            return Error("invalid_employee_query", "Hãy nhập ít nhất 2 ký tự tên hoặc mã nhân viên.");
+        if (limit is < 1 or > 20)
+            return Error("invalid_limit", "Số lượng đơn cần lấy phải nằm trong khoảng 1–20.");
+
+        var statusFilter = NormalizeLeaveRequestStatus(status);
+        if (!string.IsNullOrWhiteSpace(status) && statusFilter is null)
+            return Error("invalid_status", "Trạng thái phải là Pending, Approved, Rejected hoặc Cancelled.");
+        if (!TryGetAuthorization(out var authorization))
+            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
+
+        using var employeeRequest = AgentHttpRequest.Create(
+            HttpMethod.Get,
+            $"/api/v1/employees?page=1&pageSize=100&search={Uri.EscapeDataString(query)}&sortBy=fullName&sortDirection=asc",
+            authorization);
+        var (employeeMatches, employeeError) = await SendJsonAsync<AgentEmployeeSearchResult[]>(
+            AgentHttpClients.Hr, employeeRequest, cancellationToken);
+        if (employeeError is not null)
+            return ReadErrorMessage(employeeError, "Không thể tìm nhân viên trong phạm vi quyền hiện tại.");
+
+        var matches = employeeMatches ?? [];
+        if (matches.Length == 0)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "not_found",
+                message = $"Không tìm thấy nhân viên phù hợp với '{query}'."
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        var exactMatches = matches.Where(item =>
+            string.Equals(item.FullName, query, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.Code, query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var employee = exactMatches.Length == 1
+            ? exactMatches[0]
+            : exactMatches.Length == 0 && matches.Length == 1 ? matches[0] : null;
+
+        if (employee is null)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "ambiguous",
+                message = "Có nhiều nhân viên phù hợp. Hãy hỏi người dùng chọn đúng nhân viên bằng tên đầy đủ hoặc mã nhân viên.",
+                candidates = matches.Take(10).Select(item => new { item.FullName, item.Code })
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        var leavePath = $"/api/v1/leave-requests?page=1&pageSize={limit}&employeeId={employee.Id:D}" +
+                        (statusFilter is null ? string.Empty : $"&status={Uri.EscapeDataString(statusFilter)}");
+        using var leaveRequest = AgentHttpRequest.Create(HttpMethod.Get, leavePath, authorization);
+        var (leaveRequests, leaveError) = await SendJsonAsync<AgentLeaveRequest[]>(
+            AgentHttpClients.Leave, leaveRequest, cancellationToken);
+        if (leaveError is not null)
+            return ReadErrorMessage(leaveError, "Không thể tra cứu đơn nghỉ của nhân viên trong phạm vi quyền được cấp.");
+
+        var requests = leaveRequests ?? [];
+        if (requests.Length == 0)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "ok",
+                employee = new { employee.FullName, employee.Code },
+                returnedCount = 0,
+                limit,
+                message = statusFilter is null
+                    ? $"Nhân viên {employee.FullName} chưa có đơn nghỉ phép."
+                    : $"Nhân viên {employee.FullName} chưa có đơn nghỉ ở trạng thái {statusFilter}."
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
+        if (leaveTypesError is not null)
+            return ReadErrorMessage(leaveTypesError, "Không thể xác định loại nghỉ của các đơn.");
+
+        var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
+        foreach (var leaveTypeId in requests.Select(item => item.LeaveTypeId).Distinct())
+        {
+            if (leaveTypeNames.ContainsKey(leaveTypeId))
+                continue;
+            var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
+                leaveTypeId, authorization, cancellationToken);
+            if (leaveTypeError is not null)
+                return ReadErrorMessage(leaveTypeError, "Không thể xác định loại nghỉ của các đơn.");
+            if (leaveType is null || leaveType.Id != leaveTypeId || string.IsNullOrWhiteSpace(leaveType.Name))
+                return Error("invalid_response", "Không thể xác định loại nghỉ của một đơn.");
+            leaveTypeNames[leaveTypeId] = leaveType.Name;
+        }
+
+        var formattedRequests = new List<object>(requests.Length);
+        foreach (var item in requests)
+        {
+            var requestStatus = ParseLeaveRequestStatus(item.Status);
+            if (requestStatus is null || !leaveTypeNames.TryGetValue(item.LeaveTypeId, out var leaveTypeName))
+                return Error("invalid_response", "Leave Service trả về thông tin đơn nghỉ không hợp lệ.");
+            formattedRequests.Add(new
+            {
+                id = item.Id,
+                leaveType = leaveTypeName,
+                item.StartDate,
+                item.EndDate,
+                workingDays = item.TotalDays,
+                item.Reason,
+                status = requestStatus
+            });
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            status = "ok",
+            employee = new { employee.FullName, employee.Code },
+            returnedCount = formattedRequests.Count,
+            limit,
+            requests = formattedRequests
+        }, AgentHttpRequest.JsonOptions);
+    }
+
     public async Task<string> GetMyLeaveRequestsAsync(
         string? status,
         int limit,
@@ -1182,6 +1305,7 @@ public sealed class AgentDownstreamClient(
         string Reason,
         JsonElement Status);
 
+    private sealed record AgentEmployeeSearchResult(Guid Id, string Code, string FullName);
     private sealed record AgentEmployeeLookup(Guid Id, string FullName);
 
     private sealed record CreatePendingLeaveDecisionActionRequest(
