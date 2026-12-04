@@ -232,7 +232,7 @@ public sealed class AgentDownstreamClient(
         var (leaveRequest, detailsError) = await SendJsonAsync<AgentLeaveRequest>(
             AgentHttpClients.Leave, detailsRequest, cancellationToken);
         if (detailsError is not null)
-            return ReadErrorMessage(detailsError, "Không thể xác minh đơn nghỉ cần hủy.");
+            return detailsError;
         if (leaveRequest is null || leaveRequest.Id != leaveRequestId ||
             ParseLeaveRequestStatus(leaveRequest.Status) is not { } status)
             return Error("invalid_response", "Leave Service trả về thông tin đơn nghỉ không hợp lệ.");
@@ -244,7 +244,7 @@ public sealed class AgentDownstreamClient(
         var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
             leaveRequest.LeaveTypeId, authorization, cancellationToken);
         if (leaveTypeError is not null)
-            return ReadErrorMessage(leaveTypeError, "Không thể xác định loại nghỉ của đơn.");
+            return leaveTypeError;
         if (leaveType is null || leaveType.Id != leaveRequest.LeaveTypeId ||
             string.IsNullOrWhiteSpace(leaveType.Name))
             return Error("invalid_response", "Không thể xác định loại nghỉ của đơn.");
