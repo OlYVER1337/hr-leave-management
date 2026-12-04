@@ -35,7 +35,7 @@ public sealed class AgentDownstreamClientTests
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
-        Assert.Equal(1, root.GetProperty("count").GetInt32());
+        Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
         var item = root.GetProperty("requests")[0];
         Assert.Equal(requestId, item.GetProperty("id").GetString());
         Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
