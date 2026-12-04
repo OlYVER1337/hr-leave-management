@@ -62,6 +62,61 @@ public sealed class AgentAudienceGateMiddlewareTests
     }
 
     [Fact]
+    public async Task AllowsLeaveRequestDetailsForAgentTokenAfterValidatingSession()
+    {
+        var requestId = Guid.NewGuid();
+        var nextCalled = false;
+        var sessionHandler = new SessionHandler();
+        using var client = new HttpClient(sessionHandler)
+        {
+            BaseAddress = new Uri("http://hr.test")
+        };
+        var middleware = new AgentAudienceGateMiddleware(
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            },
+            new SingleClientFactory(client),
+            NullLogger<AgentAudienceGateMiddleware>.Instance);
+        var context = CreateAgentContext(HttpMethods.Get, $"/api/v1/leave-requests/{requestId:D}");
+
+        await middleware.InvokeAsync(context);
+
+        Assert.True(nextCalled);
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal("/api/v1/agent-sessions/current", sessionHandler.LastRequestPath);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/leave-requests/not-a-guid")]
+    [InlineData("/api/v1/leave-requests/00000000-0000-0000-0000-000000000001/history")]
+    public async Task BlocksInvalidLeaveRequestDetailsRouteForAgentToken(string path)
+    {
+        var nextCalled = false;
+        var sessionHandler = new SessionHandler();
+        using var client = new HttpClient(sessionHandler)
+        {
+            BaseAddress = new Uri("http://hr.test")
+        };
+        var middleware = new AgentAudienceGateMiddleware(
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            },
+            new SingleClientFactory(client),
+            NullLogger<AgentAudienceGateMiddleware>.Instance);
+
+        var context = CreateAgentContext(HttpMethods.Get, path);
+        await middleware.InvokeAsync(context);
+
+        Assert.False(nextCalled);
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.Null(sessionHandler.LastRequestPath);
+    }
+
+    [Fact]
     public async Task BlocksUnlistedAgentRouteBeforeValidatingSession()
     {
         var nextCalled = false;
