@@ -233,6 +233,40 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         Assert.Equal(outsideRequest.Id, Assert.Single(global.Items).Request.Id);
     }
 
+    // Date filters use overlapping leave windows and remain intersected with employee visibility.
+    [LeaveSqlFact]
+    public async Task ListVisiblePage_DateRangeAndEmployeeFilterNarrowResults()
+    {
+        var employeeId = Guid.NewGuid();
+        var otherEmployeeId = Guid.NewGuid();
+        var overlappingRequest = await CreateAsync(
+            employeeId, null, new DateOnly(2030, 6, 1), new DateOnly(2030, 6, 5));
+        _ = await CreateAsync(
+            employeeId, null, new DateOnly(2030, 6, 10), new DateOnly(2030, 6, 12));
+        _ = await CreateAsync(
+            otherEmployeeId, null, new DateOnly(2030, 6, 2), new DateOnly(2030, 6, 4));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+        var result = await repository.ListVisiblePageAsync(
+            employeeId,
+            GlobalAccess(),
+            [],
+            false,
+            new DateOnly(2030, 6, 3),
+            new DateOnly(2030, 6, 4),
+            null,
+            null,
+            null,
+            1,
+            20,
+            CancellationToken.None,
+            employeeId);
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(overlappingRequest.Id, Assert.Single(result.Items).Request.Id);
+    }
+
     private static LeaveAccess ManagerAccess() =>
         new([
             new LeavePermissionGrant("leaves.read", ["Self", "Team"]),
