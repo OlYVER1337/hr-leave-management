@@ -564,7 +564,7 @@ public sealed class AgentServiceTests
                 EmployeeId = employeeId,
                 SessionSid = sid,
                 ActionType = "LEAVE_CREATE",
-                Payload = "{\\"LeaveTypeId\\":1}",
+                Payload = """{"LeaveTypeId":1}""",
                 Status = AgentActionStatus.Confirmed
             });
         repository.Setup(item => item.ClaimActionExecutionAsync(
@@ -580,7 +580,7 @@ public sealed class AgentServiceTests
                 EmployeeId = employeeId,
                 SessionSid = sid,
                 ActionType = "LEAVE_CREATE",
-                Payload = "{\"LeaveTypeId\":1}",
+                Payload = """{"LeaveTypeId":1}""",
                 Status = AgentActionStatus.Executing,
                 ExecutionStartedAtUtc = fixedNow.UtcDateTime
             });
