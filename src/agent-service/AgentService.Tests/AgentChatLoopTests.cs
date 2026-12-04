@@ -560,13 +560,14 @@ public sealed class AgentChatLoopTests
     {
         var proposalCalls = 0;
         var proposal = AIFunctionFactory.Create(
-            (string leaveTypeCode, string startDate, string endDate, string reason) =>
+            (string leaveTypeCode, string startDate, string reason, int? workingDays, string? endDate) =>
             {
                 proposalCalls++;
                 Assert.Equal("SICK", leaveTypeCode);
-                Assert.Equal("ngày mai", startDate);
-                Assert.Equal("ngày kia", endDate);
+                Assert.Equal("2026-12-02", startDate);
                 Assert.Equal("bị ốm", reason);
+                Assert.Equal(2, workingDays);
+                Assert.Null(endDate);
                 return """
                     {"status":"awaiting_confirmation","id":"674faee8-c0c8-41d6-bc75-f427458c983d","summary":"Nghỉ ốm từ ngày mai đến ngày kia","expiresAtUtc":"2026-12-01T10:00:00Z","actionStatus":"Pending"}
                     """;
@@ -578,14 +579,16 @@ public sealed class AgentChatLoopTests
             new Dictionary<string, object?>
             {
                 ["leaveTypeCode"] = "SICK",
-                ["startDate"] = "ngày mai",
-                ["endDate"] = "ngày kia",
-                ["reason"] = "bị ốm"
+                ["startDate"] = "2026-12-02",
+                ["reason"] = "bị ốm",
+                ["workingDays"] = 2,
+                ["endDate"] = null
             })));
         var loop = CreateLoop(
             chatClient.Object,
             new FakeMcpSessionFactory(proposal),
-            new AgentHostOptions());
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero)));
 
         var result = await loop.RunAsync(
             new AgentChatRequest([new AgentChatMessage("user", "Xin nghỉ 2 ngày từ mai vì ốm.")]),
