@@ -303,6 +303,24 @@ public sealed class PendingAgentActionService(
         if (await repository.GetValidSessionAsync(sid, employeeId, now, cancellationToken) is null)
             throw new UnauthorizedException("The agent session is expired or revoked.");
 
+        var authorization = await authorizationService.GetEffectiveAuthorizationAsync(
+            employeeId,
+            cancellationToken);
+        var action = await repository.GetActionAsync(
+            actionId,
+            employeeId,
+            sid,
+            cancellationToken)
+            ?? throw new NotFoundException("The pending action was not found.");
+        var hasPermission = action.ActionType switch
+        {
+            LeaveCreateAction => authorization.HasScope("leaves.create", "Self"),
+            LeaveCancelAction => authorization.HasScope("leaves.cancel", "Self"),
+            _ => false
+        };
+        if (!hasPermission)
+            throw new ForbiddenException("The assistant does not have permission to record this action result.");
+
         var updated = await repository.SetActionResultAsync(
             actionId,
             employeeId,
