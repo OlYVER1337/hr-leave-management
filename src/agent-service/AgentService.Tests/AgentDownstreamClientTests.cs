@@ -49,9 +49,9 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/employees" => JsonResponse(
-                    $"""[{"id":"{{employeeId}}","code":"Employee001","fullName":"Nguyễn Văn B","email":"b@example.test","role":"Employee","isActive":true,"departmentId":1,"departmentName":"Demo","managerId":null,"managerName":null}]"""),
+                    $$"""[{"id":"{{employeeId}}","code":"Employee001","fullName":"Nguyễn Văn B","email":"b@example.test","role":"Employee","isActive":true,"departmentId":1,"departmentName":"Demo","managerId":null,"managerName":null}]"""),
                 "/api/v1/leave-requests" => JsonResponse(
-                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-07","totalDays":2,"reason":"Nghỉ ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
+                    $$"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-07","totalDays":2,"reason":"Nghỉ ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
@@ -89,14 +89,14 @@ public sealed class AgentDownstreamClientTests
             if (request.RequestUri.AbsolutePath == "/api/v1/employees")
             {
                 return Task.FromResult(pathAndQuery.Contains("search=Nguyen%20Van%20B", StringComparison.Ordinal)
-                    ? JsonResponse($"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyen Van B"}]""")
+                    ? JsonResponse($$"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyen Van B"}]""")
                     : JsonResponse("[]"));
             }
 
             return Task.FromResult(request.RequestUri.AbsolutePath switch
             {
                 "/api/v1/leave-requests" => JsonResponse(
-                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-04","totalDays":1,"reason":"Ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
+                    $$"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-04","endDate":"2026-12-04","totalDays":1,"reason":"Ốm","status":"Pending","createdAtUtc":"2026-12-03T10:00:00Z","balances":[]}]"""),
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             });
@@ -123,7 +123,7 @@ public sealed class AgentDownstreamClientTests
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == "/api/v1/employees"
                 ? JsonResponse(
-                    $"""[{"id":"{{firstId}}","code":"E001","fullName":"Nguyễn Văn B"},{"id":"{{secondId}}","code":"E002","fullName":"Nguyễn Văn B"}]""")
+                    $$"""[{"id":"{{firstId}}","code":"E001","fullName":"Nguyễn Văn B"},{"id":"{{secondId}}","code":"E002","fullName":"Nguyễn Văn B"}]""")
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(httpClient);
