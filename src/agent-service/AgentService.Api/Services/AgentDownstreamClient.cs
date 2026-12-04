@@ -103,6 +103,33 @@ public sealed class AgentDownstreamClient(
         }, AgentHttpRequest.JsonOptions);
     }
 
+    public async Task<string> GetLeaveRequestSummaryAsync(CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthorization(out var authorization))
+            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
+
+        using var request = AgentHttpRequest.Create(
+            HttpMethod.Get,
+            "/api/v1/leave-requests/summary",
+            authorization);
+        var (summary, error) = await SendJsonAsync<AgentLeaveRequestSummary>(
+            AgentHttpClients.Leave, request, cancellationToken);
+        if (error is not null)
+            return ReadErrorMessage(error, "Không thể tra cứu thống kê đơn nghỉ trong phạm vi được cấp. Vui lòng thử lại.");
+        if (summary is null)
+            return Error("invalid_response", "Leave Service không trả về thống kê đơn nghỉ hợp lệ.");
+
+        return JsonSerializer.Serialize(new
+        {
+            status = "ok",
+            readScope = GetPermissionScope("leaves.read"),
+            decisionScope = GetPermissionScope("leaves.decide"),
+            total = summary.Total,
+            pending = summary.Pending,
+            approved = summary.Approved
+        }, AgentHttpRequest.JsonOptions);
+    }
+
     public async Task<string> GetMyLeaveRequestsAsync(
         string? status,
         int limit,
@@ -1046,6 +1073,48 @@ public sealed class AgentDownstreamClient(
                 item.Code, code.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
+    private string GetPermissionScope(string permissionCode)
+    {
+        var permissionJson = httpContextAccessor.HttpContext?.User.FindFirst("perm")?.Value;
+        if (string.IsNullOrWhiteSpace(permissionJson))
+            return "Unknown";
+
+        try
+        {
+            using var document = JsonDocument.Parse(permissionJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                return "Unknown";
+
+            foreach (var grant in document.RootElement.EnumerateArray())
+            {
+                if (grant.ValueKind != JsonValueKind.Object ||
+                    !grant.TryGetProperty("p", out var code) ||
+                    code.ValueKind != JsonValueKind.String ||
+                    !string.Equals(code.GetString(), permissionCode, StringComparison.Ordinal))
+                    continue;
+
+                if (!grant.TryGetProperty("s", out var scopeValues) ||
+                    scopeValues.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                var scopes = scopeValues.EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString()!)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                if (scopes.Contains("All")) return "All";
+                if (scopes.Contains("Team")) return "Team";
+                if (scopes.Contains("Self")) return "Self";
+            }
+
+            return "None";
+        }
+        catch (JsonException)
+        {
+            return "Unknown";
+        }
+    }
+
     private bool TryGetAuthorization(out string authorization)
     {
         authorization = httpContextAccessor.HttpContext?.Request.Headers.Authorization.ToString() ?? string.Empty;
@@ -1155,6 +1224,8 @@ public sealed class AgentDownstreamClient(
         Guid LeaveRequestId,
         string Summary,
         string? Note);
+
+    private sealed record AgentLeaveRequestSummary(int Pending, int? Approved, int? Total);
 
     private sealed record AgentLeaveBalance(
         int LeaveTypeId,
