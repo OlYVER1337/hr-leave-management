@@ -230,7 +230,8 @@ public sealed class AgentDownstreamClient(
                 return windowResult;
 
             var window = TryReadLeaveWindow(windowResult);
-            if (window is null || window.EndDate < startDate || window.WorkingDays <= 0)
+            if (window is null || window.Overlapping is null ||
+                window.EndDate < startDate || window.WorkingDays <= 0)
                 return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
             if (window.Overlapping.Count > 0)
                 return windowResult;
@@ -262,7 +263,11 @@ public sealed class AgentDownstreamClient(
                     allowPastDates: false,
                     cancellationToken);
                 if (!AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
-                    return windowResult;
+                {
+                    var window = TryReadLeaveWindow(windowResult);
+                    if (window?.Overlapping.Count > 0)
+                        return windowResult;
+                }
             }
 
             return validationError;
