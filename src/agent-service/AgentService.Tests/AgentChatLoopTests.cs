@@ -85,7 +85,7 @@ public sealed class AgentChatLoopTests
                 proposalCalls++;
                 Assert.Equal(leaveRequestIdValue, leaveRequestId);
                 Assert.Equal("Đổi kế hoạch", note);
-                return $"""
+                return $$"""
                     {"status":"awaiting_confirmation","actionType":"LEAVE_CANCEL","id":"{{actionId}}","summary":"Hủy đơn nghỉ từ 07/12 đến 08/12","expiresAtUtc":"2026-12-04T10:00:00Z","actionStatus":"Pending"}
                     """;
             },
