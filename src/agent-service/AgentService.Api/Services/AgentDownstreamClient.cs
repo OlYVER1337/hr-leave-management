@@ -1107,13 +1107,13 @@ public sealed class AgentDownstreamClient(
             if (AgentToolResultParser.TryReadToolError(validationError, out var errorCode, out _) &&
                 errorCode == "leave_request_overlap")
             {
-                var windowResult = await CheckDateWindowAsync(
+                var overlapWindowResult = await CheckDateWindowAsync(
                     startDateText, null, endDateText, false, cancellationToken);
-                if (!AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
+                if (!AgentToolResultParser.TryReadToolError(overlapWindowResult, out _, out _))
                 {
-                    var window = TryReadLeaveWindow(windowResult);
-                    if (window is not null && window.Overlapping is { Count: > 0 })
-                        return windowResult;
+                    var overlapWindow = TryReadLeaveWindow(overlapWindowResult);
+                    if (overlapWindow is not null && overlapWindow.Overlapping is { Count: > 0 })
+                        return overlapWindowResult;
                 }
             }
 
