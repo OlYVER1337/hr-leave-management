@@ -42,6 +42,7 @@ internal static class AgentErrorMapper
     {
         "unauthorized" => "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.",
         "forbidden" => "Hệ thống từ chối thao tác này vì tài khoản của bạn không có quyền thực hiện. Vui lòng liên hệ HR nếu cần.",
+        "employee_summary_scope_required" => "Thống kê nhân sự yêu cầu quyền xem nhân viên trong phạm vi Team hoặc All. Tài khoản Employee chỉ có quyền Self; hãy đăng nhập bằng tài khoản Manager để xem nhóm hoặc HR/Auditor để xem toàn hệ thống.",
         "business_rule" => "Số ngày bạn xin vượt số dư còn lại.",
         "no_policy_for_year" => "Chưa có chính sách nghỉ cho năm này.",
         "invalid_leave_request" => "Yêu cầu nghỉ chưa hợp lệ. Vui lòng kiểm tra loại nghỉ, ngày nghỉ và lý do.",
