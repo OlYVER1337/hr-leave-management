@@ -154,8 +154,8 @@ export function ApprovalsPage() {
         </div>
         <div className="toolbar-filters">
           <label className="select-wrap">
-            <span>Sắp xếp</span>
-            <select aria-label="Sắp xếp hộp thư phê duyệt" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
+            <span>Sắp xếp trang</span>
+            <select aria-label="Sắp xếp trang hộp thư phê duyệt" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
               <option value="createdAt">Ngày gửi đơn</option>
               <option value="startDate">Ngày nghỉ</option>
               <option value="employeeName">Tên nhân viên</option>
