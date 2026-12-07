@@ -639,6 +639,7 @@ public sealed class AgentDownstreamClient(
                 item.EndDate,
                 workingDays = item.TotalDays,
                 item.Reason,
+                item.CreatedAtUtc,
                 status
             });
         }
@@ -650,6 +651,59 @@ public sealed class AgentDownstreamClient(
             limit,
             requests
         }, AgentHttpRequest.JsonOptions);
+    }
+
+    public async Task<string> ProposeApproveLatestLeaveRequestAsync(
+        CancellationToken cancellationToken)
+    {
+        var pendingJson = await GetPendingLeaveApprovalsAsync(20, cancellationToken);
+        try
+        {
+            using var document = JsonDocument.Parse(pendingJson);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("status", out var statusElement) ||
+                statusElement.ValueKind != JsonValueKind.String)
+                return Error("invalid_response", "Không thể đọc danh sách đơn chờ duyệt.");
+
+            if (!string.Equals(statusElement.GetString(), "ok", StringComparison.Ordinal))
+                return pendingJson;
+
+            if (!root.TryGetProperty("requests", out var requests) ||
+                requests.ValueKind != JsonValueKind.Array ||
+                requests.GetArrayLength() == 0)
+                return Error("no_pending_leave_requests", "Hiện không có đơn nghỉ nào đang chờ bạn duyệt trong phạm vi quyền.");
+
+            var latest = requests.EnumerateArray()
+                .Select(item =>
+                {
+                    var hasId = item.TryGetProperty("id", out var idElement) &&
+                                idElement.ValueKind == JsonValueKind.String &&
+                                Guid.TryParse(idElement.GetString(), out var id);
+                    var hasCreatedAt = item.TryGetProperty("createdAtUtc", out var createdAtElement) &&
+                                       createdAtElement.TryGetDateTimeOffset(out var createdAt);
+                    return new
+                    {
+                        Id = hasId ? id : Guid.Empty,
+                        CreatedAtUtc = hasCreatedAt ? createdAt : DateTimeOffset.MinValue
+                    };
+                })
+                .Where(item => item.Id != Guid.Empty && item.CreatedAtUtc != DateTimeOffset.MinValue)
+                .OrderByDescending(item => item.CreatedAtUtc)
+                .FirstOrDefault();
+
+            if (latest is null)
+                return Error("invalid_response", "Danh sách đơn chờ duyệt không có mã hoặc thời điểm tạo hợp lệ.");
+
+            return await ProposeLeaveDecisionAsync(
+                latest.Id.ToString("D"),
+                "approve",
+                null,
+                cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return Error("invalid_response", "Không thể đọc danh sách đơn chờ duyệt.");
+        }
     }
 
     public async Task<string> ProposeLeaveDecisionAsync(
@@ -1411,7 +1465,8 @@ public sealed class AgentDownstreamClient(
         DateOnly EndDate,
         decimal TotalDays,
         string Reason,
-        JsonElement Status);
+        JsonElement Status,
+        DateTime CreatedAtUtc);
 
     private sealed record AgentEmployeeSearchResult(Guid Id, string Code, string FullName);
     private sealed record AgentEmployeeLookup(Guid Id, string FullName);
