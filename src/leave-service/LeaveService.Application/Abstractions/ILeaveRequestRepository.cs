@@ -85,7 +85,8 @@ public interface ILeaveRequestRepository
             int page,
             int pageSize,
             CancellationToken cancellationToken = default,
-            Guid? employeeIdFilter = null);
+            Guid? employeeIdFilter = null,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null);
 
     Task<(IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)> Items, int TotalCount)>
         ListPendingPageAsync(
