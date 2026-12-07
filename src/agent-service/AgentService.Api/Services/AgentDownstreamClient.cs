@@ -147,7 +147,7 @@ public sealed class AgentDownstreamClient(
         var (overview, error) = await SendJsonAsync<AgentEmployeeOverviewResponse>(
             AgentHttpClients.Hr, request, cancellationToken);
         if (error is not null)
-            return ReadErrorMessage(error, "Không thể tra cứu thống kê nhân sự trong phạm vi được cấp.");
+            return error;
         if (overview?.Summary is null ||
             overview.Summary.Total < 0 ||
             overview.Summary.Active < 0 ||
