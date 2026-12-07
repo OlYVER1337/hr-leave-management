@@ -6,6 +6,7 @@ import { useAuth } from '../contexts';
 import { useToast } from '../components/ToastProvider';
 import { cancelLeaveRequest, getLeaveRequestDetails, getLeaveRequestsPage, type LeavePageQuery } from '../services/leaveService';
 import { Pagination } from '../components/Pagination';
+import { getEmployeePage } from '../services/hrService';
 import { usePagedBlock } from '../hooks/usePagedBlock';
 import { getApiErrorMessage } from '../services/apiClient';
 import type { LeaveRequest, LeaveRequestHistory, LeaveStatus } from '../types';
@@ -63,6 +64,8 @@ export function LeaveRequestsPage({ all = false }: { all?: boolean }) {
   const [type, setType] = useState('All');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [sortBy, setSortBy] = useState<'createdAt' | 'startDate' | 'employeeName' | 'employeeCode'>('createdAt');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [refreshToken, setRefreshToken] = useState(0);
   const [selectedRequest, setSelectedRequest] = useState<LeaveRequest | null>(null);
@@ -86,19 +89,32 @@ export function LeaveRequestsPage({ all = false }: { all?: boolean }) {
     status: status === 'All' ? undefined : status,
     typeCode: type === 'All' ? undefined : type,
     mineOnly,
+    showEmployeeColumn,
   });
   const loadBlock = useCallback(
     (requestPage: number, requestPageSize: number) => {
       if (!user) return Promise.resolve({ items: [], totalCount: 0 });
-      const query: LeavePageQuery = {
-        page: requestPage,
-        pageSize: requestPageSize,
-        search: debouncedSearch || undefined,
-        status: status === 'All' ? undefined : status,
-        typeCode: type === 'All' ? undefined : type,
-        mineOnly,
+      const load = async () => {
+        const employeeMatches = showEmployeeColumn && debouncedSearch.trim()
+          ? await getEmployeePage({
+              page: 1,
+              pageSize: 100,
+              search: debouncedSearch.trim(),
+            })
+          : null;
+        const employeeIds = employeeMatches?.items.map((employee) => employee.id);
+        const query: LeavePageQuery = {
+          page: requestPage,
+          pageSize: requestPageSize,
+          search: employeeIds?.length ? undefined : debouncedSearch || undefined,
+          status: status === 'All' ? undefined : status,
+          typeCode: type === 'All' ? undefined : type,
+          mineOnly,
+          employeeIds: employeeIds?.length ? employeeIds : undefined,
+        };
+        return getLeaveRequestsPage(user, query);
       };
-      return getLeaveRequestsPage(user, query);
+      return load();
     },
     [user, queryKey],
   );
@@ -117,7 +133,18 @@ export function LeaveRequestsPage({ all = false }: { all?: boolean }) {
   const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
   const currentPage = Math.min(page, pageCount);
   const source = pageRequests;
-  const filtered = pageRequests;
+  const sortCollator = new Intl.Collator('vi', { sensitivity: 'base', numeric: true });
+  const sortedRequests = [...pageRequests].sort((left, right) => {
+    const comparison = sortBy === 'employeeName'
+      ? sortCollator.compare(left.employeeName, right.employeeName)
+      : sortBy === 'employeeCode'
+        ? sortCollator.compare(left.employeeCode, right.employeeCode)
+        : sortBy === 'startDate'
+          ? left.startDate.localeCompare(right.startDate)
+          : left.createdAt.localeCompare(right.createdAt);
+    return comparison * (sortDirection === 'asc' ? 1 : -1) || left.id.localeCompare(right.id);
+  });
+  const filtered = sortedRequests;
   const firstVisible = totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const lastVisible = Math.min(currentPage * pageSize, totalCount);
   useEffect(() => {
@@ -193,7 +220,7 @@ export function LeaveRequestsPage({ all = false }: { all?: boolean }) {
     <div className="page-summary-row"><div className="summary-metric"><span>Tổng số đơn</span><strong>{totalCount}</strong></div><div className="summary-metric"><span>Đang hiển thị ở trang này</span><strong>{source.length}</strong></div><div className="summary-metric"><span>Chờ duyệt ở trang này</span><strong>{source.filter((item) => item.status === 'Pending').length}</strong></div><div className="summary-metric"><span>Đã xử lý ở trang này</span><strong>{source.filter((item) => item.status !== 'Pending').length}</strong></div></div>
     {error && <div className="inline-alert alert-warning">{error}</div>}
     <section className="panel page-table-panel">
-      <div className="table-toolbar"><div className="search-field"><Search size={17} /><input aria-label="Tìm đơn nghỉ phép" placeholder="Tìm theo mã đơn hoặc lý do..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div><div className="toolbar-filters"><label className="select-wrap"><Filter size={15} /><select aria-label="Lọc theo trạng thái" value={status} onChange={(event) => { setStatus(event.target.value as 'All' | LeaveStatus); setPage(1); }}><option value="All">Tất cả trạng thái</option><option value="Pending">Chờ duyệt</option><option value="Approved">Đã duyệt</option><option value="Rejected">Bị từ chối</option><option value="Cancelled">Đã hủy</option></select><ChevronDown size={14} /></label><label className="select-wrap"><select aria-label="Lọc theo loại nghỉ" value={type} onChange={(event) => { setType(event.target.value); setPage(1); }}><option value="All">Tất cả loại nghỉ</option><option value="ANNUAL">Nghỉ phép năm</option><option value="SICK">Nghỉ ốm</option><option value="UNPAID">Nghỉ không lương</option></select><ChevronDown size={14} /></label></div></div>
+      <div className="table-toolbar"><div className="search-field"><Search size={17} /><input aria-label="Tìm đơn nghỉ phép" placeholder="Tìm tên, mã nhân viên, mã đơn hoặc lý do..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div><div className="toolbar-filters"><label className="select-wrap"><span>Sắp xếp trang</span><select aria-label="Sắp xếp trang danh sách đơn nghỉ" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="createdAt">Ngày gửi đơn</option><option value="startDate">Ngày nghỉ</option><option value="employeeName">Tên nhân viên</option><option value="employeeCode">Mã nhân viên</option></select><ChevronDown size={14} /></label><label className="select-wrap"><select aria-label="Thứ tự sắp xếp danh sách đơn nghỉ" value={sortDirection} onChange={(event) => setSortDirection(event.target.value as typeof sortDirection)}><option value="asc">Tăng dần</option><option value="desc">Giảm dần</option></select><ChevronDown size={14} /></label><label className="select-wrap"><Filter size={15} /><select aria-label="Lọc theo trạng thái" value={status} onChange={(event) => { setStatus(event.target.value as 'All' | LeaveStatus); setPage(1); }}><option value="All">Tất cả trạng thái</option><option value="Pending">Chờ duyệt</option><option value="Approved">Đã duyệt</option><option value="Rejected">Bị từ chối</option><option value="Cancelled">Đã hủy</option></select><ChevronDown size={14} /></label><label className="select-wrap"><select aria-label="Lọc theo loại nghỉ" value={type} onChange={(event) => { setType(event.target.value); setPage(1); }}><option value="All">Tất cả loại nghỉ</option><option value="ANNUAL">Nghỉ phép năm</option><option value="SICK">Nghỉ ốm</option><option value="UNPAID">Nghỉ không lương</option></select><ChevronDown size={14} /></label></div></div>
       {loading ? <div className="table-loading"><span /> Đang tải danh sách đơn…</div> : filtered.length === 0 ? <EmptyState title="Không tìm thấy đơn nghỉ" description="Thử đổi bộ lọc hoặc tạo yêu cầu nghỉ phép mới." /> : <div className="table-scroll"><table className="data-table requests-table"><thead><tr><th>Mã đơn</th>{showEmployeeColumn && <th>Nhân viên</th>}<th>Loại nghỉ</th><th>Thời gian</th><th>Số ngày</th><th>Người duyệt</th><th>Trạng thái</th><th /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><div className="request-id-cell"><strong>{item.id}</strong><small>Gửi ngày {formatDate(item.createdAt.slice(0, 10))}</small></div></td>{showEmployeeColumn && <td><div className="person-cell"><Avatar name={item.employeeName} size="sm" /><div><strong>{item.employeeName}</strong><small>{item.employeeCode} · {item.departmentName}</small></div></div></td>}<td><span className="leave-type-cell"><span className={`leave-type-dot ${item.typeCode.toLowerCase()}`} />{item.typeName}</span></td><td><div className="date-range-cell">{formatDate(item.startDate)}<span>—</span>{formatDate(item.endDate)}</div></td><td><strong>{item.days}</strong> ngày</td><td>{item.approverName || '—'}</td><td><StatusBadge status={item.status} /></td><td><div className="row-actions">{hasPermission(user?.permissions, 'leaves.cancel', ['Self']) && item.status === 'Pending' && item.employeeId === user?.id && <button className="icon-button danger-icon" title="Hủy đơn" aria-label="Hủy đơn" onClick={() => void onCancel(item)}><XCircle size={17} /></button>}<button className="icon-button" title="Xem chi tiết đơn" aria-label={`Xem chi tiết ${item.id}`} onClick={() => openRequestDetails(item)}><Eye size={17} /></button></div></td></tr>)}</tbody></table></div>}
       <div className="table-footer">
         <span>Đang hiển thị <strong>{firstVisible}–{lastVisible}</strong> / <strong>{totalCount}</strong> đơn</span>
