@@ -138,7 +138,14 @@ public sealed class AgentDownstreamClient(
 
         var employeeReadScope = GetPermissionScope("employees.read");
         if (employeeReadScope is not ("Team" or "All"))
-            return Error("forbidden", "Chỉ tài khoản có phạm vi employees.read Team hoặc All mới được xem thống kê nhân sự.");
+        {
+            logger.LogInformation(
+                "Employee summary access denied before HR request: employees.read scope={EmployeeReadScope}.",
+                employeeReadScope);
+            return Error(
+                "employee_summary_scope_required",
+                "Thống kê nhân sự yêu cầu quyền employees.read phạm vi Team hoặc All. Tài khoản hiện tại chỉ có thể xem hồ sơ cá nhân.");
+        }
 
         using var request = AgentHttpRequest.Create(
             HttpMethod.Get,
@@ -147,7 +154,12 @@ public sealed class AgentDownstreamClient(
         var (overview, error) = await SendJsonAsync<AgentEmployeeOverviewResponse>(
             AgentHttpClients.Hr, request, cancellationToken);
         if (error is not null)
+        {
+            logger.LogWarning(
+                "Employee summary request was rejected by HR or failed downstream: error={Error}.",
+                AgentToolResultParser.DescribePayloadShape(error));
             return error;
+        }
         if (overview?.Summary is null ||
             overview.Summary.Total < 0 ||
             overview.Summary.Active < 0 ||
