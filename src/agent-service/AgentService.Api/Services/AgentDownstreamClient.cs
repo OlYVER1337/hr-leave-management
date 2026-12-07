@@ -131,6 +131,42 @@ public sealed class AgentDownstreamClient(
         }, AgentHttpRequest.JsonOptions);
     }
 
+    public async Task<string> GetEmployeeSummaryAsync(CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthorization(out var authorization))
+            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
+
+        var employeeReadScope = GetPermissionScope("employees.read");
+        if (employeeReadScope is not ("Team" or "All"))
+            return Error("forbidden", "Chỉ tài khoản có phạm vi employees.read Team hoặc All mới được xem thống kê nhân sự.");
+
+        using var request = AgentHttpRequest.Create(
+            HttpMethod.Get,
+            "/api/v1/employees/overview?page=1&pageSize=1",
+            authorization);
+        var (overview, error) = await SendJsonAsync<AgentEmployeeOverviewResponse>(
+            AgentHttpClients.Hr, request, cancellationToken);
+        if (error is not null)
+            return ReadErrorMessage(error, "Không thể tra cứu thống kê nhân sự trong phạm vi được cấp.");
+        if (overview?.Summary is null ||
+            overview.Summary.Total < 0 ||
+            overview.Summary.Active < 0 ||
+            overview.Summary.Active > overview.Summary.Total ||
+            overview.Summary.Managers < 0 ||
+            overview.Summary.Managers > overview.Summary.Active)
+            return Error("invalid_response", "HR Service không trả về thống kê nhân sự hợp lệ.");
+
+        return JsonSerializer.Serialize(new
+        {
+            status = "ok",
+            scope = employeeReadScope,
+            total = overview.Summary.Total,
+            active = overview.Summary.Active,
+            inactive = overview.Summary.Total - overview.Summary.Active,
+            activeManagers = overview.Summary.Managers
+        }, AgentHttpRequest.JsonOptions);
+    }
+
     public async Task<string> SearchEmployeeInformationAsync(
         string employeeQuery,
         CancellationToken cancellationToken)
@@ -1544,6 +1580,8 @@ public sealed class AgentDownstreamClient(
 
     private sealed record AgentEmployeeSearchResult(Guid Id, string Code, string FullName);
     private sealed record AgentEmployeeInformation(Guid Id, string Code, string FullName, string Email, string Role, DateOnly HireDate, bool IsActive, int DepartmentId, string DepartmentName, Guid? ManagerId, string? ManagerName);
+    private sealed record AgentEmployeeOverviewResponse(AgentEmployeeSummary? Summary);
+    private sealed record AgentEmployeeSummary(int Total, int Active, int Managers);
     private sealed record AgentEmployeeLookup(Guid Id, string FullName);
 
     private sealed record CreatePendingLeaveDecisionActionRequest(
