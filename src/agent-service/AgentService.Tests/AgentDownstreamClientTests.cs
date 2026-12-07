@@ -139,7 +139,8 @@ public sealed class AgentDownstreamClientTests
         using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
 
         Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
-        Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
+        Assert.Equal("employee_summary_scope_required", result.RootElement.GetProperty("code").GetString());
+        Assert.Contains("phạm vi Team hoặc All", result.RootElement.GetProperty("message").GetString());
         Assert.Empty(handler.RequestedPathAndQueries);
     }
 
