@@ -314,7 +314,7 @@ public sealed class AgentDownstreamClient(
         if (typesError is not null)
             return ReadErrorMessage(typesError, "Không thể xác định loại nghỉ của các đơn.");
 
-        var leaveTypeNames = resolvedLeaveTypeNames!;
+        var leaveTypeNames = resolvedLeaveTypeNames;
 
         var formattedRequests = new List<object>(requests.Length);
         foreach (var item in requests)
@@ -1258,7 +1258,7 @@ public sealed class AgentDownstreamClient(
             cancellationToken);
     }
 
-    private async Task<(Dictionary<int, string>? Names, string? Error)> GetLeaveTypeNamesAsync(
+    private async Task<(Dictionary<int, string> Names, string? Error)> GetLeaveTypeNamesAsync(
         IEnumerable<int> leaveTypeIds,
         string authorization,
         CancellationToken cancellationToken,
@@ -1267,13 +1267,13 @@ public sealed class AgentDownstreamClient(
     {
         var ids = leaveTypeIds.Distinct().ToArray();
         if (ids.Length == 0)
-            return ([], null);
+            return (new Dictionary<int, string>(), null);
 
         if (knownTypes is null)
         {
             var (activeTypes, error) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
             if (error is not null)
-                return (null, error);
+                return (new Dictionary<int, string>(), error);
             knownTypes = activeTypes ?? [];
         }
 
@@ -1285,9 +1285,9 @@ public sealed class AgentDownstreamClient(
 
             var (leaveType, error) = await GetLeaveTypeByIdAsync(id, authorization, cancellationToken);
             if (error is not null)
-                return (null, error);
+                return (new Dictionary<int, string>(), error);
             if (leaveType is null || leaveType.Id != id || string.IsNullOrWhiteSpace(leaveType.Name))
-                return (null, Error("invalid_response", missingTypeMessage));
+                return (new Dictionary<int, string>(), Error("invalid_response", missingTypeMessage));
 
             names[id] = leaveType.Name;
         }
