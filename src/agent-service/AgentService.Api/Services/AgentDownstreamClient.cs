@@ -131,6 +131,82 @@ public sealed class AgentDownstreamClient(
         }, AgentHttpRequest.JsonOptions);
     }
 
+    public async Task<string> SearchEmployeeInformationAsync(
+        string employeeQuery,
+        CancellationToken cancellationToken)
+    {
+        var query = employeeQuery?.Trim();
+        if (string.IsNullOrWhiteSpace(query) || query.Length < 2 || query.Length > 100)
+            return Error("invalid_employee_query", "Hãy nhập ít nhất 2 ký tự tên hoặc mã nhân viên.");
+
+        if (!TryGetAuthorization(out var authorization))
+            return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
+
+        var employeeReadScope = GetPermissionScope("employees.read");
+        if (employeeReadScope is not ("Team" or "All"))
+            return Error("forbidden", "Chỉ tài khoản có phạm vi employees.read Team hoặc All mới được tra cứu thông tin nhân viên.");
+
+        AgentEmployeeInformation[] matches = [];
+        foreach (var searchTerm in new[] { query, RemoveSearchDiacritics(query) }.Distinct(StringComparer.Ordinal))
+        {
+            using var employeeRequest = AgentHttpRequest.Create(
+                HttpMethod.Get,
+                $"/api/v1/employees?page=1&pageSize=100&search={Uri.EscapeDataString(searchTerm)}&sortBy=fullName&sortDirection=asc",
+                authorization);
+            var (employeeMatches, employeeError) = await SendJsonAsync<AgentEmployeeInformation[]>(
+                AgentHttpClients.Hr, employeeRequest, cancellationToken);
+            if (employeeError is not null)
+                return ReadErrorMessage(employeeError, "Không thể tra cứu nhân viên trong phạm vi quyền hiện tại.");
+
+            matches = employeeMatches ?? [];
+            if (matches.Length > 0)
+                break;
+        }
+
+        if (matches.Length == 0)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "not_found",
+                message = $"Không tìm thấy nhân viên phù hợp với '{query}' trong phạm vi được phép."
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        var normalizedQuery = RemoveSearchDiacritics(query);
+        var exactMatches = matches.Where(item =>
+            string.Equals(RemoveSearchDiacritics(item.FullName), normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.Code, query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var employee = exactMatches.Length == 1
+            ? exactMatches[0]
+            : exactMatches.Length == 0 && matches.Length == 1 ? matches[0] : null;
+
+        if (employee is null)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "ambiguous",
+                message = "Có nhiều nhân viên phù hợp. Hãy yêu cầu người dùng chọn đúng nhân viên bằng mã nhân viên.",
+                candidates = matches.Take(10).Select(item => new { item.FullName, item.Code })
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            status = "ok",
+            employee = new
+            {
+                employee.Code,
+                employee.FullName,
+                employee.Email,
+                employee.Role,
+                employee.HireDate,
+                employee.IsActive,
+                employee.DepartmentName,
+                employee.ManagerName
+            }
+        }, AgentHttpRequest.JsonOptions);
+    }
+
     public async Task<string> SearchEmployeeLeaveRequestsAsync(
         string employeeQuery,
         string? status,
@@ -1467,6 +1543,7 @@ public sealed class AgentDownstreamClient(
         DateTime CreatedAtUtc);
 
     private sealed record AgentEmployeeSearchResult(Guid Id, string Code, string FullName);
+    private sealed record AgentEmployeeInformation(Guid Id, string Code, string FullName, string Email, string Role, DateOnly HireDate, bool IsActive, int DepartmentId, string DepartmentName, Guid? ManagerId, string? ManagerName);
     private sealed record AgentEmployeeLookup(Guid Id, string FullName);
 
     private sealed record CreatePendingLeaveDecisionActionRequest(
