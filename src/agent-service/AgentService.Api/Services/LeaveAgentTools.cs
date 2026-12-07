@@ -76,6 +76,15 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.ProposeLeaveDecisionAsync(leaveRequestId, decision, note, cancellationToken);
 
+    [McpServerTool(Name = "get_employee_summary")]
+    [Description(
+        "Tra cứu thống kê nhân sự trong phạm vi employees.read Team hoặc All bằng API HR overview hiện có. " +
+        "Kết quả gồm tổng số nhân viên, số đang hoạt động, số ngừng hoạt động và số quản lý đang hoạt động. " +
+        "HR chỉ được gọi là thống kê toàn hệ thống khi scope là All; Manager chỉ được thống kê trong phạm vi Team do backend HR xác định. " +
+        "Không suy luận số lượng theo vai trò hoặc phòng ban vì summary hiện tại không cung cấp các phân tổ đó. Chỉ đọc dữ liệu.")]
+    public Task<string> GetEmployeeSummary(CancellationToken cancellationToken = default) =>
+        downstreamClient.GetEmployeeSummaryAsync(cancellationToken);
+
     [McpServerTool(Name = "search_employee_information")]
     [Description(
         "Tra cứu hồ sơ nhân viên theo họ tên hoặc mã nhân viên. Chỉ dùng cho người có employees.read scope Team hoặc All; HR thường có All, Manager chỉ có Team nếu được cấp. Backend HR vẫn kiểm tra quyền và chỉ trả nhân viên trong phạm vi được phép. " +
