@@ -601,8 +601,8 @@ public sealed class AgentChatLoopTests
                 var prompt = Assert.Single(messages, message => message.Role == ChatRole.System).Text;
                 Assert.Contains("Nghỉ ốm (SICK) không được xem như nghỉ không lương", prompt);
                 Assert.Contains("bắt buộc gọi get_my_balances cho năm hiện tại", prompt);
-                Assert.Contains("Cụm từ chung như", prompt);
-                Assert.Contains("chọn đơn đầu tiên phù hợp", prompt);
+                Assert.Contains("“nghỉ phép” hoặc “đơn nghỉ phép” biểu thị loại ANNUAL", prompt);
+                Assert.Contains("propose_approve_latest_leave_request", prompt);
                 Assert.Contains(options.Tools!.OfType<AIFunction>(), tool => tool.Name == "get_my_balances");
                 return Task.FromResult(new ChatResponse(CreateToolCall(
                     "sick-balance",
