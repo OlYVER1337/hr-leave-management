@@ -48,7 +48,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [Description(
         "Tra cứu các đơn đang chờ duyệt trong phạm vi quyền leaves.decide:Team hoặc All của người đang đăng nhập. " +
         "Dùng khi người dùng hỏi đơn nào cần duyệt hoặc muốn xem inbox phê duyệt. " +
-        "Trả về tối đa 20 đơn mới nhất với người gửi, loại nghỉ, khoảng ngày, số ngày và lý do; mã đơn chỉ dùng nội bộ để gọi công cụ quyết định. " +
+        "Trả về tối đa 20 đơn mới nhất theo thứ tự mới nhất trước; khi người dùng yêu cầu duyệt đơn mới nhất, đơn đầu tiên là ứng viên mới nhất trong phạm vi quyền. Kết quả gồm người gửi, loại nghỉ, khoảng ngày, số ngày và lý do; mã đơn chỉ dùng nội bộ để gọi công cụ quyết định. " +
         "Chỉ đọc dữ liệu, không duyệt hoặc từ chối đơn.")]
     public Task<string> GetPendingLeaveApprovals(
         [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
@@ -71,6 +71,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [McpServerTool(Name = "search_employee_leave_requests")]
     [Description(
         "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ trong phạm vi quyền hiện tại. " +
+        "Cách nói chung như 'đơn nghỉ' hoặc 'đơn nghỉ phép' không mặc định là ANNUAL; chỉ truyền leaveTypeCode khi người dùng nói rõ loại nghỉ, nếu không hãy để trống để lấy mọi loại. " +
         "BẮT BUỘC có ít nhất một bộ lọc trước khi truy vấn: trạng thái Pending/Approved/Rejected/Cancelled, loại nghỉ ANNUAL/SICK/UNPAID hoặc khoảng ngày fromDate/toDate (phải truyền cả hai ngày). " +
         "Nếu người dùng chỉ nêu tên nhân viên mà chưa có bộ lọc, không gọi tool; hỏi họ chọn tiêu chí trước. Mỗi lượt mặc định tối đa 10 đơn, tuyệt đối không lấy toàn bộ danh sách. " +
         "Kết quả gồm totalCount và mayHaveMore để biết còn dữ liệu cần thu hẹp bộ lọc. " +
