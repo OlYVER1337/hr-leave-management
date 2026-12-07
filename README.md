@@ -1,10 +1,10 @@
 # HR Leave Management
 
-Hệ thống quản lý nhân sự và nghỉ phép, được xây dựng theo kiến trúc Clean Architecture với hai backend .NET, frontend React và các dịch vụ hạ tầng chạy bằng Docker Compose.
+Hệ thống quản lý nhân sự và nghỉ phép, được xây dựng theo kiến trúc Clean Architecture với ba backend .NET (HR, Leave và Agent), frontend React và các dịch vụ hạ tầng chạy bằng Docker Compose.
 
 ## Trạng thái triển khai hiện tại
 
-**Code baseline sau PR #29:** master đã tích hợp [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27) (Manager Role Assignment UI) và [PR #29](https://github.com/OlYVER1337/hr-leave-management/pull/29) (Calendar read optimization và Workforce benchmark). PR #27 có merge commit `7b2d876fa091bdf60c387a94b9b429b322aaf597`; PR #29 có merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Đây là trạng thái source trên Git, không phải xác nhận triển khai production.
+**Baseline HR/Leave:** master đã tích hợp [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27) (Manager Role Assignment UI) và [PR #29](https://github.com/OlYVER1337/hr-leave-management/pull/29) (Calendar read optimization và Workforce benchmark). PR #27 có merge commit `7b2d876fa091bdf60c387a94b9b429b322aaf597`; PR #29 có merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Nhánh `fix/agent-leave-conversation-flow` mở rộng baseline bằng Agent Service và giao diện trợ lý; phần Agent trong tài liệu as-built được đối chiếu theo nhánh này. Đây là trạng thái source trên Git, không phải xác nhận triển khai production.
 
 Backend HR/Leave sử dụng Dynamic RBAC: HR_DB quản lý Roles, Permissions, UserRoles, scope rules và audit log; login/refresh tính lại quyền hiệu lực rồi phát JWT với `authz_v=1` và claim `perm`. Các scope đang thực thi là Self, Team, All; Department có trong schema nhưng chưa có bộ lọc nghiệp vụ.
 
@@ -13,6 +13,8 @@ React dùng permission/scope từ JWT để điều khiển menu, route guard v�
 Employees/direct reports đã dùng chung API `GET /api/v1/employees?directReportsOnly=true` qua PR #19; phân trang bốn màn hình Employees, Manager Team, Leave Requests và Approvals đã được nghiệm thu qua PR #20/#21. PR #29 tối ưu truy vấn Calendar bằng DTO projection gọn, bổ sung index và chuẩn hóa fixture/metadata của Workforce benchmark.
 
 Leave Service lưu requests, balances, yearly allocations và histories trong Leave_DB. Nhân viên có thể khởi tạo/đồng bộ balance theo HR catalog authoritative; request lưu PolicyVersionId và PolicyDaysAtCreation. Entitled được tính bằng `max(PolicyDays, Used + Pending)` để giữ usage lịch sử khi quota giảm. Chưa có API HR bulk reconciliation cho toàn bộ nhân viên. Lịch sử thao tác được trả kèm response của `GET /api/v1/leave-requests/{id}`; không có endpoint history riêng.
+
+Agent Service là backend thứ ba, dùng Gemini và MCP Stateless để cung cấp 18 tool nghiệp vụ HR/Leave. Agent hỗ trợ tra cứu số dư, đơn nghỉ/lịch sử, nhân viên, thống kê, chính sách, lịch và inbox phê duyệt; thao tác tạo/hủy/duyệt/từ chối dùng PendingAgentAction và chỉ thực thi sau khi người dùng xác nhận trên thẻ. Agent không sở hữu database riêng: HR_DB lưu AgentSessions/PendingAgentActions, Leave_DB tiếp tục sở hữu dữ liệu nghỉ phép.
 
 **Bằng chứng gần nhất đã ghi nhận:**
 - Leave Service sau thay đổi Calendar: **140/140 tests passed**, 0 failed/0 skipped; chạy trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`.
@@ -56,7 +58,7 @@ Dành cho lần chạy đầu trên máy local. Docker Compose mặc định bui
    notepad .env
    ~~~
 
-3. Trong `.env`, đặt `SA_PASSWORD` và `JWT_KEY` riêng. Với database mới, bật `INITIAL_HR_ENABLED=true` và điền thông tin HR. Để thực hành đủ ba vai trò, bật `DEMO_DATA_ENABLED=true` rồi điền email/mật khẩu riêng cho Manager và Employee. Giữ `VITE_DEMO_MODE=false`.
+3. Trong `.env`, đặt `SA_PASSWORD` và `JWT_KEY` riêng. Với database mới, bật `INITIAL_HR_ENABLED=true` và điền thông tin HR. Để thực hành đủ ba vai trò, bật `DEMO_DATA_ENABLED=true` rồi điền email/mật khẩu riêng cho Manager và Employee. Giữ `VITE_DEMO_MODE=false`. Bắt buộc khai báo `GEMINI_API_KEY` để Agent Service khởi động; `GEMINI_MODEL` mặc định là `gemini-3.1-flash-lite`. Agent gửi hội thoại và dữ liệu tool cần thiết tới Gemini Developer API; với Google AI Studio Free Tier, chỉ dùng dữ liệu giả/test theo điều khoản nhà cung cấp, không gửi dữ liệu nhân viên thật.
 
 4. Build và khởi chạy:
 
@@ -70,6 +72,7 @@ Dành cho lần chạy đầu trên máy local. Docker Compose mặc định bui
    ~~~powershell
    Invoke-RestMethod http://localhost:8081/health
    Invoke-RestMethod http://localhost:8082/health
+   Invoke-RestMethod http://localhost:8083/health/ready
    ~~~
 
 6. Mở [http://localhost:3000](http://localhost:3000). Đăng nhập bằng thông tin HR/Manager/Employee đã đặt trong `.env`.
@@ -85,6 +88,7 @@ Dành cho lần chạy đầu trên máy local. Docker Compose mặc định bui
 | Frontend | React, TypeScript, Vite, Axios | Giao diện quản trị và gửi HTTP request đến API |
 | Backend HR | ASP.NET Core / .NET 10 | Đăng nhập, JWT, nhân viên, phòng ban và danh mục nhân sự |
 | Backend nghỉ phép | ASP.NET Core / .NET 10 | Đơn nghỉ phép, phê duyệt, số dư và lịch sử nghỉ phép |
+| Backend Agent | ASP.NET Core / .NET 10, Model Context Protocol, Google GenAI | Hội thoại AI, 18 tool HR/Leave, đề xuất thao tác có xác nhận |
 | ORM | Entity Framework Core | Truy vấn và lưu dữ liệu SQL Server |
 | Database | Microsoft SQL Server 2022 | Lưu dữ liệu nghiệp vụ chính |
 | Cache | Redis 7 | Cache dữ liệu danh mục để giảm truy vấn lặp lại |
@@ -114,6 +118,7 @@ hr-leave-management/
 │   ├── testing/            # Kết quả test, chẩn đoán và demo
 │   └── planning/           # Backlog
 ├── src/
+│   ├── agent-service/      # Gemini Agent host, MCP tools và execution
 │   ├── hr-service/
 │   │   ├── HrService.Api/
 │   │   ├── HrService.Application/
@@ -251,7 +256,7 @@ docker compose ps
 Xem log các service:
 
 ```bash
-docker compose logs -f sqlserver redis hr-service leave-service web
+docker compose logs -f sqlserver redis hr-service leave-service agent-service web
 ```
 
 Đợi các container ở trạng thái chạy/healthy và các backend hoàn tất khởi tạo database/migrations trước khi đăng nhập. Dừng theo dõi log bằng `Ctrl+C`; thao tác này không dừng container.
@@ -297,6 +302,8 @@ Nếu ứng dụng vẫn hiển thị nhãn **Demo mode**, frontend đang đư�
 | HR Swagger UI | http://localhost:8081/swagger | Giao diện khám phá và gửi thử request HR API khi Development |
 | HR OpenAPI JSON | http://localhost:8081/openapi/v1.json | Đặc tả OpenAPI của HR khi Development |
 | Leave Service | http://localhost:8082 | API nghỉ phép được expose ra máy host |
+| Agent Service | http://localhost:8083 | Agent chat, execute và MCP endpoint |
+| Agent readiness | http://localhost:8083/health/ready | Kiểm tra Agent Service ready |
 | Leave health | http://localhost:8082/health | Kiểm tra trạng thái Leave Service |
 | Leave Swagger UI | http://localhost:8082/swagger | Giao diện khám phá và gửi thử request Leave API khi Development |
 | Leave OpenAPI JSON | http://localhost:8082/openapi/v1.json | Đặc tả OpenAPI của Leave khi Development |
@@ -314,7 +321,7 @@ Khi `ASPNETCORE_ENVIRONMENT=Development`, mở:
 
 Dùng Swagger UI để xem route/schema và gửi thử API. Với endpoint cần xác thực, gọi HR `POST /api/v1/auth/login` trước; lấy access token trong response rồi nhập vào nút **Authorize** của Swagger UI theo dạng Bearer token. Refresh token được lưu trong HttpOnly cookie; không sao chép cookie này vào tài liệu hoặc Git.
 
-OpenAPI JSON tương ứng là `/openapi/v1.json` trên từng service.
+OpenAPI JSON của HR/Leave là `/openapi/v1.json` trên từng service. Agent Service hiện không có Swagger UI riêng; health endpoint là `http://localhost:8083/health/ready`, MCP chạy tại `http://localhost:8083/mcp`, còn Web gọi Agent qua Nginx path `/agent-api`.
 
 Endpoint đăng nhập HR:
 
