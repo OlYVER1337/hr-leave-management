@@ -1,6 +1,6 @@
 # Tài liệu bàn giao hệ thống HR Leave Management
 
-*Cập nhật: 04/12/2026*
+*Cập nhật: 07/12/2026*
 
 Tài liệu dành cho người tiếp nhận source, dựng môi trường, kiểm thử, demo và kiểm tra giới hạn trước khi nghiệm thu. Nội dung tách biệt **tính năng đã có**, **bằng chứng đã chạy** và **việc chưa được xác minh**.
 
@@ -72,11 +72,13 @@ Chạy PowerShell:
 ~~~powershell
 git clone https://github.com/OlYVER1337/hr-leave-management.git
 Set-Location .\hr-leave-management
+git switch fix/agent-leave-conversation-flow
+git pull --ff-only origin fix/agent-leave-conversation-flow
 Copy-Item .env.example .env
 notepad .env
 ~~~
 
-Trong file .env, cấu hình:
+Trong file `.env`, cấu hình. `GEMINI_API_KEY` là bắt buộc để Agent Service khởi động; chỉ dùng dữ liệu giả/test nếu key thuộc Google AI Studio Free Tier:
 
 | Biến | Cách cấu hình |
 |---|---|
@@ -517,20 +519,20 @@ Không đánh dấu checklist hoàn tất chỉ dựa trên tài liệu hoặc k
 
 Đây là bước nghiệm thu cuối đang được người triển khai thực hiện. Tất cả ô bên dưới phải được tick sau khi chạy trên máy/thư mục và database mới; kết quả cũ của `hrbench` không thay thế cho lần chạy này.
 
-### 16.1. Clone master và tạo cấu hình riêng
+### 16.1. Clone nhánh Agent và tạo cấu hình riêng
 
 ~~~powershell
 git clone https://github.com/OlYVER1337/hr-leave-management.git
 Set-Location .\hr-leave-management
-git switch master
-git pull --ff-only origin master
+git switch fix/agent-leave-conversation-flow
+git pull --ff-only origin fix/agent-leave-conversation-flow
 git rev-parse HEAD
 
 Copy-Item .env.example .env
 notepad .env
 ~~~
 
-Trong `.env`, đặt mật khẩu SQL Server và `JWT_KEY` riêng đủ mạnh. Bật `INITIAL_HR_ENABLED=true` và khai báo HR admin local. Để demo đủ ba vai trò, bật `DEMO_DATA_ENABLED=true`, đặt credentials riêng cho Manager/Employee và giữ `VITE_DEMO_MODE=false`. Không dùng mật khẩu mẫu trong môi trường thật và không commit `.env`.
+Trong `.env`, đặt mật khẩu SQL Server và `JWT_KEY` riêng đủ mạnh. Khai báo `GEMINI_API_KEY` để Agent Service khởi động; có thể dùng `GEMINI_MODEL=gemini-3.1-flash-lite` mặc định. Bật `INITIAL_HR_ENABLED=true` và khai báo HR admin local. Để demo đủ ba vai trò, bật `DEMO_DATA_ENABLED=true`, đặt credentials riêng cho Manager/Employee và giữ `VITE_DEMO_MODE=false`. Không dùng mật khẩu mẫu trong môi trường thật và không commit `.env`.
 
 ### 16.2. Dựng stack sạch
 
