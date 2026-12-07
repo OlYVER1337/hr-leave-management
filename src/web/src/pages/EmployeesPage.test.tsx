@@ -271,6 +271,23 @@ describe('EmployeesPage filtering, sorting and pagination', () => {
     expect(within(roleSelect).getByRole('option', { name: 'Quản lý' })).toBeInTheDocument();
   });
 
+  it('hides direct-manager assignment for Manager profiles', async () => {
+    const user = userEvent.setup();
+    render(<EmployeesPage />);
+
+    await screen.findByText('Nhân viên 01');
+    await user.click(screen.getByRole('button', { name: 'Thêm nhân viên' }));
+
+    expect(screen.getByLabelText('Quản lý trực tiếp')).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Phân loại hồ sơ *' }),
+      'Manager',
+    );
+
+    expect(screen.queryByLabelText('Quản lý trực tiếp')).not.toBeInTheDocument();
+    expect(screen.getByText(/Chỉ hồ sơ Nhân viên mới được phân công quản lý trực tiếp/)).toBeInTheDocument();
+  });
+
   it('shows role management only for active Manager profiles when the caller has roles.manage', async () => {
     const manager = { ...employees[0], role: 'Manager' as const };
     vi.mocked(getEmployeeOverviewPage).mockResolvedValue({
