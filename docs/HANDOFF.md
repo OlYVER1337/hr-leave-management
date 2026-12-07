@@ -165,7 +165,7 @@ docker compose up -d web
 
 ### 4.2. Luồng chính theo vai trò
 
-| Vai trò | Nghiệp vụ chính |
+| Vai trò / thành phần | Nghiệp vụ chính |
 |---|---|
 | HR | Quản lý nhân viên, phòng ban, loại nghỉ và chính sách nhân sự theo quyền được cấp. |
 | Manager | Xem đơn trong phạm vi Team và phê duyệt/từ chối đơn có thể xử lý; xem thông tin nhóm theo quyền. |
