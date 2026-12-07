@@ -34,6 +34,16 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void ProposeApproveLatestLeaveRequest_RequiresNoBusinessArguments()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeApproveLatestLeaveRequest));
+        Assert.NotNull(method);
+        var parameter = Assert.Single(method!.GetParameters());
+        Assert.Equal(typeof(CancellationToken), parameter.ParameterType);
+        Assert.True(parameter.IsOptional);
+    }
+
+    [Fact]
     public void ProposeLeaveDecision_RequiresRequestAndDecision()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeLeaveDecision));
@@ -186,6 +196,7 @@ public sealed class LeaveAgentToolsTests
                 "get_today",
                 "propose_cancel_leave_request",
                 "propose_create_leave_request",
+                "propose_approve_latest_leave_request",
                 "propose_leave_decision",
                 "search_employee_leave_requests"
             },
