@@ -9,7 +9,8 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 | Thuộc tính | Giá trị |
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
-| Code baseline sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
+| Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — source HEAD `3b4bb50258e59125d84f264c4630f2435158e44a` trước các commit cập nhật tài liệu; không coi đây là bằng chứng Agent đã merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
@@ -80,9 +81,11 @@ Trong file .env, cấu hình:
 | Biến | Cách cấu hình |
 |---|---|
 | SA_PASSWORD | Mật khẩu SQL Server đủ mạnh, riêng cho môi trường local. |
-| JWT_KEY | Chuỗi ký JWT ngẫu nhiên, tối thiểu 32 ký tự; dùng chung cho hai backend. |
+| JWT_KEY | Chuỗi ký JWT ngẫu nhiên, tối thiểu 32 ký tự; issuer/signing key phải đồng nhất giữa HR, Leave và Agent host theo cấu hình. |
 | ASPNETCORE_ENVIRONMENT | Để Development khi cần Swagger/OpenAPI local. |
-| VITE_DEMO_MODE | Để false để frontend gọi API thật. |
+| VITE_DEMO_MODE | Để false để frontend gọi API thật và bật Agent widget. |
+| GEMINI_API_KEY | Bắt buộc với Compose có Agent Service; không commit API key thật. |
+| GEMINI_MODEL | Tùy chọn; mặc định `gemini-3.1-flash-lite`. |
 | INITIAL_HR_ENABLED | Đặt true trên database mới và điền INITIAL_HR_EMAIL/PASSWORD/FULL_NAME/CODE. |
 | DEMO_DATA_ENABLED | Đặt true nếu cần seed thêm Manager và Employee; điền DEMO_MANAGER_* và DEMO_EMPLOYEE_*. |
 
@@ -95,6 +98,7 @@ docker compose up --build -d
 docker compose ps
 Invoke-RestMethod http://localhost:8081/health
 Invoke-RestMethod http://localhost:8082/health
+Invoke-RestMethod http://localhost:8083/health/ready
 ~~~
 
 Mở giao diện tại [http://localhost:3000](http://localhost:3000). Trong API mode, đăng nhập bằng tài khoản được seed vào SQL Server từ cấu hình local.
@@ -102,7 +106,7 @@ Mở giao diện tại [http://localhost:3000](http://localhost:3000). Trong API
 Các lệnh thường dùng:
 
 ~~~powershell
-docker compose logs -f hr-service leave-service
+docker compose logs -f hr-service leave-service agent-service
 docker compose restart hr-service
 docker compose down
 ~~~
@@ -120,6 +124,9 @@ Lệnh down dừng container nhưng giữ volume. Chỉ dùng down -v khi chủ 
 | HR Swagger | [http://localhost:8081/swagger](http://localhost:8081/swagger) | Chỉ khi Development |
 | HR OpenAPI | [http://localhost:8081/openapi/v1.json](http://localhost:8081/openapi/v1.json) | Chỉ khi Development |
 | Leave health | [http://localhost:8082/health](http://localhost:8082/health) | Health endpoint |
+| Agent Service | [http://localhost:8083](http://localhost:8083) | Agent chat/execute API; Web proxy `/agent-api` |
+| Agent readiness | [http://localhost:8083/health/ready](http://localhost:8083/health/ready) | Health readiness endpoint |
+| Agent MCP | [http://localhost:8083/mcp](http://localhost:8083/mcp) | MCP HTTP Stateless; không dùng như API UI |
 | Leave Swagger | [http://localhost:8082/swagger](http://localhost:8082/swagger) | Chỉ khi Development |
 | Leave OpenAPI | [http://localhost:8082/openapi/v1.json](http://localhost:8082/openapi/v1.json) | Chỉ khi Development |
 | SQL Server | localhost,1433 | Kết nối từ host |
@@ -134,6 +141,7 @@ Benchmark dùng Compose project **hrbench**, tách khỏi stack local thông th�
 | Web | 13000 |
 | HR Service | 18081 |
 | Leave Service | 18082 |
+| Agent Service | 18083 | Mapped by docker-compose.loadtest.yml |
 | SQL Server | 11433 |
 | Redis | 16379 |
 
@@ -146,7 +154,7 @@ Không thay stack này bằng môi trường production. Chi tiết dựng stack
 | Chế độ | Nguồn dữ liệu | Tài khoản |
 |---|---|---|
 | Demo mode (VITE_DEMO_MODE=true) | Dữ liệu demo phía trình duyệt, lưu trong localStorage; không ghi xuống SQL Server và không xác thực JWT backend. | HR: hr@company.com; Manager: manager@company.com; Employee: employee@company.com. Mật khẩu demo: Demo123!. Chỉ dùng trong Demo mode. |
-| API mode (VITE_DEMO_MODE=false) | HR_DB/Leave_DB và HR/Leave API thật. | HR và tài khoản Manager/Employee lấy từ biến môi trường local. |
+| API mode (VITE_DEMO_MODE=false) | HR_DB/Leave_DB, HR/Leave API và Agent Service thật. | HR và tài khoản Manager/Employee lấy từ biến môi trường local; Agent cần `GEMINI_API_KEY`. |
 
 VITE_DEMO_MODE được nhúng vào bundle lúc build. Sau khi thay đổi biến này phải build lại Web:
 
@@ -162,6 +170,7 @@ docker compose up -d web
 | HR | Quản lý nhân viên, phòng ban, loại nghỉ và chính sách nhân sự theo quyền được cấp. |
 | Manager | Xem đơn trong phạm vi Team và phê duyệt/từ chối đơn có thể xử lý; xem thông tin nhóm theo quyền. |
 | Employee | Xem thông tin cá nhân/số dư, tạo đơn, theo dõi trạng thái và hủy đơn Pending của chính mình. |
+| Agent widget | Tra cứu theo quyền hiện hành; chuẩn bị đề xuất create/cancel/approve/reject. Thao tác ghi chỉ chạy sau khi người dùng bấm xác nhận trên thẻ. |
 
 Backend Dynamic RBAC thực thi permission và scope Self/Team/All. React đã dùng permission/scope trong JWT cho menu, route guard và action (PR #18 đã merge vào master). `Employee.Role` và Role claim legacy vẫn được giữ cho tương thích/hiển thị, lọc/thống kê và một số nghiệp vụ legacy; không phải nguồn authorization. Không coi việc ẩn nút trên frontend là lớp bảo vệ API.
 
@@ -192,7 +201,7 @@ Quy trình thử endpoint được bảo vệ:
 3. Chọn **Authorize** trong Swagger UI và nhập Bearer token theo định dạng **Bearer <accessToken>**.
 4. Gửi thử endpoint theo permission của tài khoản.
 
-Refresh token được giữ trong HttpOnly cookie. Không ghi token, cookie, mật khẩu hoặc secret vào tài liệu/commit. OpenAPI JSON nằm tại /openapi/v1.json trên từng service khi Development.
+Refresh token được giữ trong HttpOnly cookie. Không ghi token, cookie, mật khẩu hoặc secret vào tài liệu/commit. OpenAPI JSON nằm tại /openapi/v1.json trên HR/Leave khi Development. Agent Service không có Swagger UI riêng; xem readiness tại `/health/ready` và MCP endpoint tại `/mcp`.
 
 ## 6. Chạy kiểm thử
 
@@ -209,6 +218,9 @@ if ($LASTEXITCODE -ne 0) { throw "HR Service tests failed" }
 
 dotnet test .\src\leave-service\LeaveService.slnx
 if ($LASTEXITCODE -ne 0) { throw "Leave Service tests failed" }
+
+dotnet test .\src\agent-service\AgentService.slnx
+if ($LASTEXITCODE -ne 0) { throw "Agent Service tests failed" }
 ~~~
 
 Thay placeholder SA_PASSWORD bằng mật khẩu local. Integration tests có thể tạo và xóa database kiểm thử; HR integration tests dùng Redis database 15. Chỉ dùng SQL Server/Redis riêng cho test, tuyệt đối không trỏ production. Với checkout mới, chạy restore bình thường; chỉ thêm --no-restore khi đã restore đúng dependency.
@@ -403,6 +415,18 @@ Bảng đầy đủ các lượt arrival-rate ngày 26/11 (cả lượt hợp l�
 - Chưa có bằng chứng kiểm thử triển khai từ clean environment, TLS, secret manager, backup/restore và rollback rehearsal.
 
 Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlog](planning/BACKLOG.md); không tự ghi đề xuất thành tính năng đã hoàn thành.
+
+
+## Agent Service — trạng thái code hiện tại trên nhánh feature
+
+- Agent host chạy trong container riêng, cổng local `8083`; stack `hrbench` expose `18083`. Web gọi qua Nginx `/agent-api`.
+- Agent dùng Gemini (`GEMINI_API_KEY`, mặc định model `gemini-3.1-flash-lite`) và MCP HTTP Stateless. Danh sách hiện tại có 18 tool cho số dư, đơn nghỉ, hồ sơ/summary nhân viên, lịch, ngày lễ, chính sách, inbox và các đề xuất thao tác.
+- HR_DB lưu `AgentSessions` và `PendingAgentActions`; Agent không có database riêng. Leave_DB vẫn sở hữu LeaveRequest, balances, allocations và history.
+- Agent JWT có audience `agent`, claim `token_use=agent`, `sid` và grants hiện hành. Backend HR/Leave tiếp tục kiểm tra permission/scope. Không suy ra quyền từ nhãn Role.
+- Widget không hoạt động trong Demo mode. API mode hiển thị khung chat; balance có bảng số liệu, kết quả tra cứu dùng result card, thao tác dùng pending-action card.
+- Tạo/hủy/duyệt/từ chối không thực thi từ câu chat. Người dùng phải bấm nút trên thẻ; kết quả không xác định được đối soát bằng cùng action ID.
+- Giới hạn chat hiện là token bucket 12 request ban đầu, bổ sung 12 request/phút theo employee ID trên từng process; không phải quota phân tán giữa replicas.
+
 
 
 ## 10. Đối chiếu đầu ra theo đề tài thực tập
