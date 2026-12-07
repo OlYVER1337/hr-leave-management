@@ -170,7 +170,7 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   for (const line of lines.slice(1)) {
     const itemMatch = line.match(/^(?:[-*]\s+|\d+[.)]\s+)(.+)$/);
     if (!itemMatch) {
-      notes.push(line);
+      notes.push(cleanText(line));
       continue;
     }
 
