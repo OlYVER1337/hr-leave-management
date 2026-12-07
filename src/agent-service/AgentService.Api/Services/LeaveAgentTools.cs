@@ -47,7 +47,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [McpServerTool(Name = "get_pending_leave_approvals")]
     [Description(
         "Tra cứu các đơn đang chờ duyệt trong phạm vi quyền leaves.decide:Team hoặc All của người đang đăng nhập. " +
-        "Dùng khi người dùng hỏi đơn nào cần duyệt hoặc muốn xem inbox phê duyệt. " +
+        "Dùng khi người dùng hỏi danh sách đơn cần duyệt hoặc muốn xem inbox. Nếu yêu cầu duyệt đơn mới nhất mà không nêu nhân viên, dùng propose_approve_latest_leave_request thay vì tự chọn ID tại model. " +
         "Trả về tối đa 20 đơn mới nhất theo thứ tự mới nhất trước; khi người dùng yêu cầu duyệt đơn mới nhất, đơn đầu tiên là ứng viên mới nhất trong phạm vi quyền. Kết quả gồm người gửi, loại nghỉ, khoảng ngày, số ngày và lý do; mã đơn chỉ dùng nội bộ để gọi công cụ quyết định. " +
         "Chỉ đọc dữ liệu, không duyệt hoặc từ chối đơn.")]
     public Task<string> GetPendingLeaveApprovals(
