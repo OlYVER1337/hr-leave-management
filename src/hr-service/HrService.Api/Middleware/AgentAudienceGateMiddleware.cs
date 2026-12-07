@@ -22,6 +22,18 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
         await next(context);
     }
 
+    private static bool IsLeaveTeamScopePath(PathString path)
+    {
+        if (!path.StartsWithSegments("/api/v1/leave-scope/managers", out var remainder))
+            return false;
+
+        var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments is { Length: 2 } &&
+               Guid.TryParse(segments[0], out var managerId) &&
+               managerId != Guid.Empty &&
+               string.Equals(segments[1], "employee-ids", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsAllowed(string method, PathString path, ClaimsPrincipal user)
     {
         if (HttpMethods.IsGet(method) && path == "/api/v1/agent-sessions/current")
@@ -56,6 +68,8 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
         {
             return true;
         }
+        if (HttpMethods.IsGet(method) && IsLeaveTeamScopePath(path))
+            return true;
         if (HttpMethods.IsPost(method) &&
             (path == "/api/v1/agent-actions" ||
              path == "/api/v1/agent-actions/cancel-leave" ||
