@@ -76,6 +76,16 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.ProposeLeaveDecisionAsync(leaveRequestId, decision, note, cancellationToken);
 
+    [McpServerTool(Name = "search_employee_information")]
+    [Description(
+        "Tra cứu hồ sơ nhân viên theo họ tên hoặc mã nhân viên. Chỉ dùng cho người có employees.read scope Team hoặc All; HR thường có All, Manager chỉ có Team nếu được cấp. Backend HR vẫn kiểm tra quyền và chỉ trả nhân viên trong phạm vi được phép. " +
+        "Kết quả gồm mã, họ tên, email công việc, vai trò, ngày vào làm, trạng thái, phòng ban và quản lý trực tiếp. Không trả thông tin nhạy cảm như mật khẩu hoặc dữ liệu xác thực. " +
+        "Nếu có nhiều nhân viên phù hợp, yêu cầu người dùng chọn theo mã; không tự chọn. Chỉ đọc dữ liệu.")]
+    public Task<string> SearchEmployeeInformation(
+        [Description("Họ tên hoặc mã nhân viên; nhập ít nhất 2 ký tự.")] string employeeQuery,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.SearchEmployeeInformationAsync(employeeQuery, cancellationToken);
+
     [McpServerTool(Name = "search_employee_leave_requests")]
     [Description(
         "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ trong phạm vi quyền hiện tại. " +
