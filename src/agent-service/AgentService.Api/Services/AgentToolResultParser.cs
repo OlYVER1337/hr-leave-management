@@ -283,6 +283,14 @@ internal static class AgentToolResultParser
                 return false;
 
             var statusValue = status.GetString();
+            if (string.Equals(statusValue, "not_found", StringComparison.OrdinalIgnoreCase))
+            {
+                responseText = TryGetPropertyIgnoreCase(root, "message", out var notFoundMessage) &&
+                               notFoundMessage.ValueKind == JsonValueKind.String
+                    ? notFoundMessage.GetString() ?? "Không tìm thấy nhân viên phù hợp."
+                    : "Không tìm thấy nhân viên phù hợp trong phạm vi được phép.";
+                return true;
+            }
             if (string.Equals(statusValue, "ambiguous", StringComparison.OrdinalIgnoreCase))
             {
                 var candidates = new List<string>();
