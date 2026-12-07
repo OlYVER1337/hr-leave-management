@@ -1200,6 +1200,8 @@ public sealed class AgentChatLoopTests
             {
                 var systemPrompt = Assert.Single(messages, message => message.Role == ChatRole.System).Text;
                 Assert.Contains("bắt buộc gọi get_employee_summary", systemPrompt);
+                Assert.Contains("luôn đặt tiêu đề riêng dạng **Tiêu đề**", systemPrompt);
+                Assert.Contains("mỗi bản ghi trên một dòng", systemPrompt);
                 Assert.Contains("Không tính từ danh sách search_employee_information", systemPrompt);
                 Assert.Contains("2026-12-01", systemPrompt);
                 Assert.Contains("năm hiện tại là 2026", systemPrompt);
