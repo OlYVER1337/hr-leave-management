@@ -491,11 +491,11 @@ Agent được triển khai trên nhánh `fix/agent-leave-conversation-flow`; ch
 **Kiểm thử lại trên branch hiện tại:**
 
 ```powershell
-dotnet test src\\agent-service\\AgentService.slnx
+dotnet test src\agent-service\AgentService.slnx
 ```
 
 ```powershell
-docker run --rm -v "${PWD}\\src\\web:/app" -w /app --tmpfs /app/node_modules:exec node:20-alpine sh -lc "npm ci && npm test -- --run && npm run build"
+docker run --rm -v "${PWD}\src\web:/app" -w /app --tmpfs /app/node_modules:exec node:20-alpine sh -lc "npm ci && npm test -- --run && npm run build"
 ```
 
 Sau khi tests/build thành công, rebuild đúng services:
