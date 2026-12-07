@@ -388,6 +388,7 @@ function filterDemoRequests(user: AuthUser, query: LeavePageQuery, pendingOnly =
     .filter((item) => !pendingOnly || item.status === 'Pending')
     .filter((item) => !query.status || item.status === query.status)
     .filter((item) => !query.typeCode || item.typeCode === query.typeCode)
+    .filter((item) => !query.employeeIds || query.employeeIds.includes(item.employeeId))
     .filter((item) => !search || [item.id, item.reason, item.employeeName, item.employeeCode, item.typeName]
       .some((value) => value.toLocaleLowerCase('vi-VN').includes(search)))
     .map(localizeLeaveRequest);
