@@ -1019,6 +1019,7 @@ public sealed class AgentChatLoopTests
     [InlineData("invalid_request", "Thông tin ngày nghỉ hoặc lý do chưa hợp lệ. Vui lòng kiểm tra lại.")]
     [InlineData("invalid_date_range", "Khoảng ngày nghỉ chưa hợp lệ. Vui lòng kiểm tra ngày bắt đầu và ngày kết thúc.")]
     [InlineData("invalid_working_day_count", "Số ngày làm việc cần nghỉ chưa hợp lệ.")]
+    [InlineData("no_working_days_in_range", "Khoảng ngày đã chọn chỉ gồm cuối tuần hoặc ngày nghỉ theo lịch HR, không có ngày làm việc để tạo đơn. Vui lòng chọn lại khoảng ngày.")]
     [InlineData("leave_type_not_found", "Không tìm thấy loại nghỉ phù hợp. Vui lòng chọn một loại nghỉ trong danh mục.")]
     [InlineData("ambiguous_leave_type", "Có nhiều loại nghỉ phù hợp. Vui lòng chọn chính xác một loại nghỉ.")]
     [InlineData("not_found", "Không tìm thấy dữ liệu được yêu cầu.")]
