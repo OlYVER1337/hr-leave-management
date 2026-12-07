@@ -103,7 +103,7 @@ describe('AgentChatWidget', () => {
         '**Các đơn nghỉ của Nguyễn Văn A**',
         '- Đơn 1: Nghỉ phép năm | 03/12/2026 – 04/12/2026 | 2 ngày làm việc | Đã duyệt',
         '- Đơn 2: Nghỉ ốm | 08/12/2026 – 09/12/2026 | 2 ngày làm việc | Đang chờ duyệt',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
