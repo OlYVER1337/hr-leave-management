@@ -444,7 +444,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .AsNoTracking()
             .Include(item => item.YearAllocations)
             .Where(item => item.Status == LeaveRequestStatus.Pending)
-            .OrderBy(item => item.CreatedAtUtc)
+            .OrderByDescending(item => item.CreatedAtUtc)
+            .ThenBy(item => item.Id)
             .ToArrayAsync(cancellationToken);
         return await WithBalancesAsync(requests, cancellationToken);
     }
@@ -739,7 +740,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .AsNoTracking()
             .Include(item => item.YearAllocations)
             .Where(item => item.Status == LeaveRequestStatus.Pending && ids.Contains(item.EmployeeId))
-            .OrderBy(item => item.CreatedAtUtc)
+            .OrderByDescending(item => item.CreatedAtUtc)
+            .ThenBy(item => item.Id)
             .ToArrayAsync(cancellationToken);
         return await WithBalancesAsync(requests, cancellationToken);
     }
