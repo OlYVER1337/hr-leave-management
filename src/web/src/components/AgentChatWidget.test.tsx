@@ -52,7 +52,7 @@ describe('AgentChatWidget', () => {
         '- Đang hoạt động: 4',
         '- Ngừng hoạt động: 0',
         '- Quản lý đang hoạt động: 1',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
@@ -80,7 +80,7 @@ describe('AgentChatWidget', () => {
         '- Vai trò: Employee',
         '- Phòng ban: Kỹ thuật',
         '- Trạng thái: Đang hoạt động',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
