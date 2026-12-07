@@ -250,6 +250,14 @@ public sealed class AgentChatLoop(
                             pendingAction);
                     }
 
+                    if (call.Name == "get_employee_summary" &&
+                        AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
+                    {
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(employeeSummaryMessage));
+                    }
+
                     if (call.Name == "search_employee_information" &&
                         AgentToolResultParser.TryFormatEmployeeInformationResult(resultText, out var employeeInformationMessage))
                     {
@@ -364,6 +372,7 @@ public sealed class AgentChatLoop(
         toolName is
             "get_today" or
             "get_my_balances" or
+            "get_employee_summary" or
             "get_leave_request_summary" or
             "get_my_leave_requests" or
             "search_employee_information" or
