@@ -1077,27 +1077,22 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        DateOnly endDate;
-        if (workingDays.HasValue)
-        {
-            var windowResult = await CheckDateWindowAsync(
-                startDateText, workingDays, null, false, cancellationToken);
-            if (AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
-                return windowResult;
+        var windowResult = await CheckDateWindowAsync(
+            startDateText, workingDays, endDateText, false, cancellationToken);
+        if (AgentToolResultParser.TryReadToolError(windowResult, out _, out _))
+            return windowResult;
 
-            var window = TryReadLeaveWindow(windowResult);
-            if (window is null || window.Overlapping is null ||
-                window.EndDate < startDate || window.WorkingDays <= 0)
-                return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
-            if (window.Overlapping.Count > 0)
-                return windowResult;
+        var window = TryReadLeaveWindow(windowResult);
+        if (window is null || window.Overlapping is null || window.EndDate < startDate)
+            return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
+        if (window.WorkingDays <= 0)
+            return Error(
+                "no_working_days_in_range",
+                "Khoảng ngày đã chọn không có ngày làm việc theo lịch HR. Vui lòng chọn lại ngày nghỉ.");
+        if (window.Overlapping.Count > 0)
+            return windowResult;
 
-            endDate = window.EndDate;
-        }
-        else if (!TryParseIsoDate(endDateText, out endDate))
-        {
-            return Error("invalid_end_date", "Ngày kết thúc phải có định dạng yyyy-MM-dd.");
-        }
+        var endDate = window.EndDate;
 
         var leaveType = matchingTypes[0];
         using var validationRequest = AgentHttpRequest.Create(
