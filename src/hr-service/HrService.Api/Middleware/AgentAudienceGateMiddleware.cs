@@ -38,7 +38,8 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
     {
         if (HttpMethods.IsGet(method) && path == "/api/v1/agent-sessions/current")
             return true;
-        if (HttpMethods.IsGet(method) && path == "/api/v1/employees")
+        if (HttpMethods.IsGet(method) &&
+            (path == "/api/v1/employees" || path == "/api/v1/employees/overview"))
             return true;
         if (HttpMethods.IsGet(method) && path == "/api/v1/holidays")
             return true;
