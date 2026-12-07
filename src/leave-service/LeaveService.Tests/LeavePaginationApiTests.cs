@@ -60,6 +60,92 @@ public sealed class LeavePaginationApiTests
         hrClient.VerifyNoOtherCalls();
     }
 
+
+    [Fact]
+    public async Task VisibleList_WithoutEmployeeIdsDoesNotApplyAnEmptyEmployeeFilter()
+    {
+        var employeeId = Guid.NewGuid();
+        var emptyRows = Array.Empty<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>();
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListVisiblePageAsync(
+                employeeId,
+                It.Is<LeaveAccess>(access => access.CanReadAll),
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                10,
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<Guid>?>()))
+            .ReturnsAsync((emptyRows, 0));
+
+        var hrClient = new Mock<ILeaveHrClient>();
+        using var host = await CreateHostAsync(repository, hrClient);
+        using var client = host.GetTestClient();
+        AddPermissionHeaders(client, employeeId);
+
+        var response = await client.GetAsync("/api/v1/leave-requests?page=1&pageSize=10");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        repository.Verify(item => item.ListVisiblePageAsync(
+            employeeId,
+            It.Is<LeaveAccess>(access => access.CanReadAll),
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+            false,
+            null,
+            null,
+            null,
+            null,
+            null,
+            1,
+            10,
+            It.IsAny<CancellationToken>(),
+            It.IsAny<Guid?>(),
+            It.Is<IReadOnlyCollection<Guid>?>(ids => ids is null)), Times.Once);
+        hrClient.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task PendingApprovalList_WithoutEmployeeIdsDoesNotApplyAnEmptyEmployeeFilter()
+    {
+        var employeeId = Guid.NewGuid();
+        var emptyRows = Array.Empty<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>();
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListPendingPageAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                true,
+                null,
+                1,
+                10,
+                It.IsAny<CancellationToken>(),
+                It.IsAny<IReadOnlyCollection<Guid>?>()))
+            .ReturnsAsync((emptyRows, 0));
+
+        var hrClient = new Mock<ILeaveHrClient>();
+        using var host = await CreateHostAsync(repository, hrClient);
+        using var client = host.GetTestClient();
+        AddPermissionHeaders(client, employeeId);
+
+        var response = await client.GetAsync(
+            "/api/v1/leave-requests/pending-approval?page=1&pageSize=10");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        repository.Verify(item => item.ListPendingPageAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+            true,
+            null,
+            1,
+            10,
+            It.IsAny<CancellationToken>(),
+            It.Is<IReadOnlyCollection<Guid>?>(ids => ids is null)), Times.Once);
+        hrClient.VerifyNoOtherCalls();
+    }
+
     // Calendar route sử dụng projection gọn và giữ leaves.read:All, không yêu cầu HR team lookup.
     [Fact]
     public async Task CalendarEndpoint_ReturnsProjectedCalendarItems()
