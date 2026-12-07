@@ -119,6 +119,36 @@ describe('AgentChatWidget', () => {
     expect(card).toHaveTextContent('Đang chờ duyệt');
   });
 
+  it('renders leave request details and history in a structured card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Chi tiết đơn nghỉ**',
+        '- Loại nghỉ: Nghỉ ốm',
+        '- Thời gian: 03/12/2026 – 04/12/2026',
+        '- Số ngày làm việc: 2',
+        '- Trạng thái: Đã duyệt',
+        '**Lịch sử xử lý**',
+        '- Lịch sử 1: 03/12/2026 lúc 08:30 – Đơn được tạo',
+        '- Lịch sử 2: 04/12/2026 lúc 09:15 – Đơn được duyệt',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Xem chi tiết đơn nghỉ');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Chi tiết đơn nghỉ' });
+    expect(card).toHaveTextContent('Nghỉ ốm');
+    expect(card).toHaveTextContent('Đã duyệt');
+    expect(card).toHaveTextContent('Lịch sử xử lý');
+    expect(card).toHaveTextContent('Đơn được tạo');
+    expect(card).toHaveTextContent('Đơn được duyệt');
+    expect(card.querySelectorAll('dd')).toHaveLength(6);
+  });
+
   it('sends a chat message and shows the returned leave proposal card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
