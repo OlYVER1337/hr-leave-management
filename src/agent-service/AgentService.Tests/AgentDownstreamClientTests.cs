@@ -110,6 +110,23 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
+    public async Task GetEmployeeSummaryAsync_PreservesDownstreamErrorsAsStructuredPayloads()
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(
+            JsonResponse("""{"title":"Forbidden"}""", HttpStatusCode.Forbidden)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
+        Assert.Equal("/api/v1/employees/overview?page=1&pageSize=1", handler.FirstPathAndQuery);
+    }
+
+    [Fact]
     public async Task GetEmployeeSummaryAsync_RejectsSelfOnlyScopeBeforeCallingHr()
     {
         var handler = new TestHandler((_, _) => throw new InvalidOperationException(
