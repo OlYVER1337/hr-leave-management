@@ -149,9 +149,46 @@ type StructuredMessage = {
   rows: Array<{ label: string; value: string }>;
   items: string[];
   notes: string[];
+  table?: {
+    ariaLabel: string;
+    headers: string[];
+    rows: string[][];
+  };
 };
 
+function parseLeaveBalanceMessage(content: string): StructuredMessage | null {
+  const normalized = content.replace(/\s+/g, ' ').trim();
+  const balancePattern = /([^:;]+):\s*còn\s+([\d.,]+)\s+ngày\s*\(\s*được cấp\s+([\d.,]+)\s*,\s*đã dùng\s+([\d.,]+)\s*,\s*đang chờ\s+([\d.,]+)\s*\)/gi;
+  const balances = Array.from(normalized.matchAll(balancePattern));
+
+  if (balances.length === 0) return null;
+
+  const year = normalized.match(/\bnăm\s+(20\d{2})\b/i)?.[1];
+  const title = year ? `Số dư phép năm ${year}` : 'Số dư phép';
+
+  return {
+    title,
+    rows: [],
+    items: [],
+    notes: [],
+    table: {
+      ariaLabel: title,
+      headers: ['Loại nghỉ', 'Được cấp', 'Đã dùng', 'Đang chờ', 'Còn lại'],
+      rows: balances.map((balance) => [
+        balance[1].trim(),
+        `${balance[3]} ngày`,
+        `${balance[4]} ngày`,
+        `${balance[5]} ngày`,
+        `${balance[2]} ngày`,
+      ]),
+    },
+  };
+}
+
 function parseStructuredMessage(content: string): StructuredMessage | null {
+  const leaveBalance = parseLeaveBalanceMessage(content);
+  if (leaveBalance) return leaveBalance;
+
   const lines = content.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length < 2) return null;
 
@@ -213,6 +250,25 @@ function AssistantMessage({ content }: { content: string }) {
             </div>
           ))}
         </dl>
+      )}
+      {structured.table && (
+        <div className="agent-result-card-table-wrap">
+          <table className="agent-result-card-table" aria-label={structured.table.ariaLabel}>
+            <thead>
+              <tr>
+                {structured.table.headers.map((header) => <th scope="col" key={header}>{header}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {structured.table.rows.map((row, index) => (
+                <tr key={row[0] + '-' + index}>
+                  <th scope="row">{row[0]}</th>
+                  {row.slice(1).map((value, valueIndex) => <td key={valueIndex}>{value}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {structured.items.length > 0 && (
         <ul className="agent-result-card-items">
