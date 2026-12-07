@@ -589,7 +589,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
 
         var requests = await query
             .Include(item => item.YearAllocations)
-            .OrderBy(item => item.CreatedAtUtc)
+            .OrderByDescending(item => item.CreatedAtUtc)
             .ThenBy(item => item.Id)
             .Skip((int)offset)
             .Take(normalizedSize)
