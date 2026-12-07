@@ -976,7 +976,7 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
-                "/api/v1/leave-requests/validate" => JsonResponse(
+                "/api/v1/leave-requests/check-window" => JsonResponse(
                     """{"title":"Validation failed","detail":"Invalid request data"}""",
                     HttpStatusCode.UnprocessableEntity),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
@@ -993,6 +993,8 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("invalid_leave_request", json.RootElement.GetProperty("code").GetString());
         Assert.Null(handler.PendingActionBody);
         Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/check-window", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
             path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
     }
 
@@ -1011,6 +1013,8 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"status":"ok","startDate":"2026-12-04","endDate":"2026-12-10","workingDays":5,"workingDaysByYear":{"2026":5},"returnDate":"2026-12-11","nonWorkingDays":[],"overlapping":[]}"""),
                 "/api/v1/leave-requests/validate" => JsonResponse(problem, statusCode),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
@@ -1070,7 +1074,13 @@ public sealed class AgentDownstreamClientTests
         Assert.Contains("3 ngày làm việc", summary);
         Assert.Contains("Bị bệnh", summary);
         Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/check-window", StringComparison.Ordinal));
+        Assert.Contains(handler.RequestedPathAndQueries,
             path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
+        using var windowCheck = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
+        Assert.Equal("2026-12-02", windowCheck.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-04", windowCheck.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal(JsonValueKind.Null, windowCheck.RootElement.GetProperty("workingDays").ValueKind);
         Assert.DoesNotContain(handler.RequestedPathAndQueries, path =>
             path.StartsWith("/api/v1/holidays", StringComparison.Ordinal) ||
             path.StartsWith("/api/v1/leave-balances", StringComparison.Ordinal) ||
@@ -1084,6 +1094,41 @@ public sealed class AgentDownstreamClientTests
         using var proposal = JsonDocument.Parse(handler.PendingActionBody!);
         Assert.Equal("2026-12-02", proposal.RootElement.GetProperty("startDate").GetString());
         Assert.Equal("2026-12-04", proposal.RootElement.GetProperty("endDate").GetString());
+    }
+
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_RejectsDateRangeWithoutWorkingDays()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"status":"ok","startDate":"2026-12-26","endDate":"2026-12-27","workingDays":0,"workingDaysByYear":{"2026":0},"returnDate":"2026-12-28","nonWorkingDays":[{"date":"2026-12-26","reason":"Weekend"},{"date":"2026-12-27","reason":"Weekend"}],"overlapping":[]}"""),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            leaveTypeCode: "ANNUAL",
+            startDateText: "2026-12-26",
+            workingDays: null,
+            endDateText: "2026-12-27",
+            reason: "Về quê",
+            cancellationToken: CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("error", response.RootElement.GetProperty("status").GetString());
+        Assert.Equal("no_working_days_in_range", response.RootElement.GetProperty("code").GetString());
+        Assert.Null(handler.LeaveValidationBody);
+        Assert.Null(handler.PendingActionBody);
+        Assert.Single(handler.RequestedPathAndQueries);
+        using var windowCheck = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
+        Assert.Equal("2026-12-26", windowCheck.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-27", windowCheck.RootElement.GetProperty("endDate").GetString());
+        Assert.Equal(JsonValueKind.Null, windowCheck.RootElement.GetProperty("workingDays").ValueKind);
+        Assert.False(windowCheck.RootElement.GetProperty("allowPastDates").GetBoolean());
     }
 
     [Theory]
@@ -1236,6 +1281,8 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """{"status":"ok","startDate":"2026-12-02","endDate":"2026-12-10","workingDays":7,"workingDaysByYear":{"2026":7},"returnDate":"2026-12-11","nonWorkingDays":[],"overlapping":[]}"""),
                 "/api/v1/leave-requests/validate" => JsonResponse(
                     """{"title":"leave_request_overlap","detail":"The requested dates overlap another pending or approved leave request."}""",
                     HttpStatusCode.Conflict),
@@ -1269,6 +1316,9 @@ public sealed class AgentDownstreamClientTests
             {
                 case "/api/v1/leave-types":
                     return JsonResponse(ActiveLeaveTypesJson);
+                case "/api/v1/leave-requests/check-window":
+                    return JsonResponse(
+                        """{"status":"ok","startDate":"2026-12-02","endDate":"2026-12-04","workingDays":3,"workingDaysByYear":{"2026":3},"returnDate":"2026-12-07","nonWorkingDays":[],"overlapping":[]}""");
                 case "/api/v1/leave-requests/validate":
                     return JsonResponse("""{"workingDays":3}""");
                 case "/api/v1/agent-actions":
