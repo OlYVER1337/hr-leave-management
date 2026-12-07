@@ -280,7 +280,7 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
         Assert.Equal("2026-12-07", item.GetProperty("startDate").GetString());
         Assert.Equal("Pending", item.GetProperty("status").GetString());
-        Assert.Equal("2026-12-01T10:00:00+00:00", item.GetProperty("createdAtUtc").GetDateTimeOffset().ToString("O"));
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero), item.GetProperty("createdAtUtc").GetDateTimeOffset());
         Assert.Equal(
             new[]
             {
