@@ -156,9 +156,10 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   if (lines.length < 2) return null;
 
   const titleMatch = lines[0].match(/^\*\*(.+)\*\*$/) ?? lines[0].match(/^#{1,3}\s+(.+)$/);
-  const hasListItems = lines.slice(1).some((line) => /^(?:[-*]\s+|\d+[.)]\s+)/.test(line));
+  const hasListItems = lines.some((line) => /^(?:[-*]\s+|\d+[.)]\s+)/.test(line));
   const title = titleMatch?.[1]?.trim() ?? (hasListItems ? 'Kết quả tra cứu' : null);
   if (!title) return null;
+  const contentLines = titleMatch ? lines.slice(1) : lines;
 
   const cleanText = (value: string) =>
     value.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1').trim();
@@ -167,7 +168,7 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   const items: string[] = [];
   const notes: string[] = [];
 
-  for (const line of lines.slice(1)) {
+  for (const line of contentLines) {
     const itemMatch = line.match(/^(?:[-*]\s+|\d+[.)]\s+)(.+)$/);
     if (!itemMatch) {
       notes.push(cleanText(line));
