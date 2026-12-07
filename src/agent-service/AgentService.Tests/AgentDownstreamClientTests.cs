@@ -21,7 +21,7 @@ public sealed class AgentDownstreamClientTests
         var employeeId = Guid.NewGuid();
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == "/api/v1/employees"
-                ? JsonResponse($"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyễn Văn An","email":"an@example.test","role":"Employee","hireDate":"2024-03-01","isActive":true,"departmentId":2,"departmentName":"Kỹ thuật","managerId":null,"managerName":"Trần Quản lý"}]""")
+                ? JsonResponse($$"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyễn Văn An","email":"an@example.test","role":"Employee","hireDate":"2024-03-01","isActive":true,"departmentId":2,"departmentName":"Kỹ thuật","managerId":null,"managerName":"Trần Quản lý"}]""")
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(
@@ -66,7 +66,7 @@ public sealed class AgentDownstreamClientTests
         var secondId = Guid.NewGuid();
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == "/api/v1/employees"
-                ? JsonResponse($"""[{"id":"{{firstId}}","code":"E001","fullName":"Nguyễn Văn An"},{"id":"{{secondId}}","code":"E002","fullName":"Nguyễn Văn An"}]""")
+                ? JsonResponse($$"""[{"id":"{{firstId}}","code":"E001","fullName":"Nguyễn Văn An"},{"id":"{{secondId}}","code":"E002","fullName":"Nguyễn Văn An"}]""")
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(
