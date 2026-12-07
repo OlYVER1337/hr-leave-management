@@ -198,6 +198,7 @@ public sealed class LeaveAgentToolsTests
                 "propose_cancel_leave_request",
                 "propose_create_leave_request",
                 "propose_leave_decision",
+                "search_employee_information",
                 "search_employee_leave_requests"
             },
             toolNames);
