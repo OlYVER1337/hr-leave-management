@@ -72,6 +72,9 @@ public sealed class AgentDownstreamClientTests
         Assert.True(root.GetProperty("mayHaveMore").GetBoolean());
         Assert.Equal(leaveRequestId, root.GetProperty("requests")[0].GetProperty("id").GetGuid());
         Assert.Equal(
+            new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero),
+            root.GetProperty("requests")[0].GetProperty("createdAtUtc").GetDateTimeOffset());
+        Assert.Equal(
             new[]
             {
                 "/api/v1/employees?page=1&pageSize=100&search=Nguy%E1%BB%85n%20V%C4%83n%20B&sortBy=fullName&sortDirection=asc",
