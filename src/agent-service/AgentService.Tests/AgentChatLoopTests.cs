@@ -74,6 +74,34 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_ReturnsDecisionConfirmationCardForLatestApprovalTool()
+    {
+        const string actionId = "a1e1a4b2-d319-4adf-8abc-bd61d196fddb";
+        var proposal = AIFunctionFactory.Create(
+            () => $"""{"status":"awaiting_confirmation","actionType":"LEAVE_DECISION","id":"{{actionId}}","summary":"Duyệt đơn nghỉ mới nhất","expiresAtUtc":"2026-12-07T03:00:00Z","actionStatus":"Pending","decision":"approve"}""",
+            "propose_approve_latest_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "latest-approval-call",
+            "propose_approve_latest_leave_request",
+            new Dictionary<string, object?>())));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Duyệt đơn mới nhất")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("awaiting_confirmation", result.Status);
+        Assert.Contains("Đề xuất duyệt đơn nghỉ", result.Text);
+        Assert.NotNull(result.PendingAction);
+        Assert.Equal("LEAVE_DECISION", result.PendingAction.ActionType);
+        Assert.Equal(Guid.Parse(actionId), result.PendingAction.Id);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsCancellationConfirmationCardWhenToolPreparesAction()
     {
         const string actionId = "e1e1a4b2-d319-4adf-8abc-bd61d196fddb";
