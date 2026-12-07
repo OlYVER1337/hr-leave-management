@@ -220,6 +220,57 @@ internal static class AgentToolResultParser
         }
     }
 
+    internal static bool TryFormatAmbiguousEmployeeResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "ambiguous", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var candidates = new List<string>();
+            if (TryGetPropertyIgnoreCase(root, "candidates", out var items) &&
+                items.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (!TryGetPropertyIgnoreCase(item, "fullName", out var nameElement) ||
+                        nameElement.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrWhiteSpace(nameElement.GetString()))
+                        continue;
+
+                    var name = nameElement.GetString()!.Trim();
+                    var code = TryGetPropertyIgnoreCase(item, "code", out var codeElement) &&
+                               codeElement.ValueKind == JsonValueKind.String
+                        ? codeElement.GetString()?.Trim()
+                        : null;
+                    var label = string.IsNullOrWhiteSpace(code)
+                        ? name
+                        : $"{name} (Mã nhân viên: {code})";
+                    if (!candidates.Contains(label, StringComparer.OrdinalIgnoreCase))
+                        candidates.Add(label);
+                    if (candidates.Count == 10)
+                        break;
+                }
+            }
+
+            responseText = candidates.Count == 0
+                ? "Có nhiều nhân viên phù hợp với tên bạn cung cấp. Vui lòng cho biết mã nhân viên hoặc họ tên đầy đủ để phân biệt. Chưa thực hiện tra cứu đơn nghỉ."
+                : "Có nhiều nhân viên phù hợp với tên bạn cung cấp. Bạn muốn tra cứu đơn nghỉ của ai?\n" +
+                  string.Join("\n", candidates.Select((candidate, index) => $"{index + 1}. {candidate}")) +
+                  "\nVui lòng chọn theo mã nhân viên. Chưa thực hiện tra cứu đơn nghỉ.";
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     internal static bool TryGetPlainToolText(string result, out string text)
     {
         text = result.Trim();
