@@ -1123,7 +1123,13 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("no_working_days_in_range", response.RootElement.GetProperty("code").GetString());
         Assert.Null(handler.LeaveValidationBody);
         Assert.Null(handler.PendingActionBody);
-        Assert.Single(handler.RequestedPathAndQueries);
+        Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-types", StringComparison.Ordinal));
+        Assert.Contains(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/check-window", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestedPathAndQueries,
+            path => path.StartsWith("/api/v1/leave-requests/validate", StringComparison.Ordinal));
+        Assert.Equal(2, handler.RequestedPathAndQueries.Count);
         using var windowCheck = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
         Assert.Equal("2026-12-26", windowCheck.RootElement.GetProperty("startDate").GetString());
         Assert.Equal("2026-12-27", windowCheck.RootElement.GetProperty("endDate").GetString());
