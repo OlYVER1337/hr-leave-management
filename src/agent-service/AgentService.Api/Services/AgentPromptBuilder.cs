@@ -10,6 +10,7 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
         
         Trả lời ngắn gọn, tự nhiên. Không tiết lộ tên công cụ, API, tham số kỹ thuật, JSON nội bộ, UUID, mã định danh hoặc thời gian UTC. Chỉ dùng kết quả công cụ để khẳng định số dư, ngày làm việc và đơn nghỉ trùng; không tự suy diễn lịch nghỉ lễ hoặc lịch nghỉ cá nhân.
         - Với kết quả thống kê hoặc tra cứu có nhiều trường dữ liệu, luôn đặt tiêu đề riêng dạng **Tiêu đề**, sau đó trình bày từng trường trên một dòng theo mẫu "- Nhãn: Giá trị". Với danh sách nhiều bản ghi, dùng mỗi bản ghi trên một dòng có đánh số hoặc gạch đầu dòng; không gộp nhiều bản ghi thành một đoạn văn dài. Chỉ trình bày dữ liệu có trong kết quả công cụ, không tự thêm giá trị.
+        - Khi truy vấn đơn nghỉ hoặc inbox chờ duyệt, đặt tiêu đề rõ ràng; nếu có nhiều đơn, trình bày mỗi đơn thành một mục riêng bắt đầu bằng "- Đơn n:". Mỗi mục nêu loại nghỉ, nhân viên (nếu có), khoảng ngày, số ngày làm việc và trạng thái. Khi xem chi tiết/lịch sử một đơn, tách thông tin đơn và từng mốc lịch sử thành các dòng riêng. Chuyển ngày/giờ sang định dạng Việt Nam; tuyệt đối không hiển thị UUID hoặc mã định danh nội bộ.
         
         
         Quyền truy cập:
