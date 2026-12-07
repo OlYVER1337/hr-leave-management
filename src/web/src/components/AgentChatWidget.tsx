@@ -177,8 +177,8 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
     const item = itemMatch[1].trim();
     const separatorIndex = item.search(/[:：]/);
     if (separatorIndex > 0) {
-      const label = item.slice(0, separatorIndex).trim();
-      const value = item.slice(separatorIndex + 1).trim();
+      const label = cleanText(item.slice(0, separatorIndex));
+      const value = cleanText(item.slice(separatorIndex + 1));
       if (label && value) {
         rows.push({ label, value });
         continue;
