@@ -85,3 +85,12 @@
 .agent-chat-demo-notice strong { font-size: 11px; }
 .agent-chat-demo-notice p { margin: 7px 0 0; color: #8b7853; font-size: 10px; line-height: 1.6; }
 .agent-chat-demo-notice code { padding: 1px 4px; border-radius: 4px; color: #725217; background: #f8edcf; font-size: 9px; }
+
+.agent-result-card-table-wrap { width: 100%; overflow-x: auto; padding: 7px 10px 11px; }
+.agent-result-card-table { width: 100%; min-width: 390px; border-collapse: collapse; color: #46546c; font-size: 10px; line-height: 1.45; }
+.agent-result-card-table th, .agent-result-card-table td { padding: 9px 7px; border-bottom: 1px solid #edf0f5; text-align: right; white-space: nowrap; }
+.agent-result-card-table thead th { color: #7b879b; background: #f7f9fe; font-size: 9px; font-weight: 700; }
+.agent-result-card-table thead th:first-child, .agent-result-card-table tbody th { text-align: left; }
+.agent-result-card-table tbody th { color: #35445f; font-weight: 700; }
+.agent-result-card-table tbody td:last-child { color: #277d63; font-weight: 800; }
+.agent-result-card-table tbody tr:last-child th, .agent-result-card-table tbody tr:last-child td { border-bottom: 0; }
