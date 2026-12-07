@@ -330,6 +330,7 @@ public sealed class AgentDownstreamClient(
                 item.EndDate,
                 workingDays = item.TotalDays,
                 item.Reason,
+                item.CreatedAtUtc,
                 status = requestStatus
             });
         }
@@ -408,6 +409,7 @@ public sealed class AgentDownstreamClient(
                 item.EndDate,
                 workingDays = item.TotalDays,
                 item.Reason,
+                item.CreatedAtUtc,
                 status = requestStatus
             });
         }
@@ -1506,7 +1508,8 @@ public sealed class AgentDownstreamClient(
         DateOnly EndDate,
         decimal TotalDays,
         string Reason,
-        JsonElement Status);
+        JsonElement Status,
+        DateTime? CreatedAtUtc);
 
     private sealed record CreatePendingLeaveCancellationActionRequest(
         Guid LeaveRequestId,
