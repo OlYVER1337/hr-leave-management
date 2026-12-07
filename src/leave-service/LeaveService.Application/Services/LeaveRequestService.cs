@@ -298,7 +298,8 @@ public sealed class LeaveRequestService(
         CancellationToken cancellationToken = default,
         Guid? employeeIdFilter = null,
         DateOnly? from = null,
-        DateOnly? to = null)
+        DateOnly? to = null,
+        IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanRead)
@@ -326,7 +327,8 @@ public sealed class LeaveRequestService(
             Math.Max(1, page),
             Math.Clamp(pageSize, 1, 100),
             cancellationToken,
-            employeeIdFilter);
+            employeeIdFilter,
+            employeeIdFilters);
 
         return new PagedLeaveRequestResponse(
             rows.Select(item => ToResponse(item.Request, item.Balances)).ToArray(),
