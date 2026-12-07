@@ -577,6 +577,28 @@ public sealed class EmployeeServiceTests
         userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
     }
 
+    // Hồ sơ Quản lý không được nằm dưới một quản lý trực tiếp khác.
+    [Fact]
+    public async Task CreateAsync_RejectsAssigningManagerToManagerProfile()
+    {
+        var repository = new Mock<IEmployeeRepository>();
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.CreateAsync(new CreateEmployeeRequest(
+                "New Manager",
+                "manager@example.com",
+                "valid-password-123",
+                "Manager",
+                new DateOnly(2026, 1, 15),
+                7,
+                Guid.NewGuid())));
+
+        repository.Verify(item => item.ExistsByEmailAsync(
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.Add(It.IsAny<Employee>()), Times.Never);
+    }
+
     // Gọi deactivate nhiều lần cho nhân viên đã inactive không tạo thêm thay đổi.
     [Fact]
     public async Task DeactivateAsync_IsIdempotentForAlreadyInactiveEmployee()
@@ -769,6 +791,36 @@ public sealed class EmployeeServiceTests
             item => item.GetByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Never);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // Không cho gán quản lý trực tiếp vào hồ sơ đã được phân loại Manager.
+    [Fact]
+    public async Task UpdateAsync_RejectsAssigningManagerToManagerProfile()
+    {
+        var employeeId = Guid.NewGuid();
+        var employee = CreateEmployee(employeeId);
+        employee.Role = Role.Manager;
+        var repository = new Mock<IEmployeeRepository>();
+        repository.Setup(item => item.GetForUpdateByIdAsync(employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.UpdateAsync(
+                employeeId,
+                new UpdateEmployeeRequest(
+                    employee.Code,
+                    employee.FullName,
+                    employee.Email,
+                    "Manager",
+                    employee.HireDate,
+                    employee.DepartmentId,
+                    Guid.NewGuid())));
+
+        repository.Verify(item => item.ExistsByCodeAsync(
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.ExistsByEmailAsync(
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // Không cho nhân viên tự gán chính mình làm Manager.
