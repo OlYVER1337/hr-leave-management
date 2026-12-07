@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentChatWidget } from './AgentChatWidget';
@@ -40,6 +40,35 @@ describe('AgentChatWidget', () => {
 
     await user.click(screen.getByRole('button', { name: 'Thu nhỏ khung chat' }));
     expect(screen.queryByRole('dialog', { name: 'Trợ lý nhân sự' })).not.toBeInTheDocument();
+  });
+
+  it('renders leave balances as a structured table', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: 'Năm 2026, số dư phép của bạn: Nghỉ phép năm: còn 12 ngày (được cấp 12, đã dùng 0, đang chờ 0); Nghỉ ốm: còn 8 ngày (được cấp 10, đã dùng 0, đang chờ 2).',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Kiểm tra số dư phép năm nay của tôi');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Số dư phép năm 2026' });
+    const table = within(card).getByRole('table', { name: 'Số dư phép năm 2026' });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Loại nghỉ', 'Được cấp', 'Đã dùng', 'Đang chờ', 'Còn lại',
+    ]);
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(2);
+
+    const annualLeaveRow = within(table).getByRole('row', { name: /Nghỉ phép năm/ });
+    expect(annualLeaveRow).toHaveTextContent('12 ngày');
+    expect(annualLeaveRow).toHaveTextContent('0 ngày');
+
+    const sickLeaveRow = within(table).getByRole('row', { name: /Nghỉ ốm/ });
+    expect(sickLeaveRow).toHaveTextContent('10 ngày');
+    expect(sickLeaveRow).toHaveTextContent('2 ngày');
+    expect(sickLeaveRow).toHaveTextContent('8 ngày');
   });
 
   it('renders employee statistics inside a structured result card', async () => {
