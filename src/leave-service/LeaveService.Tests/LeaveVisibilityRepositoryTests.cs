@@ -267,6 +267,40 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         Assert.Equal(overlappingRequest.Id, Assert.Single(result.Items).Request.Id);
     }
 
+    [LeaveSqlFact]
+    public async Task ListPendingPage_ReturnsNewestRequestsFirst()
+    {
+        var firstEmployeeId = Guid.NewGuid();
+        var secondEmployeeId = Guid.NewGuid();
+        var thirdEmployeeId = Guid.NewGuid();
+        var oldest = await CreateAsync(firstEmployeeId, null, new DateOnly(2030, 2, 1), new DateOnly(2030, 2, 1));
+        var middle = await CreateAsync(secondEmployeeId, null, new DateOnly(2030, 2, 2), new DateOnly(2030, 2, 2));
+        var newest = await CreateAsync(thirdEmployeeId, null, new DateOnly(2030, 2, 3), new DateOnly(2030, 2, 3));
+
+        await SetCreatedAtAsync(oldest.Id, new DateTime(2030, 1, 1, 8, 0, 0, DateTimeKind.Utc));
+        await SetCreatedAtAsync(middle.Id, new DateTime(2030, 1, 2, 8, 0, 0, DateTimeKind.Utc));
+        await SetCreatedAtAsync(newest.Id, new DateTime(2030, 1, 3, 8, 0, 0, DateTimeKind.Utc));
+
+        await using var context = _fixture.CreateContext();
+        var result = await new LeaveRequestRepository(context).ListPendingPageAsync(
+            [firstEmployeeId, secondEmployeeId, thirdEmployeeId],
+            includeAll: false,
+            search: null,
+            page: 1,
+            pageSize: 2);
+
+        Assert.Equal(3, result.TotalCount);
+        Assert.Equal(new[] { newest.Id, middle.Id }, result.Items.Select(item => item.Request.Id));
+    }
+
+    private async Task SetCreatedAtAsync(Guid requestId, DateTime createdAtUtc)
+    {
+        await using var context = _fixture.CreateContext();
+        var request = context.LeaveRequests.Single(item => item.Id == requestId);
+        request.CreatedAtUtc = createdAtUtc;
+        await context.SaveChangesAsync();
+    }
+
     private static LeaveAccess ManagerAccess() =>
         new([
             new LeavePermissionGrant("leaves.read", ["Self", "Team"]),
