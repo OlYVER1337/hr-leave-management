@@ -82,7 +82,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "“Đơn nghỉ phép/nghỉ phép” tương ứng ANNUAL; “đơn nghỉ ốm/nghỉ ốm” tương ứng SICK; “đơn nghỉ không lương” tương ứng UNPAID. Chỉ để trống leaveTypeCode khi người dùng yêu cầu rõ mọi loại hoặc dùng cụm chung “các đơn nghỉ”. " +
         "BẮT BUỘC có ít nhất một bộ lọc trước khi truy vấn: trạng thái Pending/Approved/Rejected/Cancelled, loại nghỉ ANNUAL/SICK/UNPAID hoặc khoảng ngày fromDate/toDate (phải truyền cả hai ngày). " +
         "Nếu người dùng chỉ nêu tên nhân viên mà chưa có bộ lọc, không gọi tool; hỏi họ chọn tiêu chí trước. Mỗi lượt mặc định tối đa 10 đơn, tuyệt đối không lấy toàn bộ danh sách. " +
-        "Kết quả gồm totalCount và mayHaveMore để biết còn dữ liệu cần thu hẹp bộ lọc. " +
+        "Kết quả gồm totalCount, mayHaveMore và thời điểm tạo nội bộ để phân biệt các đơn giống ngày/lý do; không hiển thị mã hoặc thời gian UTC cho người dùng. " +
         "employees.read và leaves.read Self/Team/All vẫn được backend kiểm tra; bộ lọc không mở rộng quyền. " +
         "Nếu có nhiều nhân viên phù hợp, trả danh sách tên/mã để hỏi người dùng chọn; không tự chọn. " +
         "ID đơn chỉ dùng nội bộ để gọi get_leave_request_details, không hiển thị cho người dùng.")]
