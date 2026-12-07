@@ -154,6 +154,33 @@ describe('ApprovalsPage', () => {
     });
   });
 
+  it('resolves employee name or code to employee IDs before searching the inbox', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getEmployeePage).mockResolvedValue({
+      items: [{ id: 'employee-1' } as never],
+      totalCount: 1,
+    });
+    render(
+      <MemoryRouter>
+        <ApprovalsPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Lê Hoàng Nam');
+    await user.type(screen.getByRole('textbox', { name: 'Tìm đơn cần duyệt' }), 'E001');
+    await waitFor(() => {
+      expect(getEmployeePage).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 100,
+        search: 'E001',
+      });
+      expect(getApprovalsInboxPage).toHaveBeenLastCalledWith(
+        manager,
+        expect.objectContaining({ employeeIds: ['employee-1'], search: undefined }),
+      );
+    });
+  });
+
   it('hides read metrics when the caller only has decision permission', async () => {
     vi.mocked(getLeaveRequestSummary).mockResolvedValue({
       pending: 2,
