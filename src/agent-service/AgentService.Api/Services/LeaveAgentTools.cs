@@ -55,6 +55,14 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         CancellationToken cancellationToken = default) =>
         downstreamClient.GetPendingLeaveApprovalsAsync(limit, cancellationToken);
 
+    [McpServerTool(Name = "propose_approve_latest_leave_request")]
+    [Description(
+        "Dùng khi Manager yêu cầu duyệt đơn nghỉ mới nhất nhưng không nêu nhân viên cụ thể. " +
+        "Công cụ tự tra cứu inbox trong phạm vi leaves.decide, xác định đơn Pending mới nhất theo thời điểm tạo và kiểm tra lại quyền/trạng thái. " +
+        "Chỉ chuẩn bị thẻ đề xuất duyệt, không thực thi quyết định; người dùng vẫn phải bấm nút xác nhận.") ]
+    public Task<string> ProposeApproveLatestLeaveRequest(CancellationToken cancellationToken = default) =>
+        downstreamClient.ProposeApproveLatestLeaveRequestAsync(cancellationToken);
+
     [McpServerTool(Name = "propose_leave_decision")]
     [Description(
         "Chuẩn bị đề xuất duyệt hoặc từ chối một đơn đang chờ trong phạm vi quyền của người dùng hiện tại. " +
