@@ -290,7 +290,11 @@ describe('AgentChatWidget', () => {
     await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Từ chối đơn nghỉ ốm');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
-    expect(await screen.findByText('Đề xuất từ chối đơn nghỉ')).toBeInTheDocument();
+    const actionCard = await screen.findByRole('group', { name: 'Đề xuất từ chối đơn nghỉ' });
+    expect(actionCard).toHaveTextContent('Thao tác');
+    expect(actionCard).toHaveTextContent('Từ chối đơn');
+    expect(actionCard).toHaveTextContent('Nhân viên');
+    expect(actionCard).toHaveTextContent('Nguyễn Văn A');
     await user.click(screen.getByRole('button', { name: 'Xác nhận từ chối đơn' }));
     await waitFor(() => {
       expect(mocks.confirmAgentAction).toHaveBeenCalledWith('in-memory-agent-token', 'decision-reject-action');
