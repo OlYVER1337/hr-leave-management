@@ -3,6 +3,7 @@ import { Check, Clock3, Filter, Search, X } from 'lucide-react';
 import { Avatar, EmptyState, formatDate, PageHeader, StatusBadge } from '../components/ui';
 import { useAuth } from '../contexts';
 import { useToast } from '../components/ToastProvider';
+import { getEmployeePage } from '../services/hrService';
 import {
   decideLeaveRequest,
   getApprovalsInboxPage,
@@ -22,6 +23,8 @@ export function ApprovalsPage() {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showPendingOnly, setShowPendingOnly] = useState(true);
+  const [sortBy, setSortBy] = useState<'createdAt' | 'employeeName' | 'employeeCode' | 'startDate'>('createdAt');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(pageSizeOptions[0]);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -47,14 +50,22 @@ export function ApprovalsPage() {
 
   const loadBlock = useCallback((requestPage: number, requestPageSize: number) => {
     if (!user) return Promise.resolve({ items: [], totalCount: 0 });
-    const pageQuery = {
-      page: requestPage,
-      pageSize: requestPageSize,
-      search: debouncedQuery || undefined,
+    const load = async () => {
+      const employeeMatches = debouncedQuery.trim()
+        ? await getEmployeePage({ page: 1, pageSize: 100, search: debouncedQuery.trim() })
+        : null;
+      const employeeIds = employeeMatches?.items.map((employee) => employee.id);
+      const pageQuery = {
+        page: requestPage,
+        pageSize: requestPageSize,
+        search: employeeIds?.length ? undefined : debouncedQuery || undefined,
+        employeeIds: employeeIds?.length ? employeeIds : undefined,
+      };
+      return showPendingOnly
+        ? getApprovalsInboxPage(user, pageQuery)
+        : getLeaveRequestsPage(user, pageQuery);
     };
-    return showPendingOnly
-      ? getApprovalsInboxPage(user, pageQuery)
-      : getLeaveRequestsPage(user, pageQuery);
+    return load();
   }, [user, queryKey]);
 
   const {
@@ -68,6 +79,16 @@ export function ApprovalsPage() {
     queryKey,
     refreshToken,
     load: loadBlock,
+  });
+  const sortedPageRequests = [...pageRequests].sort((left, right) => {
+    const comparison = sortBy === 'employeeName'
+      ? left.employeeName.localeCompare(right.employeeName, 'vi', { sensitivity: 'base' })
+      : sortBy === 'employeeCode'
+        ? left.employeeCode.localeCompare(right.employeeCode, 'vi', { numeric: true, sensitivity: 'base' })
+        : sortBy === 'startDate'
+          ? left.startDate.localeCompare(right.startDate)
+          : left.createdAt.localeCompare(right.createdAt);
+    return comparison * (sortDirection === 'asc' ? 1 : -1) || left.id.localeCompare(right.id);
   });
   const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -125,11 +146,28 @@ export function ApprovalsPage() {
         <div className="search-field">
           <Search size={17} />
           <input
-            placeholder="Tìm theo mã đơn hoặc lý do…"
+            placeholder="Tìm tên hoặc mã nhân viên…"
             aria-label="Tìm đơn cần duyệt"
             value={query}
             onChange={(event) => { setQuery(event.target.value); setPage(1); }}
           />
+        </div>
+        <div className="toolbar-filters">
+          <label className="select-wrap">
+            <span>Sắp xếp</span>
+            <select aria-label="Sắp xếp hộp thư phê duyệt" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
+              <option value="createdAt">Ngày gửi đơn</option>
+              <option value="startDate">Ngày nghỉ</option>
+              <option value="employeeName">Tên nhân viên</option>
+              <option value="employeeCode">Mã nhân viên</option>
+            </select>
+          </label>
+          <label className="select-wrap">
+            <select aria-label="Thứ tự sắp xếp hộp thư" value={sortDirection} onChange={(event) => setSortDirection(event.target.value as typeof sortDirection)}>
+              <option value="asc">Tăng dần</option>
+              <option value="desc">Giảm dần</option>
+            </select>
+          </label>
         </div>
         <label className="toggle-filter">
           <input type="checkbox" checked={showPendingOnly} onChange={(event) => { setShowPendingOnly(event.target.checked); setPage(1); }} />
@@ -148,7 +186,7 @@ export function ApprovalsPage() {
         />
       ) : (
         <div className="approval-list">
-          {pageRequests.map((item) => (
+          {sortedPageRequests.map((item) => (
             <article className="approval-card" key={item.id}>
               <Avatar name={item.employeeName} size="lg" />
               <div className="approval-main">
