@@ -325,6 +325,9 @@ public sealed class EmployeeService(
 
         errors.ThrowIfAny();
 
+        if (role != Role.Employee && request.ManagerId.HasValue)
+            throw Problems.Invalid("managerId", "Chỉ hồ sơ Nhân viên mới được gán quản lý trực tiếp.");
+
         if (await employeeRepository.ExistsByEmailAsync(email!, cancellationToken: cancellationToken))
         {
             throw new ConflictException($"Email '{email}' is already in use.");
@@ -453,6 +456,9 @@ public sealed class EmployeeService(
         }
 
         errors.ThrowIfAny();
+
+        if (role != Role.Employee && request.ManagerId.HasValue)
+            throw Problems.Invalid("managerId", "Chỉ hồ sơ Nhân viên mới được gán quản lý trực tiếp.");
 
         if (await employeeRepository.ExistsByCodeAsync(code!, id, cancellationToken))
         {
