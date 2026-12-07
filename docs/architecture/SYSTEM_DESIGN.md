@@ -143,7 +143,7 @@ Leave Service gọi HR với `authoritative=true` khi lấy leave types/policies
 - Redis lỗi: HR catalog đọc fallback về SQL; Redis chỉ best-effort.
 - SQL startup: HR áp dụng migrations, seed Initial HR/Demo nếu bật và Authorization baseline; có retry transient SQL khi khởi tạo. Leave áp dụng migrations lúc startup.
 - Exception middleware trả Problem Details đã sanitize.
-- /health hiện map generic ASP.NET health checks; chưa tách liveness/readiness hoặc health check cụ thể cho database/Redis.
+- HR/Leave expose `/health` dạng generic health checks; chưa có liveness/readiness hoặc health check riêng cho database/Redis. Agent expose `GET /health/ready` để Web/Compose kiểm tra readiness.
 - Agent chat có token-bucket rate limit theo employee ID: 12 token ban đầu, bổ sung 12 token/phút; limiter process-local.
 - Agent Service gọi HR/Leave qua HTTP với timeout cấu hình riêng; LLM được gọi qua Gemini Developer API. Lỗi LLM/MCP/downstream được phân loại và không được chuyển thành kết quả nghiệp vụ thành công.
 - OpenAPI/Swagger HR/Leave chỉ bật ở Development; Agent Service hiện expose health readiness và MCP/chat endpoints, không có Swagger UI riêng.
@@ -165,6 +165,7 @@ Root Compose hiện phục vụ local/demo/benchmark; không phải production h
 - Dynamic Authorization detail: AUTHORIZATION_DESIGN.md
 - Database design: DATABASE_DESIGN.md
 - API reference: ../API_REFERENCE.md
+- Agent design: AGENT_DESIGN.md
 - Future backlog: ../planning/BACKLOG.md
 - Validation/benchmark: ../testing/dynamic-authorization-validation.md
 
