@@ -97,6 +97,85 @@ function formatExpiry(value: string): string {
   });
 }
 
+type StructuredMessage = {
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+  items: string[];
+  notes: string[];
+};
+
+function parseStructuredMessage(content: string): StructuredMessage | null {
+  const lines = content.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 2) return null;
+
+  const titleMatch = lines[0].match(/^\*\*(.+)\*\*$/) ?? lines[0].match(/^#{1,3}\s+(.+)$/);
+  const title = titleMatch?.[1]?.trim();
+  if (!title) return null;
+
+  const rows: StructuredMessage['rows'] = [];
+  const items: string[] = [];
+  const notes: string[] = [];
+
+  for (const line of lines.slice(1)) {
+    const itemMatch = line.match(/^(?:[-*]\s+|\d+[.)]\s+)(.+)$/);
+    if (!itemMatch) {
+      notes.push(line);
+      continue;
+    }
+
+    const item = itemMatch[1].trim();
+    const separatorIndex = item.search(/[:：]/);
+    if (separatorIndex > 0) {
+      const label = item.slice(0, separatorIndex).trim();
+      const value = item.slice(separatorIndex + 1).trim();
+      if (label && value) {
+        rows.push({ label, value });
+        continue;
+      }
+    }
+
+    items.push(item);
+  }
+
+  if (rows.length < 2 && items.length === 0) return null;
+  return { title, rows, items, notes };
+}
+
+function AssistantMessage({ content }: { content: string }) {
+  const structured = parseStructuredMessage(content);
+  if (!structured) {
+    return <div className="agent-chat-bubble">{content}</div>;
+  }
+
+  return (
+    <section className="agent-chat-bubble agent-chat-result-card" role="group" aria-label={structured.title}>
+      <header className="agent-result-card-heading">
+        <strong>{structured.title}</strong>
+      </header>
+      {structured.rows.length > 0 && (
+        <dl className="agent-result-card-rows">
+          {structured.rows.map((row, index) => (
+            <div className="agent-result-card-row" key={row.label + '-' + index}>
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {structured.items.length > 0 && (
+        <ul className="agent-result-card-items">
+          {structured.items.map((item, index) => <li key={index}>{item}</li>)}
+        </ul>
+      )}
+      {structured.notes.length > 0 && (
+        <div className="agent-result-card-notes">
+          {structured.notes.map((note, index) => <p key={index}>{note}</p>)}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function AgentChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -344,7 +423,9 @@ export function AgentChatWidget() {
               <article className={'agent-chat-message agent-chat-message-' + entry.role} key={entry.id}>
                 {entry.role === 'assistant' && <div className="agent-chat-avatar"><Bot size={15} /></div>}
                 <div className="agent-chat-message-content">
-                  <div className="agent-chat-bubble">{entry.content}</div>
+                  {entry.role === 'assistant'
+                    ? <AssistantMessage content={entry.content} />
+                    : <div className="agent-chat-bubble">{entry.content}</div>}
                   {entry.pendingAction && (
                     <div className="agent-action-card">
                       <div className="agent-action-card-title">
