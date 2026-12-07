@@ -106,7 +106,7 @@ public sealed class LeavePaginationApiTests
             10,
             It.IsAny<CancellationToken>(),
             It.IsAny<Guid?>(),
-            It.Is<IReadOnlyCollection<Guid>?>(ids => ids is null)), Times.Once);
+            It.Is<IReadOnlyCollection<Guid>?>(ids => ids == null)), Times.Once);
         hrClient.VerifyNoOtherCalls();
     }
 
@@ -142,7 +142,7 @@ public sealed class LeavePaginationApiTests
             1,
             10,
             It.IsAny<CancellationToken>(),
-            It.Is<IReadOnlyCollection<Guid>?>(ids => ids is null)), Times.Once);
+            It.Is<IReadOnlyCollection<Guid>?>(ids => ids == null)), Times.Once);
         hrClient.VerifyNoOtherCalls();
     }
 
