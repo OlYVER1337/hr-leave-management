@@ -1170,6 +1170,8 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
             {
                 var systemPrompt = Assert.Single(messages, message => message.Role == ChatRole.System).Text;
+                Assert.Contains("bắt buộc gọi get_employee_summary", systemPrompt);
+                Assert.Contains("Không tính từ danh sách search_employee_information", systemPrompt);
                 Assert.Contains("2026-12-01", systemPrompt);
                 Assert.Contains("năm hiện tại là 2026", systemPrompt);
                 Assert.Contains("ngày mai là 2026-12-02", systemPrompt);
