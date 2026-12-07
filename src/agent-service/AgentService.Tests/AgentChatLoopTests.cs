@@ -74,6 +74,50 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_AsksUserToSelectEmployeeWhenSearchNameIsAmbiguous()
+    {
+        var searchCalls = 0;
+        var search = AIFunctionFactory.Create(
+            (string employeeQuery, string? status, string? leaveTypeCode, string? fromDate, string? toDate, int limit) =>
+            {
+                searchCalls++;
+                return """{"status":"ambiguous","candidates":[{"fullName":"Nguyễn Văn An","code":"E001"},{"fullName":"Nguyễn Văn An","code":"E002"}]}""";
+            },
+            "search_employee_leave_requests");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "ambiguous-employee-search",
+            "search_employee_leave_requests",
+            new Dictionary<string, object?>
+            {
+                ["employeeQuery"] = "Nguyễn Văn An",
+                ["status"] = "Pending",
+                ["leaveTypeCode"] = "SICK",
+                ["fromDate"] = null,
+                ["toDate"] = null,
+                ["limit"] = 10
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(search),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Xem đơn nghỉ ốm của Nguyễn Văn An")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Bạn muốn tra cứu đơn nghỉ của ai?", result.Text);
+        Assert.Contains("Nguyễn Văn An (Mã nhân viên: E001)", result.Text);
+        Assert.Contains("Nguyễn Văn An (Mã nhân viên: E002)", result.Text);
+        Assert.Contains("Vui lòng chọn theo mã nhân viên", result.Text);
+        Assert.Contains("Chưa thực hiện tra cứu đơn nghỉ", result.Text);
+        Assert.Equal(1, searchCalls);
+        Assert.Single(chatClient.Invocations);
+        Assert.Null(result.PendingAction);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsDecisionConfirmationCardForLatestApprovalTool()
     {
         const string actionId = "a1e1a4b2-d319-4adf-8abc-bd61d196fddb";
