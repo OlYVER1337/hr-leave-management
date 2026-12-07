@@ -16,6 +16,71 @@ public sealed class AgentDownstreamClientTests
         """[{"id":1,"code":"ANNUAL","name":"Nghỉ phép năm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":2,"code":"SICK","name":"Nghỉ ốm","isPaid":true,"deductsBalance":true,"isActive":true},{"id":3,"code":"UNPAID","name":"Nghỉ không lương","isPaid":false,"deductsBalance":false,"isActive":true}]""";
 
     [Fact]
+    public async Task SearchEmployeeInformationAsync_ReturnsWorkProfileWithinTeamScope()
+    {
+        var employeeId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/employees"
+                ? JsonResponse($"""[{"id":"{{employeeId}}","code":"E001","fullName":"Nguyễn Văn An","email":"an@example.test","role":"Employee","hireDate":"2024-03-01","isActive":true,"departmentId":2,"departmentName":"Kỹ thuật","managerId":null,"managerName":"Trần Quản lý"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["Team"]}]""");
+
+        using var result = JsonDocument.Parse(await service.SearchEmployeeInformationAsync(
+            "Nguyễn Văn An", CancellationToken.None));
+
+        Assert.Equal("ok", result.RootElement.GetProperty("status").GetString());
+        var employee = result.RootElement.GetProperty("employee");
+        Assert.Equal("E001", employee.GetProperty("code").GetString());
+        Assert.Equal("Nguyễn Văn An", employee.GetProperty("fullName").GetString());
+        Assert.Equal("Kỹ thuật", employee.GetProperty("departmentName").GetString());
+        Assert.Equal("Trần Quản lý", employee.GetProperty("managerName").GetString());
+        Assert.Equal("/api/v1/employees?page=1&pageSize=100&search=Nguy%E1%BB%85n%20V%C4%83n%20An&sortBy=fullName&sortDirection=asc",
+            handler.FirstPathAndQuery);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeInformationAsync_RequiresTeamOrAllScopeBeforeCallingHr()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi HR khi chỉ có scope Self."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["Self"]}]""");
+
+        using var result = JsonDocument.Parse(await service.SearchEmployeeInformationAsync(
+            "Nguyễn Văn An", CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeInformationAsync_ReturnsAmbiguousCandidatesInsteadOfSelectingFirst()
+    {
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/employees"
+                ? JsonResponse($"""[{"id":"{{firstId}}","code":"E001","fullName":"Nguyễn Văn An"},{"id":"{{secondId}}","code":"E002","fullName":"Nguyễn Văn An"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.SearchEmployeeInformationAsync(
+            "Nguyễn Văn An", CancellationToken.None));
+
+        Assert.Equal("ambiguous", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal(2, result.RootElement.GetProperty("candidates").GetArrayLength());
+    }
+
+    [Fact]
     public async Task GetLeaveRequestSummaryAsync_ReturnsCountsAndEffectiveScopes()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
