@@ -94,7 +94,7 @@ public sealed class AgentDownstreamClientTests
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(
             httpClient,
-            permissionJson: $"""[{"p":"employees.read","s":["{{grantedScope}}"]}]""");
+            permissionJson: $$"""[{"p":"employees.read","s":["{{grantedScope}}"]}]""");
 
         using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
 
