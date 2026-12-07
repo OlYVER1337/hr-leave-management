@@ -473,6 +473,41 @@ Leave Service regression sau thay đổi Calendar đạt **140/140**, 0 failed/0
 Người dùng sẽ thực hiện lượt chạy trên clone mới và database mới. Chưa có output chứng minh clean deployment hoặc end-to-end flow sau PR #29. Thực hiện checklist chi tiết tại [Handoff, Mục 16](../HANDOFF.md#16-clean-environment-deployment-và-end-to-end-sign-off--đang-chờ-thực-hiện). Chỉ đánh dấu đạt khi đã xác nhận Compose, migrations/seed, health/readiness, frontend API mode, Swagger/OpenAPI và luồng HR → Employee → Manager → Employee trên cùng lần chạy.
 
 
+### 7.12. Agent Service và Agent chat widget — 07/12/2026
+
+Agent được triển khai trên nhánh `fix/agent-leave-conversation-flow`; chi tiết code hiện tại ở [Agent design](../architecture/AGENT_DESIGN.md). Phạm vi gồm 18 MCP tools, đọc/tra cứu HR và Leave theo quyền hiện hành, cùng đề xuất tạo/hủy/duyệt/từ chối đơn bằng PendingAgentAction. Agent không có database riêng.
+
+**Bằng chứng người dùng cung cấp tại revision `94fd383`:**
+
+| Suite | Kết quả |
+|---|---:|
+| Agent Service | 208 passed, 0 failed |
+| Web | 130 passed, 0 failed |
+| Web production build | Thành công |
+| Docker rebuild Agent/Web | Agent/HR/Leave/SQL healthy; Web started |
+
+Đây là kết quả tại `94fd383`, không đại diện cho HEAD mới hơn. Sau revision đó, giao diện Agent tiếp tục thay đổi (panel size, structured balance table và CSS/test tương ứng); chưa có output kiểm thử mới trên source HEAD `3b4bb50`. Không dùng số liệu cũ để kết luận toàn bộ code hiện tại đã pass.
+
+**Kiểm thử lại trên branch hiện tại:**
+
+```powershell
+dotnet test src\\agent-service\\AgentService.slnx
+```
+
+```powershell
+docker run --rm -v "${PWD}\\src\\web:/app" -w /app --tmpfs /app/node_modules:exec node:20-alpine sh -lc "npm ci && npm test -- --run && npm run build"
+```
+
+Sau khi tests/build thành công, rebuild đúng services:
+
+```powershell
+docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build agent-service web
+```
+
+Kiểm thử thủ công trên Web/API mode: tra cứu số dư (bảng có 5 cột), truy vấn nhiều đơn/chi tiết/history, tạo đơn, hủy đơn Pending và duyệt/từ chối đơn. Với mọi thao tác ghi, xác nhận bằng nút trên thẻ; thử chat text “xác nhận” để bảo đảm không thực thi. Khi timeout, kiểm tra nút đối soát lại cùng action ID.
+
+
+
 ## 8. Quy trình tái xác minh sau merge
 
 Để gắn kết quả kiểm thử với chính xác revision `master`:
