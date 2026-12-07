@@ -1,6 +1,6 @@
 # Tài liệu dự án HR Leave Management
 
-Mục lục này tách **yêu cầu ban đầu**, **mô tả hệ thống đã triển khai**, **bằng chứng kiểm thử** và **kế hoạch tiếp theo**. Khi các tài liệu khác nhau, mã nguồn trên `master` sau merge PR #6 và EF Core migrations là nguồn đối chiếu cuối cùng.
+Mục lục này tách **yêu cầu ban đầu**, **mô tả hệ thống đã triển khai**, **bằng chứng kiểm thử** và **kế hoạch tiếp theo**. Khi tài liệu as-built khác source, dùng mã nguồn và EF Core migrations trên revision/branch đang bàn giao làm căn cứ; ghi rõ SHA cho mọi kết quả test/benchmark.
 
 ## 1. Bắt đầu và phạm vi
 
@@ -12,6 +12,7 @@ Mục lục này tách **yêu cầu ban đầu**, **mô tả hệ thống đã t
 ## 2. Kiến trúc, bảo mật và API
 
 - [System design](architecture/SYSTEM_DESIGN.md): service boundary, data ownership, request flow, consistency, failure mode và giới hạn vận hành.
+- [Agent design](architecture/AGENT_DESIGN.md): Agent Service, 18 MCP tools, quyền/session, các luồng tra cứu và đề xuất create/cancel/decision.
 - [Database design](architecture/DATABASE_DESIGN.md): HR_DB/Leave_DB schema, Dynamic RBAC, indexes, constraints, migrations và seed data.
 - [Dynamic Authorization Design](architecture/AUTHORIZATION_DESIGN.md): permissions, scopes, JWT, UserRole assignment, escalation protection và Team rules.
 - [API reference](API_REFERENCE.md): route, permission/scope, pagination, payload và lỗi HTTP.
@@ -21,7 +22,7 @@ Mục lục này tách **yêu cầu ban đầu**, **mô tả hệ thống đã t
 
 - [Design System](design/DESIGN_SYSTEM.md): visual token, typography, layout, component, responsive và accessibility.
 - [Wireframes](design/WIREFRAMES.md): màn hình, route guard, API trace và giới hạn frontend hiện tại.
-- [Hướng dẫn sử dụng, test và demo](USER-GUIDE.md): thao tác theo HR/Manager/Employee ở Demo mode và API mode.
+- [Hướng dẫn sử dụng, test và demo](USER-GUIDE.md): thao tác theo HR/Manager/Employee và Agent ở Demo mode/API mode.
 
 ## 4. Kiểm thử và hiệu năng
 
