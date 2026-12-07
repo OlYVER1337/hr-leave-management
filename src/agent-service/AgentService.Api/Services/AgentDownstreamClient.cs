@@ -305,14 +305,14 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        var (resolvedLeaveTypeNames, typesError) = await GetLeaveTypeNamesAsync(
+        var (resolvedLeaveTypeNames, typeNamesError) = await GetLeaveTypeNamesAsync(
             requests.Select(item => item.LeaveTypeId),
             authorization,
             cancellationToken,
             leaveTypes,
             "Không thể xác định loại nghỉ của một đơn.");
-        if (typesError is not null)
-            return ReadErrorMessage(typesError, "Không thể xác định loại nghỉ của các đơn.");
+        if (typeNamesError is not null)
+            return ReadErrorMessage(typeNamesError, "Không thể xác định loại nghỉ của các đơn.");
 
         var leaveTypeNames = resolvedLeaveTypeNames;
 
