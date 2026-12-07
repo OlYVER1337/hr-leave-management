@@ -11,6 +11,7 @@ import {
   getLeaveRequestsPage,
 } from '../services/leaveService';
 import { ApprovalsPage } from './ApprovalsPage';
+import { getEmployeePage } from '../services/hrService';
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -19,10 +20,12 @@ const mocks = vi.hoisted(() => ({
   getApprovalsInboxPage: vi.fn(),
   getLeaveRequestSummary: vi.fn(),
   getLeaveRequestsPage: vi.fn(),
+  getEmployeePage: vi.fn(),
 }));
 
 vi.mock('../contexts', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => mocks.notify }));
+vi.mock('../services/hrService', () => ({ getEmployeePage: mocks.getEmployeePage }));
 vi.mock('../services/leaveService', () => ({
   decideLeaveRequest: mocks.decideLeaveRequest,
   getApprovalsInboxPage: mocks.getApprovalsInboxPage,
@@ -87,6 +90,7 @@ describe('ApprovalsPage', () => {
     vi.mocked(getLeaveRequestsPage).mockResolvedValue({ items: [pendingRequest], totalCount: 1 });
     vi.mocked(getApprovalsInboxPage).mockResolvedValue({ items: [pendingRequest], totalCount: 1 });
     vi.mocked(getLeaveRequestSummary).mockResolvedValue({ pending: 1, approved: 2, total: 3 });
+    vi.mocked(getEmployeePage).mockResolvedValue({ items: [], totalCount: 0 });
     vi.mocked(decideLeaveRequest).mockResolvedValue(undefined);
   });
 
