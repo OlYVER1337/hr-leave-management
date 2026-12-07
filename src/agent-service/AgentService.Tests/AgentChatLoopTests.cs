@@ -919,7 +919,7 @@ public sealed class AgentChatLoopTests
     [Fact]
     public async Task RunAsync_MapsEmployeeSummaryToolErrorsInsteadOfReportingInvalidPayload()
     {
-        const errorPayload =
+        const string errorPayload =
             """{"status":"error","code":"forbidden","message":"Access denied"}""";
         var summaryTool = AIFunctionFactory.Create(
             () => errorPayload,
