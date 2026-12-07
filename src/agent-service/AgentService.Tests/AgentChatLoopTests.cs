@@ -917,6 +917,35 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_MapsEmployeeSummaryToolErrorsInsteadOfReportingInvalidPayload()
+    {
+        const errorPayload =
+            """{"status":"error","code":"forbidden","message":"Access denied"}""";
+        var summaryTool = AIFunctionFactory.Create(
+            () => errorPayload,
+            "get_employee_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "employee-summary-error-call",
+            "get_employee_summary",
+            new Dictionary<string, object?>())));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summaryTool),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Có bao nhiêu nhân viên đang hoạt động?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(
+            "Hệ thống từ chối thao tác này vì tài khoản của bạn không có quyền thực hiện. Vui lòng liên hệ HR nếu cần.",
+            result.Text);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
     public async Task RunAsync_FormatsBalanceResultsWithoutAnExtraModelTurn()
     {
         const string balancePayload = "Năm 2026, số dư phép của bạn: Nghỉ phép năm: còn 12 ngày (được cấp 12, đã dùng 0, đang chờ 0); Nghỉ ốm: còn 10 ngày (được cấp 10, đã dùng 0, đang chờ 0).";
