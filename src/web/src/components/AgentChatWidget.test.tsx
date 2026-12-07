@@ -95,6 +95,30 @@ describe('AgentChatWidget', () => {
     expect(card.querySelectorAll('dd')).toHaveLength(6);
   });
 
+  it('renders multiple leave requests as separate rows in a result card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Các đơn nghỉ của Nguyễn Văn A**',
+        '- Đơn 1: Nghỉ phép năm | 03/12/2026 – 04/12/2026 | 2 ngày làm việc | Đã duyệt',
+        '- Đơn 2: Nghỉ ốm | 08/12/2026 – 09/12/2026 | 2 ngày làm việc | Đang chờ duyệt',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Tra cứu đơn nghỉ');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Các đơn nghỉ của Nguyễn Văn A' });
+    expect(card.querySelectorAll('dd')).toHaveLength(2);
+    expect(card).toHaveTextContent('Nghỉ phép năm');
+    expect(card).toHaveTextContent('Nghỉ ốm');
+    expect(card).toHaveTextContent('Đã duyệt');
+    expect(card).toHaveTextContent('Đang chờ duyệt');
+  });
+
   it('sends a chat message and shows the returned leave proposal card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
@@ -103,7 +127,7 @@ describe('AgentChatWidget', () => {
       pendingAction: {
         id: 'action-1',
         actionType: 'LEAVE_CREATE',
-        summary: 'Nghỉ từ 2026-12-03 đến 2026-12-04',
+        summary: 'Nghỉ phép năm từ 2026-12-03 đến 2026-12-04 (2 ngày làm việc). Lý do: Khám bệnh',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
       },
@@ -115,7 +139,13 @@ describe('AgentChatWidget', () => {
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
     expect(await screen.findByText('Tôi đã chuẩn bị đề xuất. Vui lòng kiểm tra.')).toBeInTheDocument();
-    expect(screen.getByText('Đề xuất tạo đơn nghỉ')).toBeInTheDocument();
+    const actionCard = await screen.findByRole('group', { name: 'Đề xuất tạo đơn nghỉ' });
+    expect(actionCard).toHaveClass('agent-chat-result-card');
+    expect(actionCard).toHaveTextContent('Loại nghỉ');
+    expect(actionCard).toHaveTextContent('Nghỉ phép năm');
+    expect(actionCard).toHaveTextContent('03/12/2026 – 04/12/2026');
+    expect(actionCard).toHaveTextContent('Khám bệnh');
+    expect(actionCard.querySelectorAll('dd')).toHaveLength(5);
     expect(mocks.createAgentSession).toHaveBeenCalledOnce();
     expect(mocks.sendAgentChat).toHaveBeenCalledWith('in-memory-agent-token', [
       { role: 'user', content: 'Tôi muốn xin nghỉ' },
@@ -163,7 +193,7 @@ describe('AgentChatWidget', () => {
       pendingAction: {
         id: 'cancel-action-1',
         actionType: 'LEAVE_CANCEL',
-        summary: 'Hủy đơn nghỉ ốm từ ngày 07/12 đến ngày 08/12',
+        summary: 'Hủy đơn Nghỉ ốm từ 07/12/2026 đến 08/12/2026 (2 ngày làm việc). Lý do: Sốt',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
       },
@@ -179,7 +209,12 @@ describe('AgentChatWidget', () => {
     await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Hủy đơn nghỉ ốm');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
-    expect(await screen.findByText('Đề xuất hủy đơn nghỉ')).toBeInTheDocument();
+    const actionCard = await screen.findByRole('group', { name: 'Đề xuất hủy đơn nghỉ' });
+    expect(actionCard).toHaveTextContent('Thao tác');
+    expect(actionCard).toHaveTextContent('Hủy đơn');
+    expect(actionCard).toHaveTextContent('Loại nghỉ');
+    expect(actionCard).toHaveTextContent('Nghỉ ốm');
+    expect(actionCard).toHaveTextContent('Sốt');
     await user.click(screen.getByRole('button', { name: 'Xác nhận hủy đơn' }));
 
     await waitFor(() => {
@@ -198,7 +233,7 @@ describe('AgentChatWidget', () => {
         id: 'decision-action-1',
         actionType: 'LEAVE_DECISION',
         decision: 'approve',
-        summary: 'Duyệt đơn nghỉ ốm của Nguyễn Văn A từ ngày 07/12 đến 08/12',
+        summary: 'Duyệt đơn Nghỉ ốm của Nguyễn Văn A từ 07/12/2026 đến 08/12/2026 (2 ngày làm việc). Lý do: Sốt',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
       },
@@ -214,7 +249,13 @@ describe('AgentChatWidget', () => {
     await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Duyệt đơn nghỉ ốm');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
-    expect(await screen.findByText('Đề xuất duyệt đơn nghỉ')).toBeInTheDocument();
+    const actionCard = await screen.findByRole('group', { name: 'Đề xuất duyệt đơn nghỉ' });
+    expect(actionCard).toHaveTextContent('Thao tác');
+    expect(actionCard).toHaveTextContent('Duyệt đơn');
+    expect(actionCard).toHaveTextContent('Loại nghỉ');
+    expect(actionCard).toHaveTextContent('Nghỉ ốm');
+    expect(actionCard).toHaveTextContent('Nhân viên');
+    expect(actionCard).toHaveTextContent('Nguyễn Văn A');
     await user.click(screen.getByRole('button', { name: 'Xác nhận duyệt đơn' }));
 
     await waitFor(() => {
@@ -233,7 +274,7 @@ describe('AgentChatWidget', () => {
         id: 'decision-reject-action',
         actionType: 'LEAVE_DECISION',
         decision: 'reject',
-        summary: 'Từ chối đơn nghỉ ốm của Nguyễn Văn A từ ngày 07/12 đến 08/12',
+        summary: 'Từ chối đơn Nghỉ ốm của Nguyễn Văn A từ 07/12/2026 đến 08/12/2026 (2 ngày làm việc). Lý do: Sốt',
         expiresAtUtc: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         status: 'Pending',
       },
