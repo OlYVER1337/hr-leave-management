@@ -2,9 +2,9 @@
 
 ## 1. Phạm vi và runtime
 
-Hệ thống gồm React + TypeScript + Nginx, hai ASP.NET Core/.NET 10 service, SQL Server với hai database tách quyền sở hữu và Redis làm cache best-effort cho HR catalog.
+Hệ thống gồm React + TypeScript + Nginx, ba ASP.NET Core/.NET 10 service (HR, Leave, Agent), SQL Server với hai database tách quyền sở hữu và Redis làm cache best-effort cho HR catalog.
 
-Không có API Gateway riêng. Nginx trong Web container proxy /hr-api/* tới HR Service và /leave-api/* tới Leave Service. Hai backend cũng được expose qua host port để local development/test.
+Không có API Gateway riêng. Nginx trong Web container proxy /hr-api/* tới HR Service, /leave-api/* tới Leave Service và /agent-api/* tới Agent Service. Các backend được expose qua host port để local development/test. Agent dùng Gemini API và MCP Stateless; không có database Agent riêng.
 
 Sơ đồ source:
 - API architecture: diagrams/mermaid/api-architecture.mmd
@@ -23,13 +23,16 @@ Mermaid là source chỉnh sửa. PNG/SVG chỉ được coi là bản xuất đ
 
 | Thành phần | Nguồn dữ liệu sở hữu | Trách nhiệm |
 |---|---|---|
-| React Web + Nginx | UI state/session | Màn hình, điều hướng, gọi API; proxy route tới hai service |
+| React Web + Nginx | UI state/session | Màn hình, điều hướng, gọi API; proxy route tới HR, Leave và Agent |
 | HR Service | HR_DB | Authentication, refresh token, employee, department, reporting line, Roles/Permissions/UserRoles, leave types/policies/holidays |
 | Leave Service | Leave_DB | Leave requests, balances, yearly allocations, request history, calendar và approval inbox |
+| Agent Service | Không sở hữu database riêng | Gemini Agent Loop, MCP Stateless tools, Agent chat/execute; gọi HR/Leave qua HTTP và dùng Agent JWT do HR cấp |
 | SQL Server | HR_DB, Leave_DB | Durable source of truth; mỗi service chỉ migrate/query database của mình |
 | Redis | Cache HR catalog | Cache-aside cho leave types, policies, holidays; không phải nguồn quyết định nghiệp vụ |
 
 Leave_DB lưu HR IDs như scalar references; không có cross-database foreign keys. Leave Service không dùng EF context hoặc connection tới HR_DB. Employee, Manager, leave type, policy và holiday data được lấy qua HR REST API.
+
+Agent Service không đọc/ghi SQL trực tiếp. HR_DB sở hữu AgentSessions và PendingAgentActions; Leave_DB tiếp tục sở hữu số dư, đơn nghỉ, allocations và history. Agent dùng Gemini qua Google.GenAI/Microsoft.Extensions.AI và host MCP server HTTP Stateless tại /mcp. Chi tiết 18 tools và quy trình xác nhận xem AGENT_DESIGN.md.
 
 ## 3. Dynamic Authorization V1
 
@@ -141,7 +144,9 @@ Leave Service gọi HR với `authoritative=true` khi lấy leave types/policies
 - SQL startup: HR áp dụng migrations, seed Initial HR/Demo nếu bật và Authorization baseline; có retry transient SQL khi khởi tạo. Leave áp dụng migrations lúc startup.
 - Exception middleware trả Problem Details đã sanitize.
 - /health hiện map generic ASP.NET health checks; chưa tách liveness/readiness hoặc health check cụ thể cho database/Redis.
-- OpenAPI/Swagger chỉ bật ở Development.
+- Agent chat có token-bucket rate limit theo employee ID: 12 token ban đầu, bổ sung 12 token/phút; limiter process-local.
+- Agent Service gọi HR/Leave qua HTTP với timeout cấu hình riêng; LLM được gọi qua Gemini Developer API. Lỗi LLM/MCP/downstream được phân loại và không được chuyển thành kết quả nghiệp vụ thành công.
+- OpenAPI/Swagger HR/Leave chỉ bật ở Development; Agent Service hiện expose health readiness và MCP/chat endpoints, không có Swagger UI riêng.
 
 ## 9. Business rules về năm và timezone
 
