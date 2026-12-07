@@ -42,6 +42,59 @@ describe('AgentChatWidget', () => {
     expect(screen.queryByRole('dialog', { name: 'Trợ lý nhân sự' })).not.toBeInTheDocument();
   });
 
+  it('renders employee statistics inside a structured result card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Thống kê nhân sự toàn hệ thống**',
+        '- Tổng số nhân viên: 4',
+        '- Đang hoạt động: 4',
+        '- Ngừng hoạt động: 0',
+        '- Quản lý đang hoạt động: 1',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Thống kê nhân sự');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Thống kê nhân sự toàn hệ thống' });
+    expect(card).toHaveClass('agent-chat-result-card');
+    expect(card).toHaveTextContent('Tổng số nhân viên');
+    expect(card).toHaveTextContent('Đang hoạt động');
+    expect(card).toHaveTextContent('Quản lý đang hoạt động');
+    expect(card.querySelectorAll('dd')).toHaveLength(4);
+  });
+
+  it('renders employee lookup details inside a structured result card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Thông tin nhân viên**',
+        '- Họ tên: Nguyễn Văn A',
+        '- Mã nhân viên: EMP-001',
+        '- Email: a@example.test',
+        '- Vai trò: Employee',
+        '- Phòng ban: Kỹ thuật',
+        '- Trạng thái: Đang hoạt động',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Tra cứu nhân viên');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Thông tin nhân viên' });
+    expect(card).toHaveTextContent('Nguyễn Văn A');
+    expect(card).toHaveTextContent('EMP-001');
+    expect(card).toHaveTextContent('a@example.test');
+    expect(card.querySelectorAll('dd')).toHaveLength(6);
+  });
+
   it('sends a chat message and shows the returned leave proposal card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
