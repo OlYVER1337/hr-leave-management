@@ -146,7 +146,7 @@ export function ApprovalsPage() {
         <div className="search-field">
           <Search size={17} />
           <input
-            placeholder="Tìm tên hoặc mã nhân viên…"
+            placeholder="Tìm tên, mã nhân viên, mã đơn hoặc lý do…"
             aria-label="Tìm đơn cần duyệt"
             value={query}
             onChange={(event) => { setQuery(event.target.value); setPage(1); }}
