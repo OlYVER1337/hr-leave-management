@@ -306,7 +306,7 @@ public sealed class AgentDownstreamClientTests
             {
                 case "/api/v1/leave-requests/pending-approval":
                     return JsonResponse(
-                        $"""[
+                        $$"""[
                             {"id":"{{olderRequestId}}","employeeId":"{{olderEmployeeId}}","leaveTypeId":2,"startDate":"2026-12-01","endDate":"2026-12-02","totalDays":2,"reason":"Bị ốm","status":0,"createdAtUtc":"2026-12-01T08:00:00Z"},
                             {"id":"{{newestRequestId}}","employeeId":"{{newestEmployeeId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Nghỉ ốm","status":0,"createdAtUtc":"2026-12-02T08:00:00Z"}
                         ]""");
@@ -314,13 +314,13 @@ public sealed class AgentDownstreamClientTests
                     return JsonResponse(ActiveLeaveTypesJson);
                 case "/api/v1/lookup/employees/batch":
                     return JsonResponse(
-                        $"""[
+                        $$"""[
                             {"id":"{{olderEmployeeId}}","fullName":"Nhân viên cũ"},
                             {"id":"{{newestEmployeeId}}","fullName":"Nguyễn Văn A"}
                         ]""");
                 case var path when path == $"/api/v1/leave-requests/{newestRequestId:D}":
                     return JsonResponse(
-                        $"""{"id":"{{newestRequestId}}","employeeId":"{{newestEmployeeId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Nghỉ ốm","status":0,"createdAtUtc":"2026-12-02T08:00:00Z","history":[]}""");
+                        $$"""{"id":"{{newestRequestId}}","employeeId":"{{newestEmployeeId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Nghỉ ốm","status":0,"createdAtUtc":"2026-12-02T08:00:00Z","history":[]}""");
                 case "/api/v1/leave-types/2":
                     return JsonResponse("""{"id":2,"code":"SICK","name":"Nghỉ ốm","isActive":true}""");
                 case "/api/v1/agent-actions/decision-leave":
@@ -331,7 +331,7 @@ public sealed class AgentDownstreamClientTests
                         Assert.Equal("approve", body.RootElement.GetProperty("decision").GetString());
                     }
                     return JsonResponse(
-                        $"""{"id":"{{actionId}}","actionType":"LEAVE_DECISION","summary":"Duyệt đơn nghỉ ốm của Nguyễn Văn A","status":"Pending","expiresAtUtc":"2026-12-07T03:00:00Z"}""",
+                        $$"""{"id":"{{actionId}}","actionType":"LEAVE_DECISION","summary":"Duyệt đơn nghỉ ốm của Nguyễn Văn A","status":"Pending","expiresAtUtc":"2026-12-07T03:00:00Z"}""",
                         HttpStatusCode.Created);
                 default:
                     return JsonResponse("{}", HttpStatusCode.NotFound);
