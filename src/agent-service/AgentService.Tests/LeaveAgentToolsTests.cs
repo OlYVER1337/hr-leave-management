@@ -194,9 +194,9 @@ public sealed class LeaveAgentToolsTests
                 "get_my_leave_requests",
                 "get_pending_leave_approvals",
                 "get_today",
+                "propose_approve_latest_leave_request",
                 "propose_cancel_leave_request",
                 "propose_create_leave_request",
-                "propose_approve_latest_leave_request",
                 "propose_leave_decision",
                 "search_employee_leave_requests"
             },
