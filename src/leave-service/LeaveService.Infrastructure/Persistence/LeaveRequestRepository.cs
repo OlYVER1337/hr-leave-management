@@ -464,7 +464,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             int page,
             int pageSize,
             CancellationToken cancellationToken = default,
-            Guid? employeeIdFilter = null)
+            Guid? employeeIdFilter = null,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         var query = context.LeaveRequests.AsNoTracking().AsQueryable();
 
@@ -498,6 +499,14 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         // Bộ lọc nhân viên luôn được áp dụng sau điều kiện Self/Team/All; không thể mở rộng scope.
         if (employeeIdFilter.HasValue)
             query = query.Where(item => item.EmployeeId == employeeIdFilter.Value);
+
+        if (employeeIdFilters is not null)
+        {
+            var filterIds = employeeIdFilters.Distinct().ToArray();
+            query = filterIds.Length == 0
+                ? query.Where(item => false)
+                : query.Where(item => filterIds.Contains(item.EmployeeId));
+        }
 
         if (calendarOnly)
         {
