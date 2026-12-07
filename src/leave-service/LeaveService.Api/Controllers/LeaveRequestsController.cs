@@ -356,9 +356,10 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
 
     private static bool TryParseEmployeeIds(
         string? value,
-        out IReadOnlyCollection<Guid> employeeIds)
+        out IReadOnlyCollection<Guid>? employeeIds)
     {
-        employeeIds = Array.Empty<Guid>();
+        // Missing employeeIds means no employee filter; an empty collection would match no rows.
+        employeeIds = null;
         if (string.IsNullOrWhiteSpace(value))
             return true;
 
