@@ -250,6 +250,14 @@ public sealed class AgentChatLoop(
                             pendingAction);
                     }
 
+                    if (call.Name == "search_employee_leave_requests" &&
+                        AgentToolResultParser.TryFormatAmbiguousEmployeeResult(resultText, out var employeeSelectionMessage))
+                    {
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(employeeSelectionMessage));
+                    }
+
                     if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _))
                     {
                         logger.LogWarning(
