@@ -48,6 +48,7 @@ internal static class AgentErrorMapper
         "invalid_request" or "invalid_start_date" or "invalid_end_date" => "Thông tin ngày nghỉ hoặc lý do chưa hợp lệ. Vui lòng kiểm tra lại.",
         "invalid_date_range" => "Khoảng ngày nghỉ chưa hợp lệ. Vui lòng kiểm tra ngày bắt đầu và ngày kết thúc.",
         "invalid_working_day_count" => "Số ngày làm việc cần nghỉ chưa hợp lệ.",
+        "no_working_days_in_range" => "Khoảng ngày đã chọn chỉ gồm cuối tuần hoặc ngày nghỉ theo lịch HR, không có ngày làm việc để tạo đơn. Vui lòng chọn lại khoảng ngày.",
         "leave_type_not_found" => "Không tìm thấy loại nghỉ phù hợp. Vui lòng chọn một loại nghỉ trong danh mục.",
         "ambiguous_leave_type" => "Có nhiều loại nghỉ phù hợp. Vui lòng chọn chính xác một loại nghỉ.",
         "not_found" => "Không tìm thấy dữ liệu được yêu cầu.",
