@@ -49,6 +49,7 @@ Dành cho lần chạy đầu trên máy local. Docker Compose mặc định bui
    ~~~powershell
    git clone https://github.com/OlYVER1337/hr-leave-management.git
    Set-Location .\hr-leave-management
+   git switch fix/agent-leave-conversation-flow
    ~~~
 
 2. Tạo file cấu hình local:
@@ -67,7 +68,7 @@ Dành cho lần chạy đầu trên máy local. Docker Compose mặc định bui
    docker compose ps
    ~~~
 
-5. Kiểm tra hai backend:
+5. Kiểm tra các backend:
 
    ~~~powershell
    Invoke-RestMethod http://localhost:8081/health
