@@ -25,6 +25,16 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
+    public void GetEmployeeSummary_RequiresNoBusinessArguments()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetEmployeeSummary));
+        Assert.NotNull(method);
+        var parameter = Assert.Single(method!.GetParameters());
+        Assert.Equal(typeof(CancellationToken), parameter.ParameterType);
+        Assert.True(parameter.IsOptional);
+    }
+
+    [Fact]
     public void GetPendingLeaveApprovals_UsesOptionalLimit()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetPendingLeaveApprovals));
@@ -185,6 +195,7 @@ public sealed class LeaveAgentToolsTests
             {
                 "check_my_leave_window",
                 "check_working_day_calendar",
+                "get_employee_summary",
                 "get_hr_holidays",
                 "get_leave_policies",
                 "get_leave_request_details",
