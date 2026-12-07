@@ -308,23 +308,41 @@ public sealed class AgentDownstreamClientTests
             switch (request.RequestUri!.AbsolutePath)
             {
                 case "/api/v1/leave-requests/pending-approval":
-                    return JsonResponse(
-                        $"""
-                            [
-                                {{"id":"{olderRequestId}","employeeId":"{olderEmployeeId}","leaveTypeId":2,"startDate":"2026-12-01","endDate":"2026-12-02","totalDays":2,"reason":"Bị ốm","status":0,"createdAtUtc":"2026-12-01T08:00:00Z"}},
-                                {{"id":"{newestRequestId}","employeeId":"{newestEmployeeId}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Nghỉ ốm","status":0,"createdAtUtc":"2026-12-02T08:00:00Z"}}
-                            ]
-                        """);
+                    return JsonResponse(JsonSerializer.Serialize(new[]
+                    {
+                        new
+                        {
+                            id = olderRequestId,
+                            employeeId = olderEmployeeId,
+                            leaveTypeId = 2,
+                            startDate = "2026-12-01",
+                            endDate = "2026-12-02",
+                            totalDays = 2,
+                            reason = "Bị ốm",
+                            status = 0,
+                            createdAtUtc = "2026-12-01T08:00:00Z"
+                        },
+                        new
+                        {
+                            id = newestRequestId,
+                            employeeId = newestEmployeeId,
+                            leaveTypeId = 2,
+                            startDate = "2026-12-07",
+                            endDate = "2026-12-08",
+                            totalDays = 2,
+                            reason = "Nghỉ ốm",
+                            status = 0,
+                            createdAtUtc = "2026-12-02T08:00:00Z"
+                        }
+                    }));
                 case "/api/v1/leave-types":
                     return JsonResponse(ActiveLeaveTypesJson);
                 case "/api/v1/lookup/employees/batch":
-                    return JsonResponse(
-                        $"""
-                            [
-                                {{"id":"{olderEmployeeId}","fullName":"Nhân viên cũ"}},
-                                {{"id":"{newestEmployeeId}","fullName":"Nguyễn Văn A"}}
-                            ]
-                        """);
+                    return JsonResponse(JsonSerializer.Serialize(new[]
+                    {
+                        new { id = olderEmployeeId, fullName = "Nhân viên cũ" },
+                        new { id = newestEmployeeId, fullName = "Nguyễn Văn A" }
+                    }));
                 case var path when path == $"/api/v1/leave-requests/{newestRequestId:D}":
                     return JsonResponse(
                         $$"""{"id":"{{newestRequestId}}","employeeId":"{{newestEmployeeId}}","leaveTypeId":2,"startDate":"2026-12-07","endDate":"2026-12-08","totalDays":2,"reason":"Nghỉ ốm","status":0,"createdAtUtc":"2026-12-02T08:00:00Z","history":[]}""");
