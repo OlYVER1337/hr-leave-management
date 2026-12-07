@@ -271,6 +271,51 @@ internal static class AgentToolResultParser
         }
     }
 
+    internal static bool TryFormatEmployeeSummaryResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase) ||
+                !TryGetPropertyIgnoreCase(root, "scope", out var scopeElement) ||
+                scopeElement.ValueKind != JsonValueKind.String ||
+                !TryGetPropertyIgnoreCase(root, "total", out var totalElement) ||
+                !totalElement.TryGetInt32(out var total) ||
+                !TryGetPropertyIgnoreCase(root, "active", out var activeElement) ||
+                !activeElement.TryGetInt32(out var active) ||
+                !TryGetPropertyIgnoreCase(root, "inactive", out var inactiveElement) ||
+                !inactiveElement.TryGetInt32(out var inactive) ||
+                !TryGetPropertyIgnoreCase(root, "activeManagers", out var managersElement) ||
+                !managersElement.TryGetInt32(out var activeManagers))
+                return false;
+
+            var scope = scopeElement.GetString();
+            if (scope is not ("All" or "Team") ||
+                total < 0 || active < 0 || inactive < 0 || activeManagers < 0 ||
+                active > total || inactive != total - active || activeManagers > active)
+                return false;
+
+            var heading = scope == "All"
+                ? "Thống kê nhân sự toàn hệ thống"
+                : "Thống kê nhân sự trong phạm vi quản lý";
+            responseText = string.Join("\n",
+                $"**{heading}**",
+                $"- Tổng số nhân viên: {total}",
+                $"- Đang hoạt động: {active}",
+                $"- Ngừng hoạt động: {inactive}",
+                $"- Quản lý đang hoạt động: {activeManagers}");
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     internal static bool TryFormatEmployeeInformationResult(string result, out string responseText)
     {
         responseText = string.Empty;
