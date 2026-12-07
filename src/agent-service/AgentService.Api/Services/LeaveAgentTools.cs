@@ -71,7 +71,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [McpServerTool(Name = "search_employee_leave_requests")]
     [Description(
         "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ trong phạm vi quyền hiện tại. " +
-        "Cách nói chung như 'đơn nghỉ' hoặc 'đơn nghỉ phép' không mặc định là ANNUAL; chỉ truyền leaveTypeCode khi người dùng nói rõ loại nghỉ, nếu không hãy để trống để lấy mọi loại. " +
+        "“Đơn nghỉ phép/nghỉ phép” tương ứng ANNUAL; “đơn nghỉ ốm/nghỉ ốm” tương ứng SICK; “đơn nghỉ không lương” tương ứng UNPAID. Chỉ để trống leaveTypeCode khi người dùng yêu cầu rõ mọi loại hoặc dùng cụm chung “các đơn nghỉ”. " +
         "BẮT BUỘC có ít nhất một bộ lọc trước khi truy vấn: trạng thái Pending/Approved/Rejected/Cancelled, loại nghỉ ANNUAL/SICK/UNPAID hoặc khoảng ngày fromDate/toDate (phải truyền cả hai ngày). " +
         "Nếu người dùng chỉ nêu tên nhân viên mà chưa có bộ lọc, không gọi tool; hỏi họ chọn tiêu chí trước. Mỗi lượt mặc định tối đa 10 đơn, tuyệt đối không lấy toàn bộ danh sách. " +
         "Kết quả gồm totalCount và mayHaveMore để biết còn dữ liệu cần thu hẹp bộ lọc. " +
