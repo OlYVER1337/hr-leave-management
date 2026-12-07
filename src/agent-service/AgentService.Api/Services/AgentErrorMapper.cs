@@ -61,6 +61,7 @@ internal static class AgentErrorMapper
         "downstream_upstream_error" or "upstream_error" or "downstream_unavailable" or "mcp_unavailable" =>
             "Dịch vụ xử lý yêu cầu đang tạm thời gặp sự cố. Vui lòng thử lại sau.",
         "invalid_response" => "Dịch vụ trả về dữ liệu không hợp lệ. Vui lòng thử lại.",
+        "no_pending_leave_requests" => "Hiện không có đơn nghỉ nào đang chờ bạn duyệt trong phạm vi quyền.",
         "leave_request_not_pending" => "Đơn nghỉ này không còn ở trạng thái chờ duyệt nên không thể hủy.",
         "invalid_leave_request_id" => "Chưa xác định được đơn nghỉ cần hủy. Vui lòng chọn lại đơn cần hủy.",
         "invalid_note" => "Ghi chú hủy đơn không được vượt quá 1000 ký tự.",
