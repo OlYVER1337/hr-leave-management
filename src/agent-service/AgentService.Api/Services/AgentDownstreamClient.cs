@@ -305,27 +305,16 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        if (leaveTypes is null)
-        {
-            var (resolvedTypes, typesError) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
-            if (typesError is not null)
-                return ReadErrorMessage(typesError, "Không thể xác định loại nghỉ của các đơn.");
-            leaveTypes = resolvedTypes ?? [];
-        }
+        var (resolvedLeaveTypeNames, typesError) = await GetLeaveTypeNamesAsync(
+            requests.Select(item => item.LeaveTypeId),
+            authorization,
+            cancellationToken,
+            leaveTypes,
+            "Không thể xác định loại nghỉ của một đơn.");
+        if (typesError is not null)
+            return ReadErrorMessage(typesError, "Không thể xác định loại nghỉ của các đơn.");
 
-        var leaveTypeNames = leaveTypes.ToDictionary(item => item.Id, item => item.Name);
-        foreach (var requestLeaveTypeId in requests.Select(item => item.LeaveTypeId).Distinct())
-        {
-            if (leaveTypeNames.ContainsKey(requestLeaveTypeId))
-                continue;
-            var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
-                requestLeaveTypeId, authorization, cancellationToken);
-            if (leaveTypeError is not null)
-                return ReadErrorMessage(leaveTypeError, "Không thể xác định loại nghỉ của các đơn.");
-            if (leaveType is null || leaveType.Id != requestLeaveTypeId || string.IsNullOrWhiteSpace(leaveType.Name))
-                return Error("invalid_response", "Không thể xác định loại nghỉ của một đơn.");
-            leaveTypeNames[requestLeaveTypeId] = leaveType.Name;
-        }
+        var leaveTypeNames = resolvedLeaveTypeNames!;
 
         var formattedRequests = new List<object>(requests.Length);
         foreach (var item in requests)
@@ -395,27 +384,13 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(
-            authorization, cancellationToken);
+        var (leaveTypeNames, leaveTypesError) = await GetLeaveTypeNamesAsync(
+            requests.Select(item => item.LeaveTypeId),
+            authorization,
+            cancellationToken,
+            missingTypeMessage: "Không thể xác định loại nghỉ của một đơn.");
         if (leaveTypesError is not null)
             return ReadErrorMessage(leaveTypesError, "Không thể xác định loại nghỉ của các đơn.");
-
-        var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
-        foreach (var leaveTypeId in requests.Select(item => item.LeaveTypeId).Distinct())
-        {
-            if (leaveTypeNames.ContainsKey(leaveTypeId))
-                continue;
-
-            var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
-                leaveTypeId, authorization, cancellationToken);
-            if (leaveTypeError is not null)
-                return ReadErrorMessage(leaveTypeError, "Không thể xác định loại nghỉ của các đơn.");
-            if (leaveType is null || leaveType.Id != leaveTypeId ||
-                string.IsNullOrWhiteSpace(leaveType.Name))
-                return Error("invalid_response", "Không thể xác định loại nghỉ của một đơn.");
-
-            leaveTypeNames[leaveTypeId] = leaveType.Name;
-        }
 
         var formattedRequests = new List<object>(requests.Length);
         foreach (var item in requests)
@@ -572,27 +547,13 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(
-            authorization, cancellationToken);
+        var (leaveTypeNames, leaveTypesError) = await GetLeaveTypeNamesAsync(
+            ownRequests.Select(item => item.LeaveTypeId),
+            authorization,
+            cancellationToken,
+            missingTypeMessage: "Không thể xác định loại nghỉ trong lịch của bạn.");
         if (leaveTypesError is not null)
             return leaveTypesError;
-
-        var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
-        foreach (var leaveTypeId in ownRequests.Select(item => item.LeaveTypeId).Distinct())
-        {
-            if (leaveTypeNames.ContainsKey(leaveTypeId))
-                continue;
-
-            var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
-                leaveTypeId, authorization, cancellationToken);
-            if (leaveTypeError is not null)
-                return leaveTypeError;
-            if (leaveType is null || leaveType.Id != leaveTypeId ||
-                string.IsNullOrWhiteSpace(leaveType.Name))
-                return Error("invalid_response", "Không thể xác định loại nghỉ trong lịch của bạn.");
-
-            leaveTypeNames[leaveTypeId] = leaveType.Name;
-        }
 
         var requests = ownRequests.Select(item =>
         {
@@ -651,11 +612,13 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(
-            authorization, cancellationToken);
+        var (leaveTypeNames, leaveTypesError) = await GetLeaveTypeNamesAsync(
+            items.Select(item => item.LeaveTypeId),
+            authorization,
+            cancellationToken,
+            missingTypeMessage: "Không thể xác định loại nghỉ trong danh sách đơn chờ duyệt.");
         if (leaveTypesError is not null)
             return leaveTypesError;
-        var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
 
         var employeeNames = await GetEmployeeNamesAsync(
             items.Select(item => item.EmployeeId), authorization, cancellationToken);
@@ -989,26 +952,13 @@ public sealed class AgentDownstreamClient(
         if (result.Length == 0)
             return $"Năm {requestedYear} chưa có dữ liệu số dư phép của bạn.";
 
-        var (leaveTypes, leaveTypesError) = await GetActiveLeaveTypesAsync(
-            authorization, cancellationToken);
+        var (leaveTypeNames, leaveTypesError) = await GetLeaveTypeNamesAsync(
+            result.Select(item => item.LeaveTypeId),
+            authorization,
+            cancellationToken,
+            missingTypeMessage: "Không thể xác định tên loại nghỉ cho số dư.");
         if (leaveTypesError is not null)
             return ReadErrorMessage(leaveTypesError, "Không thể tra cứu danh mục loại nghỉ lúc này. Vui lòng thử lại.");
-
-        var leaveTypeNames = (leaveTypes ?? []).ToDictionary(item => item.Id, item => item.Name);
-        foreach (var leaveTypeId in result.Select(item => item.LeaveTypeId).Distinct())
-        {
-            if (leaveTypeNames.ContainsKey(leaveTypeId))
-                continue;
-
-            var (leaveType, leaveTypeError) = await GetLeaveTypeByIdAsync(
-                leaveTypeId, authorization, cancellationToken);
-            if (leaveTypeError is not null)
-                return ReadErrorMessage(leaveTypeError, "Không thể xác định tên loại nghỉ cho số dư.");
-            if (leaveType is null || leaveType.Id != leaveTypeId || string.IsNullOrWhiteSpace(leaveType.Name))
-                return "Không thể xác định tên loại nghỉ cho số dư.";
-
-            leaveTypeNames[leaveTypeId] = leaveType.Name;
-        }
 
         var lines = result.Select(item =>
             $"{leaveTypeNames[item.LeaveTypeId]}: còn {FormatBalance(item.Available)} ngày " +
@@ -1307,6 +1257,44 @@ public sealed class AgentDownstreamClient(
             request,
             cancellationToken);
     }
+
+    private async Task<(Dictionary<int, string>? Names, string? Error)> GetLeaveTypeNamesAsync(
+        IEnumerable<int> leaveTypeIds,
+        string authorization,
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<AgentLeaveType>? knownTypes = null,
+        string missingTypeMessage = "Không thể xác định loại nghỉ.")
+    {
+        var ids = leaveTypeIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return ([], null);
+
+        if (knownTypes is null)
+        {
+            var (activeTypes, error) = await GetActiveLeaveTypesAsync(authorization, cancellationToken);
+            if (error is not null)
+                return (null, error);
+            knownTypes = activeTypes ?? [];
+        }
+
+        var names = knownTypes.ToDictionary(item => item.Id, item => item.Name);
+        foreach (var id in ids)
+        {
+            if (names.ContainsKey(id))
+                continue;
+
+            var (leaveType, error) = await GetLeaveTypeByIdAsync(id, authorization, cancellationToken);
+            if (error is not null)
+                return (null, error);
+            if (leaveType is null || leaveType.Id != id || string.IsNullOrWhiteSpace(leaveType.Name))
+                return (null, Error("invalid_response", missingTypeMessage));
+
+            names[id] = leaveType.Name;
+        }
+
+        return (names, null);
+    }
+
 
     private static AgentLeaveType[] FindLeaveTypesByCode(
         IEnumerable<AgentLeaveType> activeTypes,
