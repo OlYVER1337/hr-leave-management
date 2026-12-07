@@ -1202,6 +1202,9 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("bắt buộc gọi get_employee_summary", systemPrompt);
                 Assert.Contains("luôn đặt tiêu đề riêng dạng **Tiêu đề**", systemPrompt);
                 Assert.Contains("mỗi bản ghi trên một dòng", systemPrompt);
+                Assert.Contains("mỗi đơn thành một mục riêng", systemPrompt);
+                Assert.Contains("bắt đầu bằng \"- Đơn n:\"", systemPrompt);
+                Assert.Contains("từng mốc lịch sử thành các dòng riêng", systemPrompt);
                 Assert.Contains("Không tính từ danh sách search_employee_information", systemPrompt);
                 Assert.Contains("2026-12-01", systemPrompt);
                 Assert.Contains("năm hiện tại là 2026", systemPrompt);
