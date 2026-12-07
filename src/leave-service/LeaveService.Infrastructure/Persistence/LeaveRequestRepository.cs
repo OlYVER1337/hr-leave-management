@@ -559,7 +559,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             string? search,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         var query = context.LeaveRequests
             .AsNoTracking()
@@ -571,6 +572,14 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             query = teamIds.Length == 0
                 ? query.Where(item => false)
                 : query.Where(item => teamIds.Contains(item.EmployeeId));
+        }
+
+        if (employeeIdFilters is not null)
+        {
+            var filterIds = employeeIdFilters.Distinct().ToArray();
+            query = filterIds.Length == 0
+                ? query.Where(item => false)
+                : query.Where(item => filterIds.Contains(item.EmployeeId));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
