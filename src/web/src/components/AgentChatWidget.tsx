@@ -39,6 +39,53 @@ function getActionTitle(action: AgentPendingAction): string {
   }
 }
 
+type ActionSummaryRow = { label: string; value: string };
+
+function formatActionDate(value: string): string {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+}
+
+function parseActionSummary(summary: string, action: AgentPendingAction): ActionSummaryRow[] {
+  const match = summary.match(
+    /^(.*?)\s+từ\s+(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s+đến\s+(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s+\(([\d.,]+)\s+ngày làm việc\)\.\s*Lý do:\s*([\s\S]*)$/i,
+  );
+  if (!match) {
+    return [{ label: 'Chi tiết', value: summary }];
+  }
+
+  let descriptor = match[1].trim();
+  let actionLabel = 'Tạo đơn';
+  if (action.actionType === 'LEAVE_CANCEL') {
+    actionLabel = 'Hủy đơn';
+    descriptor = descriptor.replace(/^Hủy đơn\s+/i, '');
+  } else if (action.actionType === 'LEAVE_DECISION') {
+    actionLabel = action.decision === 'reject' ? 'Từ chối đơn' : 'Duyệt đơn';
+    descriptor = descriptor.replace(/^(?:Duyệt|Từ chối) đơn\s+/i, '');
+  }
+
+  const rows: ActionSummaryRow[] = [{ label: 'Thao tác', value: actionLabel }];
+  if (action.actionType === 'LEAVE_DECISION') {
+    const employeeSeparator = descriptor.lastIndexOf(' của ');
+    if (employeeSeparator > 0) {
+      rows.push({ label: 'Loại nghỉ', value: descriptor.slice(0, employeeSeparator).trim() });
+      rows.push({ label: 'Nhân viên', value: descriptor.slice(employeeSeparator + 5).trim() });
+    } else {
+      rows.push({ label: 'Đơn nghỉ', value: descriptor });
+    }
+  } else {
+    rows.push({ label: 'Loại nghỉ', value: descriptor });
+  }
+
+  rows.push({
+    label: 'Thời gian',
+    value: `${formatActionDate(match[2])} – ${formatActionDate(match[3])}`,
+  });
+  rows.push({ label: 'Số ngày làm việc', value: match[4] });
+  if (match[5].trim()) rows.push({ label: 'Lý do', value: match[5].trim() });
+  return rows;
+}
+
 function getActionConfirmLabel(action: AgentPendingAction): string {
   switch (action.actionType) {
     case 'LEAVE_CANCEL': return 'Xác nhận hủy đơn';
@@ -109,8 +156,12 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   if (lines.length < 2) return null;
 
   const titleMatch = lines[0].match(/^\*\*(.+)\*\*$/) ?? lines[0].match(/^#{1,3}\s+(.+)$/);
-  const title = titleMatch?.[1]?.trim();
+  const hasListItems = lines.slice(1).some((line) => /^(?:[-*]\s+|\d+[.)]\s+)/.test(line));
+  const title = titleMatch?.[1]?.trim() ?? (hasListItems ? 'Kết quả tra cứu' : null);
   if (!title) return null;
+
+  const cleanText = (value: string) =>
+    value.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1').trim();
 
   const rows: StructuredMessage['rows'] = [];
   const items: string[] = [];
@@ -134,7 +185,7 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
       }
     }
 
-    items.push(item);
+    items.push(cleanText(item));
   }
 
   if (rows.length < 2 && items.length === 0) return null;
@@ -427,13 +478,24 @@ export function AgentChatWidget() {
                     ? <AssistantMessage content={entry.content} />
                     : <div className="agent-chat-bubble">{entry.content}</div>}
                   {entry.pendingAction && (
-                    <div className="agent-action-card">
-                      <div className="agent-action-card-title">
+                    <section
+                      className="agent-action-card agent-chat-result-card"
+                      role="group"
+                      aria-label={getActionTitle(entry.pendingAction)}
+                    >
+                      <header className="agent-action-card-title agent-result-card-heading">
                         <CalendarDays size={16} />
                         <strong>{getActionTitle(entry.pendingAction)}</strong>
-                      </div>
-                      <p>{entry.pendingAction.summary}</p>
-                      <small>Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
+                      </header>
+                      <dl className="agent-result-card-rows">
+                        {parseActionSummary(entry.pendingAction.summary, entry.pendingAction).map((row, index) => (
+                          <div className="agent-result-card-row" key={row.label + '-' + index}>
+                            <dt>{row.label}</dt>
+                            <dd>{row.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <small className="agent-action-expiry">Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
                       {entry.actionState === 'pending' && (
                         <div className="agent-action-buttons">
                           <button
@@ -481,7 +543,7 @@ export function AgentChatWidget() {
                           </div>
                         </>
                       )}
-                    </div>
+                    </section>
                   )}
                 </div>
               </article>
