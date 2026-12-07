@@ -28,6 +28,18 @@
 .agent-chat-message-content { display: flex; max-width: 86%; flex-direction: column; gap: 8px; }
 .agent-chat-bubble { padding: 10px 12px; border-radius: 4px 12px 12px 12px; color: #46546c; background: #f3f6fb; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-chat-message-user .agent-chat-bubble { border-radius: 12px 4px 12px 12px; color: #fff; background: #5578e8; }
+.agent-chat-bubble.agent-chat-result-card { width: 100%; padding: 0; overflow: hidden; border: 1px solid #dfe6f2; border-radius: 12px; color: #46546c; background: #fff; box-shadow: 0 2px 8px rgba(45, 61, 90, .04); white-space: normal; }
+.agent-result-card-heading { padding: 10px 12px; border-bottom: 1px solid #e9edf5; color: #35466c; background: #f7f9fe; font-size: 11px; line-height: 1.45; }
+.agent-result-card-rows { margin: 0; padding: 2px 12px; }
+.agent-result-card-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #edf0f5; }
+.agent-result-card-row:last-child { border-bottom: 0; }
+.agent-result-card-row dt { flex: 1 1 auto; color: #7b879b; font-size: 10px; line-height: 1.5; }
+.agent-result-card-row dd { flex: 0 1 auto; margin: 0; color: #35445f; font-size: 10px; font-weight: 700; line-height: 1.5; text-align: right; overflow-wrap: anywhere; }
+.agent-result-card-items { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 3px 12px; list-style: none; }
+.agent-result-card-items li { padding: 8px 0; border-bottom: 1px solid #edf0f5; color: #46546c; font-size: 10px; line-height: 1.5; }
+.agent-result-card-items li:last-child { border-bottom: 0; }
+.agent-result-card-notes { padding: 0 12px 9px; color: #7b879b; font-size: 9px; line-height: 1.5; }
+.agent-result-card-notes p { margin: 5px 0 0; }
 .agent-action-card { padding: 12px; border: 1px solid #dfe6fb; border-radius: 11px; background: #f9faff; }
 .agent-action-card-title { display: flex; align-items: center; gap: 7px; color: #526fce; }
 .agent-action-card-title strong { color: #35466c; font-size: 10px; }
