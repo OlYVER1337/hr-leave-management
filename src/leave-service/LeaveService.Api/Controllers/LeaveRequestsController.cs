@@ -24,6 +24,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         [FromQuery(Name = "employeeId")] Guid? employeeIdFilter = null,
         [FromQuery] DateOnly? from = null,
         [FromQuery] DateOnly? to = null,
+        [FromQuery] string? employeeIds = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsValidPagination(page, pageSize))
@@ -35,6 +36,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
                 Detail = "Both page and pageSize are required. page must be at least 1 and pageSize must be between 1 and 100."
             });
         }
+
+        if (!TryParseEmployeeIds(employeeIds, out var employeeIdFilters))
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = "Invalid employee IDs", Detail = "employeeIds must contain at most 100 comma-separated GUID values." });
 
         var employeeId = GetCurrentEmployeeId();
         if (!employeeId.HasValue)
@@ -57,7 +61,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             cancellationToken,
             employeeIdFilter,
             from,
-            to);
+            to,
+            employeeIdFilters);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
     }
@@ -217,6 +222,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,
         [FromQuery] string? search = null,
+        [FromQuery] string? employeeIds = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsValidPagination(page, pageSize))
@@ -228,6 +234,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
                 Detail = "Both page and pageSize are required. page must be at least 1 and pageSize must be between 1 and 100."
             });
         }
+
+        if (!TryParseEmployeeIds(employeeIds, out var employeeIdFilters))
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = "Invalid employee IDs", Detail = "employeeIds must contain at most 100 comma-separated GUID values." });
 
         var actorId = GetCurrentEmployeeId();
         var authorization = Request.Headers.Authorization.ToString();
@@ -243,7 +252,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             page!.Value,
             pageSize!.Value,
             search,
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilters);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
     }
@@ -343,6 +353,30 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     private static bool IsValidPagination(int? page, int? pageSize) =>
         page.HasValue && page.Value >= 1 &&
         pageSize.HasValue && pageSize.Value is >= 1 and <= 100;
+
+    private static bool TryParseEmployeeIds(
+        string? value,
+        out IReadOnlyCollection<Guid> employeeIds)
+    {
+        employeeIds = Array.Empty<Guid>();
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        var parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length is 0 or > 100)
+            return false;
+
+        var parsed = new List<Guid>(parts.Length);
+        foreach (var part in parts)
+        {
+            if (!Guid.TryParse(part, out var id) || id == Guid.Empty)
+                return false;
+            parsed.Add(id);
+        }
+
+        employeeIds = parsed.Distinct().ToArray();
+        return true;
+    }
 
     private Guid? GetCurrentEmployeeId()
     {
