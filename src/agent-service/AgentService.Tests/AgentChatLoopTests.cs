@@ -78,7 +78,7 @@ public sealed class AgentChatLoopTests
     {
         const string actionId = "a1e1a4b2-d319-4adf-8abc-bd61d196fddb";
         var proposal = AIFunctionFactory.Create(
-            () => $"""{"status":"awaiting_confirmation","actionType":"LEAVE_DECISION","id":"{{actionId}}","summary":"Duyệt đơn nghỉ mới nhất","expiresAtUtc":"2026-12-07T03:00:00Z","actionStatus":"Pending","decision":"approve"}""",
+            () => $$"""{"status":"awaiting_confirmation","actionType":"LEAVE_DECISION","id":"{{actionId}}","summary":"Duyệt đơn nghỉ mới nhất","expiresAtUtc":"2026-12-07T03:00:00Z","actionStatus":"Pending","decision":"approve"}""",
             "propose_approve_latest_leave_request");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "latest-approval-call",
