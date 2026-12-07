@@ -250,9 +250,19 @@ public sealed class AgentChatLoop(
                             pendingAction);
                     }
 
-                    if (call.Name == "get_employee_summary" &&
-                        AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
+                    if (call.Name == "get_employee_summary")
                     {
+                        if (!AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
+                        {
+                            logger.LogWarning(
+                                "The employee summary tool returned an unsupported payload shape: {PayloadShape}.",
+                                AgentToolResultParser.DescribePayloadShape(resultText));
+                            throw new AgentChatLoopException(
+                                "invalid_employee_summary_response",
+                                "Không thể đọc thống kê nhân sự. Vui lòng thử lại.",
+                                StatusCodes.Status502BadGateway);
+                        }
+
                         return new AgentChatResponse(
                             "completed",
                             AgentResponseProtector.Protect(employeeSummaryMessage));
