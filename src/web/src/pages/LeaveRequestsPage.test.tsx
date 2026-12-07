@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthUser, LeaveRequest } from '../types';
 import { useAuth } from '../contexts';
 import { getLeaveRequestsPage } from '../services/leaveService';
+import { getEmployeePage } from '../services/hrService';
 import { LeaveRequestsPage } from './LeaveRequestsPage';
 
 const mocks = vi.hoisted(() => ({
@@ -12,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   cancelLeaveRequest: vi.fn(),
   getLeaveRequestsPage: vi.fn(),
+  getEmployeePage: vi.fn(),
   getLeaveRequestDetails: vi.fn(),
 }));
 
 vi.mock('../contexts', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../components/ToastProvider', () => ({ useToast: () => mocks.notify }));
+vi.mock('../services/hrService', () => ({ getEmployeePage: mocks.getEmployeePage }));
 vi.mock('../services/leaveService', () => ({
   cancelLeaveRequest: mocks.cancelLeaveRequest,
   getLeaveRequestsPage: mocks.getLeaveRequestsPage,
@@ -85,6 +88,94 @@ describe('LeaveRequestsPage', () => {
         employee,
         expect.objectContaining({ page: 1, pageSize: 25 }),
       );
+    });
+  });
+
+
+  it('resolves employee name or code to employee IDs before searching the organization leave list', async () => {
+    const user = userEvent.setup();
+    const organizationUser: AuthUser = {
+      ...employee,
+      permissions: [
+        { p: 'employees.read', s: ['All'] },
+        { p: 'leaves.read', s: ['All'] },
+      ],
+    };
+    vi.mocked(useAuth).mockReturnValue({
+      user: organizationUser,
+      busy: false,
+      restoreError: null,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    });
+    mocks.getEmployeePage.mockResolvedValue({
+      items: [{ id: 'employee-2' }] as never,
+      totalCount: 1,
+    });
+
+    render(
+      <MemoryRouter>
+        <LeaveRequestsPage all />
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByRole('textbox', { name: 'Tìm đơn nghỉ phép' }), 'Nguyen Van B');
+
+    await waitFor(() => {
+      expect(getEmployeePage).toHaveBeenCalledWith({
+        page: 1,
+        pageSize: 100,
+        search: 'Nguyen Van B',
+      });
+      expect(getLeaveRequestsPage).toHaveBeenLastCalledWith(
+        organizationUser,
+        expect.objectContaining({
+          employeeIds: ['employee-2'],
+          search: undefined,
+        }),
+      );
+    });
+  });
+
+  it('sorts the currently loaded page by employee name and code', async () => {
+    const user = userEvent.setup();
+    const organizationUser: AuthUser = {
+      ...employee,
+      permissions: [
+        { p: 'employees.read', s: ['All'] },
+        { p: 'leaves.read', s: ['All'] },
+      ],
+    };
+    vi.mocked(useAuth).mockReturnValue({
+      user: organizationUser,
+      busy: false,
+      restoreError: null,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    });
+    const requestB = { ...request, id: 'request-b', employeeName: 'Nguyễn Bình', employeeCode: 'E020' };
+    const requestA = { ...request, id: 'request-a', employeeName: 'Nguyễn An', employeeCode: 'E010' };
+    vi.mocked(getLeaveRequestsPage).mockResolvedValue({ items: [requestB, requestA], totalCount: 2 });
+
+    render(
+      <MemoryRouter>
+        <LeaveRequestsPage all />
+      </MemoryRouter>,
+    );
+
+    const sortSelect = screen.getByRole('combobox', { name: 'Sắp xếp trang danh sách đơn nghỉ' });
+    await user.selectOptions(sortSelect, 'employeeName');
+    await waitFor(() => {
+      const rows = screen.getByRole('table').querySelectorAll('tbody tr');
+      expect(rows[0]).toHaveTextContent('Nguyễn An');
+      expect(rows[1]).toHaveTextContent('Nguyễn Bình');
+    });
+
+    await user.selectOptions(sortSelect, 'employeeCode');
+    await waitFor(() => {
+      const rows = screen.getByRole('table').querySelectorAll('tbody tr');
+      expect(rows[0]).toHaveTextContent('E010');
+      expect(rows[1]).toHaveTextContent('E020');
     });
   });
 
