@@ -886,6 +886,37 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_FormatsEmployeeSummaryWithoutAnExtraModelTurn()
+    {
+        const string summaryPayload =
+            """{"status":"ok","scope":"Team","total":8,"active":6,"inactive":2,"activeManagers":2}""";
+        var summaryTool = AIFunctionFactory.Create(
+            () => summaryPayload,
+            "get_employee_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "employee-summary-call",
+            "get_employee_summary",
+            new Dictionary<string, object?>())));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summaryTool),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Thống kê nhân sự trong nhóm của tôi")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Thống kê nhân sự trong phạm vi quản lý", result.Text);
+        Assert.Contains("Tổng số nhân viên: 8", result.Text);
+        Assert.Contains("Đang hoạt động: 6", result.Text);
+        Assert.Contains("Ngừng hoạt động: 2", result.Text);
+        Assert.Contains("Quản lý đang hoạt động: 2", result.Text);
+        Assert.Single(chatClient.Invocations);
+    }
+
+    [Fact]
     public async Task RunAsync_FormatsBalanceResultsWithoutAnExtraModelTurn()
     {
         const string balancePayload = "Năm 2026, số dư phép của bạn: Nghỉ phép năm: còn 12 ngày (được cấp 12, đã dùng 0, đang chờ 0); Nghỉ ốm: còn 10 ngày (được cấp 10, đã dùng 0, đang chờ 0).";
