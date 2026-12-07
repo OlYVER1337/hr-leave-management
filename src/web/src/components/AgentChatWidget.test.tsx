@@ -132,7 +132,7 @@ describe('AgentChatWidget', () => {
         '**Lịch sử xử lý**',
         '- Lịch sử 1: 03/12/2026 lúc 08:30 – Đơn được tạo',
         '- Lịch sử 2: 04/12/2026 lúc 09:15 – Đơn được duyệt',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
