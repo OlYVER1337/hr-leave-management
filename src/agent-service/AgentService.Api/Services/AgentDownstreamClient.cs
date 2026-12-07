@@ -673,29 +673,30 @@ public sealed class AgentDownstreamClient(
                 requests.GetArrayLength() == 0)
                 return Error("no_pending_leave_requests", "Hiện không có đơn nghỉ nào đang chờ bạn duyệt trong phạm vi quyền.");
 
-            var latest = requests.EnumerateArray()
-                .Select(item =>
-                {
-                    var hasId = item.TryGetProperty("id", out var idElement) &&
-                                idElement.ValueKind == JsonValueKind.String &&
-                                Guid.TryParse(idElement.GetString(), out var id);
-                    var hasCreatedAt = item.TryGetProperty("createdAtUtc", out var createdAtElement) &&
-                                       createdAtElement.TryGetDateTimeOffset(out var createdAt);
-                    return new
-                    {
-                        Id = hasId ? id : Guid.Empty,
-                        CreatedAtUtc = hasCreatedAt ? createdAt : DateTimeOffset.MinValue
-                    };
-                })
-                .Where(item => item.Id != Guid.Empty && item.CreatedAtUtc != DateTimeOffset.MinValue)
-                .OrderByDescending(item => item.CreatedAtUtc)
-                .FirstOrDefault();
+            var latestId = Guid.Empty;
+            var latestCreatedAtUtc = DateTimeOffset.MinValue;
+            foreach (var item in requests.EnumerateArray())
+            {
+                if (!item.TryGetProperty("id", out var idElement) ||
+                    idElement.ValueKind != JsonValueKind.String ||
+                    !Guid.TryParse(idElement.GetString(), out var candidateId) ||
+                    candidateId == Guid.Empty ||
+                    !item.TryGetProperty("createdAtUtc", out var createdAtElement) ||
+                    !createdAtElement.TryGetDateTimeOffset(out var candidateCreatedAtUtc))
+                    continue;
 
-            if (latest is null)
+                if (candidateCreatedAtUtc > latestCreatedAtUtc)
+                {
+                    latestId = candidateId;
+                    latestCreatedAtUtc = candidateCreatedAtUtc;
+                }
+            }
+
+            if (latestId == Guid.Empty)
                 return Error("invalid_response", "Danh sách đơn chờ duyệt không có mã hoặc thời điểm tạo hợp lệ.");
 
             return await ProposeLeaveDecisionAsync(
-                latest.Id.ToString("D"),
+                latestId.ToString("D"),
                 "approve",
                 null,
                 cancellationToken);
