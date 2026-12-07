@@ -164,6 +164,10 @@ describe('LeaveRequestsPage', () => {
     );
 
     const sortSelect = screen.getByRole('combobox', { name: 'Sắp xếp trang danh sách đơn nghỉ' });
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Thứ tự sắp xếp danh sách đơn nghỉ' }),
+      'asc',
+    );
     await user.selectOptions(sortSelect, 'employeeName');
     await waitFor(() => {
       const rows = screen.getByRole('table').querySelectorAll('tbody tr');
