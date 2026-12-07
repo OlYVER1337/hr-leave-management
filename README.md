@@ -382,6 +382,9 @@ if ($LASTEXITCODE -ne 0) { throw "HR Service tests failed" }
 
 dotnet test .\src\leave-service\LeaveService.slnx
 if ($LASTEXITCODE -ne 0) { throw "Leave Service tests failed" }
+
+dotnet test .\src\agent-service\AgentService.slnx
+if ($LASTEXITCODE -ne 0) { throw "Agent Service tests failed" }
 ~~~
 
 Một số integration test phụ thuộc SQL Server/Redis. Nếu thiếu connection string hoặc dịch vụ, test có thể bị `Skipped`; skipped không có nghĩa là tích hợp đã được xác minh. HR integration tests dùng Redis database 15; test persistence có thể tạo/xóa database kiểm thử. Chỉ dùng SQL Server/Redis riêng cho test, tuyệt đối không trỏ production.
