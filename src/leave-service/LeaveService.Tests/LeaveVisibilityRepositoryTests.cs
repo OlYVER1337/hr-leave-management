@@ -233,6 +233,38 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         Assert.Equal(outsideRequest.Id, Assert.Single(global.Items).Request.Id);
     }
 
+    [LeaveSqlFact]
+    public async Task ListPendingPage_EmployeeIdFiltersAreIntersectedWithDecisionScope()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var outsideEmployeeId = Guid.NewGuid();
+        var teamRequest = await CreateAsync(
+            teamEmployeeId, managerId, new DateOnly(2030, 4, 1), new DateOnly(2030, 4, 1));
+        var outsideRequest = await CreateAsync(
+            outsideEmployeeId, managerId, new DateOnly(2030, 4, 2), new DateOnly(2030, 4, 2));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+
+        var allowed = await repository.ListPendingPageAsync(
+            [teamEmployeeId], false, null, 1, 20, CancellationToken.None, [teamEmployeeId]);
+        Assert.Equal(1, allowed.TotalCount);
+        Assert.Equal(teamRequest.Id, Assert.Single(allowed.Items).Request.Id);
+
+        var denied = await repository.ListPendingPageAsync(
+            [teamEmployeeId], false, null, 1, 20, CancellationToken.None, [outsideEmployeeId]);
+        Assert.Equal(0, denied.TotalCount);
+        Assert.Empty(denied.Items);
+
+        var empty = await repository.ListPendingPageAsync(
+            [teamEmployeeId], false, null, 1, 20, CancellationToken.None, []);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Empty(empty.Items);
+
+        _ = outsideRequest;
+    }
+
     // Date filters use overlapping leave windows and remain intersected with employee visibility.
     [LeaveSqlFact]
     public async Task ListVisiblePage_DateRangeAndEmployeeFilterNarrowResults()
