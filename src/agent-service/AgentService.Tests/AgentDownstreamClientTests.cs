@@ -80,6 +80,52 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal(2, result.RootElement.GetProperty("candidates").GetArrayLength());
     }
 
+    [Theory]
+    [InlineData("Team", "Team")]
+    [InlineData("All", "All")]
+    public async Task GetEmployeeSummaryAsync_UsesExistingHrOverviewAndReturnsScopedCounts(
+        string grantedScope,
+        string expectedScope)
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/employees/overview"
+                ? JsonResponse("""{"items":[],"totalCount":1,"summary":{"total":8,"active":6,"managers":2}}""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: $"""[{"p":"employees.read","s":["{{grantedScope}}"]}]""");
+
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
+
+        var root = result.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal(expectedScope, root.GetProperty("scope").GetString());
+        Assert.Equal(8, root.GetProperty("total").GetInt32());
+        Assert.Equal(6, root.GetProperty("active").GetInt32());
+        Assert.Equal(2, root.GetProperty("inactive").GetInt32());
+        Assert.Equal(2, root.GetProperty("activeManagers").GetInt32());
+        Assert.Equal("/api/v1/employees/overview?page=1&pageSize=1", handler.FirstPathAndQuery);
+        Assert.Single(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task GetEmployeeSummaryAsync_RejectsSelfOnlyScopeBeforeCallingHr()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "Không được gọi HR khi chỉ có scope Self."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["Self"]}]""");
+
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
+        Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
     [Fact]
     public async Task GetLeaveRequestSummaryAsync_ReturnsCountsAndEffectiveScopes()
     {
