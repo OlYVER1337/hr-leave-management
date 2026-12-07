@@ -170,7 +170,7 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
-                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision") &&
+                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request") &&
                          !attemptedProposalArguments.Add(JsonSerializer.Serialize(
                              call.Arguments.OrderBy(argument => argument.Key, StringComparer.Ordinal)
                                  .ToDictionary(argument => argument.Key, argument => argument.Value))))
@@ -269,7 +269,7 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(overlapMessage));
                     }
 
-                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision")
+                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request")
                     {
                         logger.LogError("The leave action proposal tool returned an invalid response.");
                         throw new AgentChatLoopException(
@@ -340,7 +340,7 @@ public sealed class AgentChatLoop(
         {
             "propose_create_leave_request" => "LEAVE_CREATE",
             "propose_cancel_leave_request" => "LEAVE_CANCEL",
-            "propose_leave_decision" => "LEAVE_DECISION",
+            "propose_leave_decision" or "propose_approve_latest_leave_request" => "LEAVE_DECISION",
             _ => null
         };
 
