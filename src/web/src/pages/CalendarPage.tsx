@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Users } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Search, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Avatar, EmptyState, PageHeader, StatusBadge, formatDate } from '../components/ui';
 import { useAuth } from '../contexts';
@@ -20,6 +20,9 @@ export function CalendarPage() {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [error, setError] = useState('');
   const [selectedDate, setSelectedDate] = useState(getBusinessDate);
+  const [employeeQuery, setEmployeeQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'startDate' | 'employeeName' | 'employeeCode'>('startDate');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const year = monthDate.getUTCFullYear(); const month = monthDate.getUTCMonth();
 
   useEffect(() => {
@@ -47,15 +50,61 @@ export function CalendarPage() {
       return day < 1 || day > total ? null : isoDate(year, month, day);
     });
   }, [year, month]);
-  const visibleRequests = requests.filter((item) => item.status === 'Approved' || item.status === 'Pending');
-  const selectedRequests = visibleRequests.filter((item) => selectedDate >= item.startDate && selectedDate <= item.endDate);
+  const normalizedEmployeeQuery = employeeQuery.trim().toLocaleLowerCase('vi-VN');
+  const collator = new Intl.Collator('vi', { sensitivity: 'base', numeric: true });
+  const visibleRequests = requests
+    .filter((item) => item.status === 'Approved' || item.status === 'Pending')
+    .filter((item) => !normalizedEmployeeQuery ||
+      item.employeeName.toLocaleLowerCase('vi-VN').includes(normalizedEmployeeQuery) ||
+      item.employeeCode.toLocaleLowerCase('vi-VN').includes(normalizedEmployeeQuery));
+  const compareRequests = (left: LeaveRequest, right: LeaveRequest) => {
+    const comparison = sortBy === 'startDate'
+      ? left.startDate.localeCompare(right.startDate)
+      : sortBy === 'employeeCode'
+        ? collator.compare(left.employeeCode, right.employeeCode)
+        : collator.compare(left.employeeName, right.employeeName);
+    return comparison * (sortDirection === 'asc' ? 1 : -1) || left.id.localeCompare(right.id);
+  };
+  const selectedRequests = visibleRequests
+    .filter((item) => selectedDate >= item.startDate && selectedDate <= item.endDate)
+    .sort(compareRequests);
   const selectedHolidays = holidays.filter((item) => item.date === selectedDate);
   const today = getBusinessDate();
-  const upcoming = [...visibleRequests].filter((item) => item.endDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 5);
+  const upcoming = [...visibleRequests]
+    .filter((item) => item.endDate >= today)
+    .sort(compareRequests)
+    .slice(0, 5);
 
   return <div className="page-stack">
     <PageHeader eyebrow="LẬP KẾ HOẠCH NHÓM" title="Lịch nghỉ của nhóm" description="Theo dõi lịch nghỉ dự kiến và ngày lễ của tổ chức." actions={hasPermission(user?.permissions, 'leaves.create', ['Self']) ? <Link to="/request" className="button button-primary"><Plus size={16} /> Tạo đơn nghỉ</Link> : undefined} />
     {error && <div className="inline-alert alert-warning">{error}</div>}
+    <div className="table-toolbar calendar-filter-toolbar">
+      <div className="search-field">
+        <Search size={17} />
+        <input
+          aria-label="Tìm nhân viên trong lịch nghỉ"
+          placeholder="Tìm theo tên hoặc mã nhân viên…"
+          value={employeeQuery}
+          onChange={(event) => setEmployeeQuery(event.target.value)}
+        />
+      </div>
+      <div className="toolbar-filters">
+        <label className="select-wrap">
+          <span>Sắp xếp</span>
+          <select aria-label="Sắp xếp lịch nghỉ" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
+            <option value="startDate">Ngày bắt đầu</option>
+            <option value="employeeName">Tên nhân viên</option>
+            <option value="employeeCode">Mã nhân viên</option>
+          </select>
+        </label>
+        <label className="select-wrap">
+          <select aria-label="Thứ tự sắp xếp lịch nghỉ" value={sortDirection} onChange={(event) => setSortDirection(event.target.value as typeof sortDirection)}>
+            <option value="asc">Tăng dần</option>
+            <option value="desc">Giảm dần</option>
+          </select>
+        </label>
+      </div>
+    </div>
     <div className="calendar-layout">
       <section className="panel calendar-panel">
         <div className="calendar-toolbar"><div><h2>{monthLabel}</h2><p>Lịch nghỉ trong tổ chức</p></div><div className="calendar-nav"><button className="icon-button" aria-label="Tháng trước" onClick={() => { setMonthDate(new Date(Date.UTC(year, month - 1, 1))); setSelectedDate(isoDate(year, month - 1, 1)); }}><ChevronLeft size={18} /></button><button className="button button-secondary button-today" onClick={() => { const todayDate = getBusinessDate(); const [todayYear, todayMonth] = todayDate.split('-').map(Number); setMonthDate(new Date(Date.UTC(todayYear, todayMonth - 1, 1))); setSelectedDate(todayDate); }}>Hôm nay</button><button className="icon-button" aria-label="Tháng sau" onClick={() => { setMonthDate(new Date(Date.UTC(year, month + 1, 1))); setSelectedDate(isoDate(year, month + 1, 1)); }}><ChevronRight size={18} /></button></div></div>
