@@ -252,6 +252,18 @@ public sealed class AgentChatLoop(
 
                     if (call.Name == "get_employee_summary")
                     {
+                        if (AgentToolResultParser.TryReadToolError(
+                            resultText, out var employeeSummaryErrorCode, out _))
+                        {
+                            logger.LogWarning(
+                                "Employee summary tool returned a mapped error: errorCode={ErrorCode}.",
+                                employeeSummaryErrorCode);
+                            return new AgentChatResponse(
+                                "completed",
+                                AgentResponseProtector.Protect(
+                                    AgentErrorMapper.GetToolErrorMessage(employeeSummaryErrorCode)));
+                        }
+
                         if (!AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
                         {
                             logger.LogWarning(
