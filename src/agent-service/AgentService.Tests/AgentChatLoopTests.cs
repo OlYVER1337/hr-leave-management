@@ -2025,4 +2025,48 @@ public sealed class AgentChatLoopTests
         Assert.Equal(0, proposalInvocations);
     }
 
+
+    [Fact]
+    public async Task RunAsync_FormatsLeaveWindowFromAuthoritativeCalendarPayload()
+    {
+        var window = AIFunctionFactory.Create(
+            (string startDate, int? workingDays, string? endDate) =>
+            {
+                Assert.Equal("2026-12-02", startDate);
+                Assert.Null(workingDays);
+                Assert.Equal("2026-12-04", endDate);
+                return """
+                    {"status":"ok","startDate":"2026-12-02","endDate":"2026-12-04","workingDays":2,"workingDaysByYear":{"2026":2},"returnDate":"2026-12-07","nonWorkingDays":[{"date":"2026-12-03","reason":"HRHoliday"}],"overlapping":[]}
+                    """;
+            },
+            "check_my_leave_window");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "window-call",
+            "check_my_leave_window",
+            new Dictionary<string, object?>
+            {
+                ["startDate"] = "2026-12-02",
+                ["workingDays"] = 2,
+                ["endDate"] = null
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(window),
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero)));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Kiểm tra khoảng nghỉ từ ngày 02/12/2026 đến ngày 04/12/2026.")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("có 2 ngày làm việc", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ngày làm việc quay lại dự kiến: 07/12/2026", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ngày nghỉ lễ theo lịch HR", result.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
 }
