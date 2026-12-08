@@ -292,7 +292,7 @@ public sealed class AgentDownstreamClientTests
             permissionJson: """[{"p":"leaves.read","s":["All"]},{"p":"leaves.decide","s":["All"]}]""");
 
         var result = await service.GetLeaveRequestSummaryAsync(
-            "2026-12-09", "2026-12-20", "Cancelled", CancellationToken.None);
+            "2026-12-09", "2026-12-20", "đã hủy", CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("Cancelled", json.RootElement.GetProperty("statusFilter").GetString());
