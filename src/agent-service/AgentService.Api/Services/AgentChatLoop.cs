@@ -169,10 +169,6 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = AgentToolResultParser.ToolError("tool_not_found", "Công cụ được yêu cầu không tồn tại.");
                 }
-                else if (call.Exception is not null)
-                {
-                    toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
-                }
                 else if (call.Arguments is null)
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
@@ -185,6 +181,10 @@ public sealed class AgentChatLoop(
                     toolResult = AgentToolResultParser.ToolError(
                         "missing_reason",
                         "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất.");
+                }
+                else if (call.Exception is not null)
+                {
+                    toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
                 else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request") &&
                          !attemptedProposalArguments.Add(JsonSerializer.Serialize(
