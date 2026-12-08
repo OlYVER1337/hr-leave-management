@@ -241,7 +241,7 @@ internal static class AgentToolArgumentNormalizer
                 else if (endParts.Year.HasValue)
                 {
                     resolvedEndYear = endParts.Year.Value;
-                    resolvedStartYear = IsBefore(startParts, endParts)
+                    resolvedStartYear = IsBefore(endParts, startParts)
                         ? resolvedEndYear - 1
                         : resolvedEndYear;
                 }
