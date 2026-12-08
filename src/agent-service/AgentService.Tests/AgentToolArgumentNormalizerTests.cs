@@ -256,8 +256,10 @@ public sealed class AgentToolArgumentNormalizerTests
             Assert.Null(result["workingDays"]);
     }
 
-    [Fact]
-    public void Normalize_RecognizesDateRangeWrittenWithDashWithoutTu()
+    [Theory]
+    [InlineData("Tôi muốn nghỉ phép: 02/01/2027 – 03/01/2027.")]
+    [InlineData("Tôi muốn nghỉ phép: 02/01/2027 - 03/01/2027.")]
+    public void Normalize_RecognizesDateRangeWrittenWithDashWithoutTu(string userMessage)
     {
         var result = AgentToolArgumentNormalizer.Normalize(
             "propose_create_leave_request",
@@ -269,7 +271,7 @@ public sealed class AgentToolArgumentNormalizerTests
                 ["endDate"] = null,
                 ["reason"] = "Việc gia đình"
             },
-            [("user", "Tôi muốn nghỉ phép: 02/01/2027 – 03/01/2027.")],
+            [("user", userMessage)],
             new DateOnly(2026, 12, 8));
 
         Assert.Equal("2027-01-02", result["startDate"]);
