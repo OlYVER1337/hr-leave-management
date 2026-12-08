@@ -407,8 +407,8 @@ public sealed class AgentChatLoopTests
 
         Assert.Equal("completed", result.Status);
         Assert.Equal("Theo lịch HR, ngày 25/12/2026 là ngày làm việc.", result.Text);
-        Assert.Equal("25/12/2026", receivedStartDate);
-        Assert.Equal("25/12/2026", receivedEndDate);
+        Assert.Equal("2026-12-25", receivedStartDate);
+        Assert.Equal("2026-12-25", receivedEndDate);
         Assert.Equal(1, responseCount);
     }
 
@@ -472,8 +472,8 @@ public sealed class AgentChatLoopTests
         Assert.Contains("ngày 24/12/2026 không phải ngày làm việc (ngày nghỉ lễ theo lịch HR)", result.Text);
         Assert.Contains("đơn nghỉ đang chờ duyệt", result.Text);
         Assert.Contains("chưa đồng nghĩa với việc đã được chấp thuận", result.Text);
-        Assert.Equal("24/12", receivedStartDate);
-        Assert.Equal("24/12", receivedEndDate);
+        Assert.Equal("2026-12-24", receivedStartDate);
+        Assert.Equal("2026-12-24", receivedEndDate);
         Assert.Equal(1, responseCount);
         Assert.Equal("Bearer agent-token", sessionFactory.Authorization);
     }
@@ -1212,7 +1212,7 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("ngày mốt/ngày kia là 2026-12-03", systemPrompt);
                 Assert.Contains("chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool", systemPrompt);
                 Assert.Contains("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ", systemPrompt);
-                Assert.Contains("không yêu cầu nhập lại chỉ vì thiếu năm", systemPrompt);
+                Assert.Contains("nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp", systemPrompt);
                 Assert.Contains("check_working_day_calendar", systemPrompt);
                 Assert.Contains("công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi", systemPrompt);
                 Assert.Contains("Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy", systemPrompt);
