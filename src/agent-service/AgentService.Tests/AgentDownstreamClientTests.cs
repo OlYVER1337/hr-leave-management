@@ -242,6 +242,24 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("/api/v1/leave-requests/summary?from=2026-12-09&to=2026-12-20", handler.FirstPathAndQuery);
     }
 
+
+    [Fact]
+    public async Task GetLeaveRequestSummaryAsync_PreservesDownstreamErrorsAsStructuredPayloads()
+    {
+        var handler = new TestHandler((_, _) => Task.FromResult(
+            JsonResponse("""{"title":"Forbidden"}""", HttpStatusCode.Forbidden)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"leaves.read","s":["All"]},{"p":"leaves.decide","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.GetLeaveRequestSummaryAsync(
+            "2026-12-09", "2026-12-20", CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
+    }
+
     [Fact]
     public async Task SearchEmployeeLeaveRequestsAsync_FindsEmployeeAndReturnsScopedLeaveRequests()
     {

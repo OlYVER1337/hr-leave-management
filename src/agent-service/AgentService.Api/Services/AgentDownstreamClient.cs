@@ -139,7 +139,7 @@ public sealed class AgentDownstreamClient(
         var (summary, error) = await SendJsonAsync<AgentLeaveRequestSummary>(
             AgentHttpClients.Leave, request, cancellationToken);
         if (error is not null)
-            return ReadErrorMessage(error, "Không thể tra cứu thống kê đơn nghỉ trong phạm vi được cấp. Vui lòng thử lại.");
+            return error;
         if (summary is null)
             return Error("invalid_response", "Leave Service không trả về thống kê đơn nghỉ hợp lệ.");
 

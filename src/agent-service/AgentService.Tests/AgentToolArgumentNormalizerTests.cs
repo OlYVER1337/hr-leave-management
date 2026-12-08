@@ -453,4 +453,23 @@ public sealed class AgentToolArgumentNormalizerTests
             ]));
     }
 
+
+    [Fact]
+    public void Normalize_MapsExplicitVietnameseLeaveRangeToSummaryDateFilters()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_leave_request_summary",
+            new Dictionary<string, object?>
+            {
+                ["fromDate"] = null,
+                ["toDate"] = null
+            },
+            [("user", "Có bao nhiêu đơn nghỉ từ ngày 09/12 đến 20/12/2026?")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-09", result["fromDate"]);
+        Assert.Equal("2026-12-20", result["toDate"]);
+    }
+
+
 }
