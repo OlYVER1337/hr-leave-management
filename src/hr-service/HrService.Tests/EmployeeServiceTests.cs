@@ -27,6 +27,18 @@ public sealed class EmployeeServiceTests
             attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
     }
 
+    [Fact]
+    public void DepartmentSummaryEndpointUsesEmployeesReadPolicy()
+    {
+        var method = typeof(EmployeesController).GetMethod(nameof(EmployeesController.GetDepartmentSummary));
+        Assert.NotNull(method);
+
+        var authorization = method!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>();
+        Assert.Contains(authorization, attribute =>
+            attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
+    }
+
     // Kết quả nhân viên phải là hợp của Self và Team, không vượt phạm vi được cấp.
     [Fact]
     public async Task GetVisibleAsync_CombinesSelfAndTeamScopes()
