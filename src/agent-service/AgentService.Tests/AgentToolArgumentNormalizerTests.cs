@@ -466,6 +466,21 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.True(result["groupByDepartment"]);
     }
 
+    [Theory]
+    [InlineData("Tổng hợp dữ liệu nhiều phòng ban")]
+    [InlineData("Thống kê theo phòng ban")]
+    [InlineData("Có bao nhiêu nhân viên từng phòng?")]
+    public void Normalize_RecognizesAlternativeDepartmentGroupingPhrases(string userMessage)
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_employee_summary",
+            new Dictionary<string, object?> { ["groupByDepartment"] = false },
+            [("user", userMessage)],
+            new DateOnly(2026, 12, 8));
+
+        Assert.True(result["groupByDepartment"]);
+    }
+
     [Fact]
     public void Normalize_DoesNotEnableDepartmentGroupingForSingleDepartmentQuery()
     {
