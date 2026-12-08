@@ -597,4 +597,21 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Equal(true, result["recent"]);
     }
 
+    [Fact]
+    public void Normalize_MultiStatusSummaryClearsSingleStatusFilter()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_leave_request_summary",
+            new Dictionary<string, object?>
+            {
+                ["status"] = "Approved",
+                ["fromDate"] = null,
+                ["toDate"] = null
+            },
+            [("user", "Thống kê số nhân viên theo các trạng thái đang chờ duyệt, đã duyệt, đã từ chối và đã hủy trong tháng 12/2026.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Null(result["status"]);
+    }
+
 }

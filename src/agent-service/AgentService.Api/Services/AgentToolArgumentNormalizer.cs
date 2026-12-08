@@ -255,10 +255,9 @@ internal static class AgentToolArgumentNormalizer
             message.Contains("pending", StringComparison.Ordinal))
             matchedStatuses.Add("Pending");
 
-        // Only override when exactly one status is explicit. Multi-status
-        // comparisons need separate filtered calls and must not be collapsed.
-        if (matchedStatuses.Count == 1)
-            arguments["status"] = matchedStatuses[0];
+        // A single explicit status becomes a SQL filter. No status or multiple
+        // statuses must clear any model-supplied stale filter so all buckets remain visible.
+        arguments["status"] = matchedStatuses.Count == 1 ? matchedStatuses[0] : null;
     }
 
     private static int GetFallbackYear(
