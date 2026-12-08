@@ -471,5 +471,22 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Equal("2026-12-20", result["toDate"]);
     }
 
+    [Fact]
+    public void Normalize_MapsSummaryRangeAcrossYearBoundaryWhenOnlyEndHasYear()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_leave_request_summary",
+            new Dictionary<string, object?>
+            {
+                ["fromDate"] = null,
+                ["toDate"] = null
+            },
+            [("user", "Có bao nhiêu đơn nghỉ từ ngày 29/12 đến 03/01/2027?")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-29", result["fromDate"]);
+        Assert.Equal("2027-01-03", result["toDate"]);
+    }
+
 
 }
