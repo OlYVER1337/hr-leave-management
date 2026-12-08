@@ -33,9 +33,11 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal("departmentName", parameters[0].Name);
         Assert.Equal("role", parameters[1].Name);
         Assert.Equal("isActive", parameters[2].Name);
-        Assert.All(parameters.Take(3), parameter => Assert.True(parameter.IsOptional));
-        Assert.Equal(typeof(CancellationToken), parameters[3].ParameterType);
-        Assert.True(parameters[3].IsOptional);
+        Assert.All(parameters.Take(4), parameter => Assert.True(parameter.IsOptional));
+        Assert.Equal("groupByDepartment", parameters[3].Name);
+        Assert.Equal(typeof(bool), parameters[3].ParameterType);
+        Assert.Equal(typeof(CancellationToken), parameters[4].ParameterType);
+        Assert.True(parameters[4].IsOptional);
     }
 
     [Fact]
@@ -48,7 +50,9 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal("toDate", parameters[1].Name);
         Assert.True(parameters[0].IsOptional);
         Assert.True(parameters[1].IsOptional);
-        Assert.Equal(typeof(CancellationToken), parameters[2].ParameterType);
+        Assert.Equal("status", parameters[2].Name);
+        Assert.True(parameters[2].IsOptional);
+        Assert.Equal(typeof(CancellationToken), parameters[3].ParameterType);
     }
 
     [Fact]
