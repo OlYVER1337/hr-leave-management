@@ -18,7 +18,7 @@ public sealed class AgentToolArgumentNormalizerTests
         var arguments = new Dictionary<string, object?>
         {
             ["leaveTypeCode"] = "ANNUAL",
-            ["startDate"] = "2027-01-02",
+            ["startDate"] = "2026-01-02",
             ["reason"] = "việc cá nhân",
             ["workingDays"] = 2,
             ["endDate"] = null
@@ -199,6 +199,19 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.False(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
             arguments,
             [("user", "Tôi cần nghỉ vì bị sốt.")]));
+    }
+
+
+    [Fact]
+    public void Normalize_AddsExplicitYearEvenWhenModelOmitsOptionalYearArgument()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_my_balances",
+            new Dictionary<string, object?>(),
+            [("user", "Năm 2027 tôi còn bao nhiêu ngày phép?")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal(2027, result["year"]);
     }
 
 }
