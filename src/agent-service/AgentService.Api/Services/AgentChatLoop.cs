@@ -178,9 +178,15 @@ public sealed class AgentChatLoop(
                              normalizedArguments!,
                              request.Messages.Select(message => (message.Role, message.Content))))
                 {
-                    toolResult = AgentToolResultParser.ToolError(
-                        "missing_reason",
-                        "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất.");
+                    // Do not send this guard as a tool result back to Gemini:
+                    // a model may repeat the same invalid call until MaxIterations.
+                    // Return a deterministic clarification directly to the user.
+                    logger.LogInformation(
+                        "Blocked leave proposal because the reason was missing or unsupported by recent user messages.");
+                    return new AgentChatResponse(
+                        "completed",
+                        AgentResponseProtector.Protect(
+                            "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất."));
                 }
                 else if (call.Exception is not null)
                 {
