@@ -161,7 +161,7 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
         var teamPopulated = Assert.Single(team.Where(item => item.DepartmentName == populatedDepartmentName));
         Assert.Equal(1, teamPopulated.EmployeeCount);
         Assert.Contains(all, item => item.DepartmentName == emptyDepartmentName && item.EmployeeCount == 0);
-        Assert.Contains(team, item => item.DepartmentName == emptyDepartmentName && item.EmployeeCount == 0);
+        Assert.DoesNotContain(team, item => item.DepartmentName == emptyDepartmentName);
     }
 
     private static Employee CreateEmployee(
