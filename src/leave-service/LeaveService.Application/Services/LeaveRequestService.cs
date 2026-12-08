@@ -484,9 +484,10 @@ public sealed class LeaveRequestService(
         }
 
         var daysByYear = CalculateDaysByYear(request.StartDate, endDate, holidays);
-        if (daysByYear.Count == 0 && !request.AllowPastDates)
-            throw Invalid("startDate", "The requested period contains no working days.");
 
+        // Window checks are read-only: return weekend/holiday details even when
+        // the interval has zero working days. ValidateAsync/CreateAsync still
+        // reject zero-working-day requests in PrepareCreateAsync.
         var teamEmployeeIds = access.CanReadTeam && !access.CanReadAll
             ? await hrClient.GetTeamEmployeeIdsAsync(employeeId, authorization, cancellationToken)
             : Array.Empty<Guid>();
