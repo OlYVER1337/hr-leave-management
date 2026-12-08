@@ -263,7 +263,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     public async Task<ActionResult<LeaveRequestSummaryResponse>> GetSummary(
         CancellationToken cancellationToken,
         [FromQuery] DateOnly? from = null,
-        [FromQuery] DateOnly? to = null)
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string? status = null)
     {
         var actorId = GetCurrentEmployeeId();
         var authorization = Request.Headers.Authorization.ToString();
@@ -276,7 +277,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             LeaveAccess.FromClaims(User),
             cancellationToken,
             from,
-            to);
+            to,
+            status);
         return Ok(summary);
     }
 
