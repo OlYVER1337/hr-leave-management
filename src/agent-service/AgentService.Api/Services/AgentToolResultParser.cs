@@ -311,8 +311,20 @@ internal static class AgentToolResultParser
                     departments.Add((nameElement.GetString()!.Trim(), count));
                 }
 
+                var groupDescriptors = new List<string>();
+                if (TryGetPropertyIgnoreCase(root, "role", out var groupRoleElement) &&
+                    groupRoleElement.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(groupRoleElement.GetString()))
+                    groupDescriptors.Add($"vai trò {groupRoleElement.GetString()}");
+                if (TryGetPropertyIgnoreCase(root, "isActive", out var groupActiveElement) &&
+                    groupActiveElement.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    groupDescriptors.Add(groupActiveElement.GetBoolean() ? "đang hoạt động" : "ngừng hoạt động");
+
+                var filterLabel = groupDescriptors.Count == 0
+                    ? string.Empty
+                    : $" theo {string.Join(", ", groupDescriptors)}";
                 responseText = string.Join("\n",
-                    new[] { $"**Số lượng nhân viên theo phòng ban ({scopeLabel})**" }
+                    new[] { $"**Số lượng nhân viên{filterLabel} theo phòng ban ({scopeLabel})**" }
                     .Concat(departments.Select(item => $"- {item.Name}: {item.Count} nhân viên")));
                 return true;
             }
