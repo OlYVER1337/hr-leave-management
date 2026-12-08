@@ -376,12 +376,22 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(calendarMessage));
                     }
 
-                    if (call.Name == "check_my_leave_window" &&
-                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var leaveWindowOverlapMessage))
+                    if (call.Name == "check_my_leave_window")
                     {
+                        if (!AgentToolResultParser.TryFormatLeaveWindowResult(resultText, out var leaveWindowMessage))
+                        {
+                            logger.LogWarning(
+                                "The leave-window tool returned an unsupported payload shape: {PayloadShape}",
+                                AgentToolResultParser.DescribePayloadShape(resultText));
+                            throw new AgentChatLoopException(
+                                "invalid_leave_window_response",
+                                "Không thể xác minh lịch nghỉ trong khoảng ngày này. Vui lòng thử lại.",
+                                StatusCodes.Status502BadGateway);
+                        }
+
                         return new AgentChatResponse(
                             "completed",
-                            AgentResponseProtector.Protect(leaveWindowOverlapMessage));
+                            AgentResponseProtector.Protect(leaveWindowMessage));
                     }
 
                 }
