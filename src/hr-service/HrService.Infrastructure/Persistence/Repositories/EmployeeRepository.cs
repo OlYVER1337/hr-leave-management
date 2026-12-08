@@ -158,19 +158,20 @@ public sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeReposit
         bool? isActive,
         CancellationToken cancellationToken = default)
     {
-        var visibleEmployees = BuildVisibleQuery(actorId, includeSelf, includeTeam, includeAll);
+        var visibleEmployeeScope = BuildVisibleQuery(actorId, includeSelf, includeTeam, includeAll);
+        var visibleEmployees = visibleEmployeeScope;
         if (role.HasValue)
             visibleEmployees = visibleEmployees.Where(employee => employee.Role == role.Value);
         if (isActive.HasValue)
             visibleEmployees = visibleEmployees.Where(employee => employee.IsActive == isActive.Value);
 
         // All scope can see every configured department, including zero-count departments.
-        // Team/Self scopes only reveal departments containing at least one visible employee.
+        // Team/Self scopes only reveal departments that contain employees in the caller's scope.
         var departments = dbContext.Departments.AsNoTracking();
         if (!includeAll)
         {
             departments = departments.Where(department =>
-                visibleEmployees.Any(employee => employee.DepartmentId == department.Id));
+                visibleEmployeeScope.Any(employee => employee.DepartmentId == department.Id));
         }
 
         return await departments
