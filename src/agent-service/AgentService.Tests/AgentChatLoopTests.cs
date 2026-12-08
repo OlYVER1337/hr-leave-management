@@ -2311,11 +2311,12 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_FormatsFilteredEmployeeSummaryInsteadOfGlobalTotals()
     {
         var summary = AIFunctionFactory.Create(
-            (string? departmentName, string? role, bool? isActive) =>
+            (string? departmentName, string? role, bool? isActive, bool groupByDepartment) =>
             {
                 Assert.Equal("HR", departmentName);
                 Assert.Null(role);
                 Assert.Null(isActive);
+                Assert.False(groupByDepartment);
                 return """{"status":"ok","scope":"All","filtered":true,"count":3,"departmentName":"HR","role":null,"isActive":null}""";
             },
             "get_employee_summary");
@@ -2326,7 +2327,8 @@ public sealed class AgentChatLoopTests
             {
                 ["departmentName"] = "HR",
                 ["role"] = null,
-                ["isActive"] = null
+                ["isActive"] = null,
+                ["groupByDepartment"] = false
             })));
         var loop = CreateLoop(
             chatClient.Object,
@@ -2345,13 +2347,54 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_FormatsDepartmentSummaryWithZeroCountDepartments()
+    {
+        var summary = AIFunctionFactory.Create(
+            (string? departmentName, string? role, bool? isActive, bool groupByDepartment) =>
+            {
+                Assert.Null(departmentName);
+                Assert.Null(role);
+                Assert.Null(isActive);
+                Assert.True(groupByDepartment);
+                return """{"status":"ok","scope":"All","groupedByDepartment":true,"departments":[{"departmentName":"HR","count":3},{"departmentName":"IT","count":0}]}""";
+            },
+            "get_employee_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "employee-departments-call",
+            "get_employee_summary",
+            new Dictionary<string, object?>
+            {
+                ["departmentName"] = null,
+                ["role"] = null,
+                ["isActive"] = null,
+                ["groupByDepartment"] = true
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summary),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage(
+                "user",
+                "Liệt kê các phòng ban và số lượng nhân viên từng phòng.")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("HR: 3 nhân viên", result.Text);
+        Assert.Contains("IT: 0 nhân viên", result.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_FormatsLeaveSummaryForRequestedDateRange()
     {
         var summary = AIFunctionFactory.Create(
-            (string? fromDate, string? toDate) =>
+            (string? fromDate, string? toDate, string? status) =>
             {
                 Assert.Equal("2026-12-09", fromDate);
                 Assert.Equal("2026-12-20", toDate);
+                Assert.Null(status);
                 return """{"status":"ok","readScope":"All","decisionScope":"All","fromDate":"2026-12-09","toDate":"2026-12-20","dateBasis":"leave_period_overlap","total":6,"pending":2,"approved":4}""";
             },
             "get_leave_request_summary");
@@ -2361,7 +2404,8 @@ public sealed class AgentChatLoopTests
             new Dictionary<string, object?>
             {
                 ["fromDate"] = "2026-12-09",
-                ["toDate"] = "2026-12-20"
+                ["toDate"] = "2026-12-20",
+                ["status"] = null
             })));
         var loop = CreateLoop(
             chatClient.Object,
@@ -2380,5 +2424,58 @@ public sealed class AgentChatLoopTests
         Assert.Contains("Tổng số đơn: 6", result.Text);
         Assert.DoesNotContain("Thống kê đơn nghỉ toàn hệ thống", result.Text);
     }
+
+    [Theory]
+    [InlineData("Approved", "Đơn đã duyệt", 2, "Có bao nhiêu đơn nghỉ đã duyệt từ ngày 09/12 đến 10/12/2026?")]
+    [InlineData("Cancelled", "Đơn đã hủy", 3, "Có bao nhiêu đơn nghỉ đã hủy từ ngày 09/12 đến 20/12/2026?")]
+    public async Task RunAsync_FormatsLeaveSummaryForRequestedStatus(
+        string status,
+        string expectedMetric,
+        int expectedCount,
+        string userMessage)
+    {
+        var summary = AIFunctionFactory.Create(
+            (string? fromDate, string? toDate, string? statusFilter) =>
+            {
+                Assert.Equal(status, statusFilter);
+                return JsonSerializer.Serialize(new
+                {
+                    status = "ok",
+                    readScope = "All",
+                    decisionScope = "All",
+                    fromDate,
+                    toDate,
+                    statusFilter,
+                    total = expectedCount,
+                    pending = 0,
+                    approved = status == "Approved" ? expectedCount : 0
+                });
+            },
+            "get_leave_request_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "leave-summary-status-call",
+            "get_leave_request_summary",
+            new Dictionary<string, object?>
+            {
+                ["fromDate"] = "2026-12-09",
+                ["toDate"] = status == "Approved" ? "2026-12-10" : "2026-12-20",
+                ["status"] = status
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summary),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", userMessage)]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains($"{expectedMetric}: {expectedCount}", result.Text);
+        Assert.DoesNotContain("Tổng số đơn:", result.Text);
+        Assert.DoesNotContain("Đơn đang chờ duyệt:", result.Text);
+    }
+
 
 }
