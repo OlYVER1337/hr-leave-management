@@ -1563,4 +1563,41 @@ public sealed class AgentDownstreamClientTests
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
+
+    [Fact]
+    public async Task ProposeCreateLeaveActionAsync_RejectsJanuaryWeekendRangeWithoutExtendingIt()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                "/api/v1/leave-requests/check-window" => JsonResponse(
+                    """
+                    {"status":"ok","startDate":"2027-01-02","endDate":"2027-01-03","workingDays":0,"workingDaysByYear":{},"returnDate":"2027-01-04","nonWorkingDays":[{"date":"2027-01-02","reason":"Weekend"},{"date":"2027-01-03","reason":"Weekend"}],"overlapping":[]}
+                    """),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.ProposeCreateLeaveActionAsync(
+            leaveTypeCode: "ANNUAL",
+            startDateText: "2027-01-02",
+            workingDays: null,
+            endDateText: "2027-01-03",
+            reason: "Việc gia đình",
+            cancellationToken: CancellationToken.None);
+
+        using var response = JsonDocument.Parse(result);
+        Assert.Equal("error", response.RootElement.GetProperty("status").GetString());
+        Assert.Equal("no_working_days_in_range", response.RootElement.GetProperty("code").GetString());
+        Assert.Contains("không có ngày làm việc", response.RootElement.GetProperty("message").GetString());
+        using var windowCheck = JsonDocument.Parse(handler.LeaveWindowCheckBody!);
+        Assert.Equal("2027-01-02", windowCheck.RootElement.GetProperty("startDate").GetString());
+        Assert.Equal("2027-01-03", windowCheck.RootElement.GetProperty("endDate").GetString());
+        Assert.Null(handler.PendingActionBody);
+        Assert.Null(handler.LeaveValidationBody);
+        Assert.Equal(2, handler.RequestedPathAndQueries.Count);
+    }
+
 }
