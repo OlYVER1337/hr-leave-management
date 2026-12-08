@@ -374,7 +374,8 @@ public sealed class LeaveRequestService(
         LeaveAccess access,
         CancellationToken cancellationToken = default,
         DateOnly? from = null,
-        DateOnly? to = null)
+        DateOnly? to = null,
+        string? statusText = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanDecide)
@@ -384,6 +385,15 @@ public sealed class LeaveRequestService(
         if (from.HasValue &&
             (to!.Value < from.Value || to.Value.DayNumber - from.Value.DayNumber + 1 > 366))
             throw Invalid("dateRange", "Khoảng ngày thống kê phải hợp lệ và không vượt quá 366 ngày.");
+
+        LeaveRequestStatus? status = null;
+        if (!string.IsNullOrWhiteSpace(statusText))
+        {
+            if (!Enum.TryParse<LeaveRequestStatus>(statusText.Trim(), ignoreCase: true, out var parsedStatus) ||
+                !Enum.IsDefined(parsedStatus))
+                throw Invalid("status", "Trạng thái phải là Pending, Approved, Rejected hoặc Cancelled.");
+            status = parsedStatus;
+        }
 
         // Read and decision scopes can differ. Read-only counters are hidden when
         // the caller has no leaves.read grant; the approval inbox still works.
@@ -399,7 +409,8 @@ public sealed class LeaveRequestService(
             teamEmployeeIds,
             cancellationToken,
             from,
-            to);
+            to,
+            status);
 
         return new LeaveRequestSummaryResponse(
             counts.Pending,
