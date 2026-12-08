@@ -25,13 +25,30 @@ public sealed class LeaveAgentToolsTests
     }
 
     [Fact]
-    public void GetEmployeeSummary_RequiresNoBusinessArguments()
+    public void GetEmployeeSummary_ExposesOptionalDepartmentRoleAndStatusFilters()
     {
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetEmployeeSummary));
         Assert.NotNull(method);
-        var parameter = Assert.Single(method!.GetParameters());
-        Assert.Equal(typeof(CancellationToken), parameter.ParameterType);
-        Assert.True(parameter.IsOptional);
+        var parameters = method!.GetParameters();
+        Assert.Equal("departmentName", parameters[0].Name);
+        Assert.Equal("role", parameters[1].Name);
+        Assert.Equal("isActive", parameters[2].Name);
+        Assert.All(parameters.Take(3), parameter => Assert.True(parameter.IsOptional));
+        Assert.Equal(typeof(CancellationToken), parameters[3].ParameterType);
+        Assert.True(parameters[3].IsOptional);
+    }
+
+    [Fact]
+    public void GetLeaveRequestSummary_ExposesOptionalDateRangeFilters()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.GetLeaveRequestSummary));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("fromDate", parameters[0].Name);
+        Assert.Equal("toDate", parameters[1].Name);
+        Assert.True(parameters[0].IsOptional);
+        Assert.True(parameters[1].IsOptional);
+        Assert.Equal(typeof(CancellationToken), parameters[2].ParameterType);
     }
 
     [Fact]

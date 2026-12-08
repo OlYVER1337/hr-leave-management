@@ -96,7 +96,7 @@ public sealed class AgentDownstreamClientTests
             httpClient,
             permissionJson: $$"""[{"p":"employees.read","s":["{{grantedScope}}"]}]""");
 
-        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(null, null, null, CancellationToken.None));
 
         var root = result.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
@@ -106,6 +106,55 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal(2, root.GetProperty("inactive").GetInt32());
         Assert.Equal(2, root.GetProperty("activeManagers").GetInt32());
         Assert.Equal("/api/v1/employees/overview?page=1&pageSize=1", handler.FirstPathAndQuery);
+        Assert.Single(handler.RequestedPathAndQueries);
+    }
+
+
+    [Fact]
+    public async Task GetEmployeeSummaryAsync_FiltersByDepartmentAndUsesHrTotalCountHeader()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/departments" => JsonResponse("""[{"id":3,"name":"HR"}]"""),
+                "/api/v1/employees" => JsonResponse("[]"),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        handler.TotalCountHeader = 7;
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(
+            "HR", null, null, CancellationToken.None));
+
+        var root = result.RootElement;
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.True(root.GetProperty("filtered").GetBoolean());
+        Assert.Equal("HR", root.GetProperty("departmentName").GetString());
+        Assert.Equal(7, root.GetProperty("count").GetInt32());
+        Assert.Equal(
+            new[] { "/api/v1/departments", "/api/v1/employees?page=1&pageSize=1&departmentId=3" },
+            handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task GetEmployeeSummaryAsync_ReturnsNotFoundWhenDepartmentDoesNotExist()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/departments"
+                ? JsonResponse("""[{"id":3,"name":"IT"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(
+            "HR", null, null, CancellationToken.None));
+
+        Assert.Equal("department_not_found", result.RootElement.GetProperty("code").GetString());
         Assert.Single(handler.RequestedPathAndQueries);
     }
 
@@ -119,7 +168,7 @@ public sealed class AgentDownstreamClientTests
             httpClient,
             permissionJson: """[{"p":"employees.read","s":["All"]}]""");
 
-        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(null, null, null, CancellationToken.None));
 
         Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
         Assert.Equal("forbidden", result.RootElement.GetProperty("code").GetString());
@@ -136,7 +185,7 @@ public sealed class AgentDownstreamClientTests
             httpClient,
             permissionJson: """[{"p":"employees.read","s":["Self"]}]""");
 
-        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(CancellationToken.None));
+        using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(null, null, null, CancellationToken.None));
 
         Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
         Assert.Equal("employee_summary_scope_required", result.RootElement.GetProperty("code").GetString());
@@ -156,7 +205,7 @@ public sealed class AgentDownstreamClientTests
             httpClient,
             permissionJson: """[{"p":"leaves.read","s":["All"]},{"p":"leaves.decide","s":["All"]}]""");
 
-        var result = await service.GetLeaveRequestSummaryAsync(CancellationToken.None);
+        var result = await service.GetLeaveRequestSummaryAsync(null, null, CancellationToken.None);
 
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
@@ -167,6 +216,30 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal("All", root.GetProperty("readScope").GetString());
         Assert.Equal("All", root.GetProperty("decisionScope").GetString());
         Assert.Equal("/api/v1/leave-requests/summary", handler.FirstPathAndQuery);
+    }
+
+
+    [Fact]
+    public async Task GetLeaveRequestSummaryAsync_PassesLeaveDateRangeToSummaryEndpoint()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/leave-requests/summary"
+                ? JsonResponse("""{"pending":2,"approved":5,"total":11}""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"leaves.read","s":["All"]},{"p":"leaves.decide","s":["All"]}]""");
+
+        var result = await service.GetLeaveRequestSummaryAsync(
+            "2026-12-09", "2026-12-20", CancellationToken.None);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        Assert.Equal("2026-12-09", root.GetProperty("fromDate").GetString());
+        Assert.Equal("2026-12-20", root.GetProperty("toDate").GetString());
+        Assert.Equal("leave_period_overlap", root.GetProperty("dateBasis").GetString());
+        Assert.Equal("/api/v1/leave-requests/summary?from=2026-12-09&to=2026-12-20", handler.FirstPathAndQuery);
     }
 
     [Fact]
@@ -1551,7 +1624,7 @@ public sealed class AgentDownstreamClientTests
             }
 
             var response = await send(request, cancellationToken);
-            if (request.RequestUri?.AbsolutePath == "/api/v1/leave-requests" && TotalCountHeader.HasValue)
+            if (TotalCountHeader.HasValue)
                 response.Headers.TryAddWithoutValidation(
                     "X-Total-Count",
                     TotalCountHeader.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));

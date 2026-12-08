@@ -1376,6 +1376,45 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         hrClient.VerifyNoOtherCalls();
     }
 
+
+    [Fact]
+    public async Task GetSummaryAsync_ForwardsDateRangeToRepository()
+    {
+        var actorId = Guid.NewGuid();
+        var from = new DateOnly(2026, 12, 9);
+        var to = new DateOnly(2026, 12, 20);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["All"]),
+            new LeavePermissionGrant("leaves.decide", ["All"])
+        ]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.GetSummaryAsync(
+                actorId,
+                access,
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>(),
+                from,
+                to))
+            .ReturnsAsync((Pending: 2, Approved: 5, Total: 11));
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            new Mock<ILeaveHrClient>().Object,
+            TimeProvider.System);
+
+        var result = await service.GetSummaryAsync(
+            actorId, "Bearer actor", access, CancellationToken.None, from, to);
+
+        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11), result);
+        repository.Verify(item => item.GetSummaryAsync(
+            actorId,
+            access,
+            It.IsAny<IReadOnlyCollection<Guid>>(),
+            It.IsAny<CancellationToken>(),
+            from,
+            to), Times.Once);
+    }
+
     // Caller chỉ có quyền decide nhận Pending count; các thống kê cần read scope phải để null.
     [Fact]
     public async Task GetSummaryAsync_DecisionOnlyCallerReceivesPendingCountAndNoReadMetrics()

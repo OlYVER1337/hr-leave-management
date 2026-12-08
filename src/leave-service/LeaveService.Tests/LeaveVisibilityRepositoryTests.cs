@@ -508,6 +508,32 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         Assert.Equal((Pending: 1, Approved: 1, Total: 2), summary);
     }
 
+
+    // Summary counts requests whose leave intervals overlap the selected date range, not CreatedAtUtc.
+    [LeaveSqlFact]
+    public async Task GetSummaryAsync_AppliesLeavePeriodOverlapBeforeAggregating()
+    {
+        var actor = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        var before = await CreateAsync(Guid.NewGuid(), manager, new DateOnly(2030, 2, 25), new DateOnly(2030, 2, 28));
+        var inside = await CreateAsync(Guid.NewGuid(), manager, new DateOnly(2030, 3, 10), new DateOnly(2030, 3, 11));
+        var after = await CreateAsync(Guid.NewGuid(), manager, new DateOnly(2030, 6, 12), new DateOnly(2030, 6, 13));
+
+        var from = new DateOnly(2030, 3, 1);
+        var to = new DateOnly(2030, 6, 11);
+        await using var context = _fixture.CreateContext();
+        var summary = await new LeaveRequestRepository(context).GetSummaryAsync(
+            actor, GlobalAccess(), [], CancellationToken.None, from, to);
+        var visible = await VisibleAsync(actor, GlobalAccess(), from: from, to: to);
+
+        Assert.Equal(1, summary.Pending);
+        Assert.Equal(0, summary.Approved);
+        Assert.Equal(1, summary.Total);
+        Assert.DoesNotContain(before.Id, visible);
+        Assert.DoesNotContain(after.Id, visible);
+        Assert.Contains(inside.Id, visible);
+    }
+
     // Quyết định trong Team phải xác minh quan hệ Manager hiện tại và không dùng ApproverId snapshot làm căn cứ.
     [LeaveSqlFact]
     public async Task TeamDecision_RequiresLiveManagerVerificationAndNeverUsesApproverSnapshot()
