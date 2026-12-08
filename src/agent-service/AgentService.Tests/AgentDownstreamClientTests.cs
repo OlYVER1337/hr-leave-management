@@ -217,7 +217,7 @@ public sealed class AgentDownstreamClientTests
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == "/api/v1/leave-requests/summary"
-                ? JsonResponse("""{"pending":2,"approved":5,"total":11}""")
+                ? JsonResponse("""{"pending":2,"approved":5,"total":11,"pendingEmployeeCount":1,"approvedEmployeeCount":4,"rejectedEmployeeCount":2,"cancelledEmployeeCount":3,"totalEmployeeCount":8}""")
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(
@@ -232,6 +232,11 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal(11, root.GetProperty("total").GetInt32());
         Assert.Equal(2, root.GetProperty("pending").GetInt32());
         Assert.Equal(5, root.GetProperty("approved").GetInt32());
+        Assert.Equal(1, root.GetProperty("pendingEmployeeCount").GetInt32());
+        Assert.Equal(4, root.GetProperty("approvedEmployeeCount").GetInt32());
+        Assert.Equal(2, root.GetProperty("rejectedEmployeeCount").GetInt32());
+        Assert.Equal(3, root.GetProperty("cancelledEmployeeCount").GetInt32());
+        Assert.Equal(8, root.GetProperty("totalEmployeeCount").GetInt32());
         Assert.Equal("All", root.GetProperty("readScope").GetString());
         Assert.Equal("All", root.GetProperty("decisionScope").GetString());
         Assert.Equal("/api/v1/leave-requests/summary", handler.FirstPathAndQuery);
@@ -414,6 +419,52 @@ public sealed class AgentDownstreamClientTests
             "Nguyễn Văn B", null, null, "2026-12-01", null, 10, CancellationToken.None));
         Assert.Equal("needs_filter", incompleteDate.RootElement.GetProperty("status").GetString());
         Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task SearchEmployeeLeaveRequestsAsync_RecentModeReturnsProfileAndLatestRequestsWithoutFilters()
+    {
+        var employeeId = Guid.NewGuid();
+        var leaveRequestId = Guid.NewGuid();
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/employees" => JsonResponse(
+                    $"""[{"id":"{{employeeId}}","code":"Manager001","fullName":"Nguyễn Văn A","email":"manager@example.test","role":"Manager","hireDate":"2020-03-15","isActive":true,"departmentId":1,"departmentName":"IT","managerId":null,"managerName":null}]"""),
+                "/api/v1/leave-requests" => JsonResponse(
+                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-28","endDate":"2026-12-29","totalDays":2,"reason":"Nghỉ ốm","status":"Approved","createdAtUtc":"2026-12-20T10:00:00Z","balances":[]}]"""),
+                "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
+                _ => JsonResponse("{}", HttpStatusCode.NotFound)
+            }));
+        handler.TotalCountHeader = 12;
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        var result = await service.SearchEmployeeLeaveRequestsAsync(
+            "Manager001", null, null, null, null, 10, CancellationToken.None, recent: true);
+
+        using var json = JsonDocument.Parse(result);
+        var root = json.RootElement;
+        var employee = root.GetProperty("employee");
+        Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal("Manager001", employee.GetProperty("code").GetString());
+        Assert.Equal("manager@example.test", employee.GetProperty("email").GetString());
+        Assert.Equal("Manager", employee.GetProperty("role").GetString());
+        Assert.Equal("2020-03-15", employee.GetProperty("hireDate").GetString());
+        Assert.Equal("IT", employee.GetProperty("departmentName").GetString());
+        Assert.True(employee.GetProperty("isActive").GetBoolean());
+        Assert.True(root.GetProperty("filters").GetProperty("recent").GetBoolean());
+        Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
+        Assert.Equal(12, root.GetProperty("totalCount").GetInt32());
+        Assert.Equal(leaveRequestId, root.GetProperty("requests")[0].GetProperty("id").GetGuid());
+        Assert.Equal(
+            new[]
+            {
+                "/api/v1/employees?page=1&pageSize=100&search=Manager001&sortBy=fullName&sortDirection=asc",
+                $"/api/v1/leave-requests?page=1&pageSize=10&employeeId={employeeId:D}",
+                "/api/v1/leave-types?authoritative=true"
+            },
+            handler.RequestedPathAndQueries);
     }
 
     [Fact]

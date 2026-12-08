@@ -561,4 +561,40 @@ public sealed class AgentToolArgumentNormalizerTests
     }
 
 
+    [Fact]
+    public void Normalize_EnablesRecentEmployeeLeaveSearchFromExplicitRequest()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "search_employee_leave_requests",
+            new Dictionary<string, object?>
+            {
+                ["employeeQuery"] = "Manager001",
+                ["recent"] = false,
+                ["limit"] = 10
+            },
+            [("user", "Tìm nhân viên Manager001 và cho tôi biết thông tin cùng 10 đơn nghỉ gần đây.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal(true, result["recent"]);
+    }
+
+    [Fact]
+    public void Normalize_PreservesRecentIntentWhenUserSelectsEmployeeCode()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "search_employee_leave_requests",
+            new Dictionary<string, object?>
+            {
+                ["employeeQuery"] = "Manager001",
+                ["recent"] = false
+            },
+            [
+                ("user", "Tìm nhân viên Nguyễn Văn A và cho tôi biết hồ sơ cùng 10 đơn nghỉ gần đây."),
+                ("user", "Manager001")
+            ],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal(true, result["recent"]);
+    }
+
 }

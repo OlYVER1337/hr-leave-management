@@ -125,13 +125,17 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal("toDate", parameters[4].Name);
         Assert.Equal("limit", parameters[5].Name);
         Assert.Equal(10, parameters[5].DefaultValue);
-        Assert.All(parameters.Skip(1).Take(5), parameter => Assert.True(parameter.IsOptional));
+        Assert.Equal("recent", parameters[6].Name);
+        Assert.Equal(false, parameters[6].DefaultValue);
+        Assert.Equal(typeof(bool), parameters[6].ParameterType);
+        Assert.Equal(typeof(CancellationToken), parameters[7].ParameterType);
+        Assert.All(parameters.Skip(1).Take(6), parameter => Assert.True(parameter.IsOptional));
         Assert.Equal(typeof(string), parameters[2].ParameterType);
         Assert.Equal(typeof(string), parameters[3].ParameterType);
         Assert.Equal(typeof(string), parameters[4].ParameterType);
         var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description;
         Assert.NotNull(description);
-        Assert.True(description!.Contains("BẮT BUỘC", StringComparison.Ordinal));
+        Assert.True(description!.Contains("recent=true", StringComparison.Ordinal));
         Assert.True(description.Contains("không gọi tool", StringComparison.OrdinalIgnoreCase));
     }
 
