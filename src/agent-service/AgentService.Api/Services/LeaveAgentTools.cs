@@ -78,12 +78,17 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "get_employee_summary")]
     [Description(
-        "Tra cứu thống kê nhân sự trong phạm vi employees.read Team hoặc All bằng API HR overview hiện có. " +
-        "Kết quả gồm tổng số nhân viên, số đang hoạt động, số ngừng hoạt động và số quản lý đang hoạt động. " +
-        "HR chỉ được gọi là thống kê toàn hệ thống khi scope là All; Manager chỉ được thống kê trong phạm vi Team do backend HR xác định. " +
-        "Không suy luận số lượng theo vai trò hoặc phòng ban vì summary hiện tại không cung cấp các phân tổ đó. Chỉ đọc dữ liệu.")]
-    public Task<string> GetEmployeeSummary(CancellationToken cancellationToken = default) =>
-        downstreamClient.GetEmployeeSummaryAsync(cancellationToken);
+        "Thống kê nhân sự trong phạm vi employees.read Team hoặc All. " +
+        "Không truyền bộ lọc để lấy tổng số nhân viên, đang hoạt động, ngừng hoạt động và quản lý đang hoạt động. " +
+        "Truyền departmentName để đếm nhân viên của đúng phòng ban; truyền role (HR, Manager hoặc Employee) và/hoặc isActive để lọc thêm. " +
+        "Khi có bộ lọc, kết quả là số lượng bản ghi phù hợp trong scope hiện tại, được HR đếm bằng X-Total-Count; không dùng thống kê tổng toàn công ty thay thế. " +
+        "Backend HR vẫn áp dụng Self/Team/All và bộ lọc không mở rộng quyền. Chỉ đọc dữ liệu.")]
+    public Task<string> GetEmployeeSummary(
+        [Description("Tên phòng ban cần thống kê, ví dụ HR hoặc IT; để trống nếu không lọc theo phòng ban.")] string? departmentName = null,
+        [Description("Lọc theo HR, Manager hoặc Employee; để trống nếu không lọc vai trò.")] string? role = null,
+        [Description("Lọc theo trạng thái hoạt động; true là đang hoạt động, false là ngừng hoạt động.")] bool? isActive = null,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetEmployeeSummaryAsync(departmentName, role, isActive, cancellationToken);
 
     [McpServerTool(Name = "search_employee_information")]
     [Description(
@@ -133,9 +138,14 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         "Tra cứu số liệu tổng hợp đơn nghỉ trong phạm vi quyền hiện tại. " +
         "Backend yêu cầu leaves.decide scope Team hoặc All; total/approved tuân theo leaves.read scope, pending tuân theo leaves.decide scope. " +
         "Kết quả trả readScope và decisionScope để phân biệt số liệu toàn hệ thống (All) với số liệu trong nhóm (Team). " +
-        "Dùng khi người dùng hỏi tổng số đơn nghỉ của toàn công ty/toàn hệ thống; không suy luận số liệu từ danh sách tối đa 20 đơn.")]
-    public Task<string> GetLeaveRequestSummary(CancellationToken cancellationToken = default) =>
-        downstreamClient.GetLeaveRequestSummaryAsync(cancellationToken);
+        "Có thể truyền đồng thời fromDate và toDate để chỉ thống kê các đơn có khoảng nghỉ giao với khoảng ngày này; dùng ngày nghỉ StartDate/EndDate, không phải ngày tạo đơn. " +
+        "Bắt buộc truyền cả hai ngày hoặc không truyền ngày nào. Khoảng ngày tối đa 366 ngày. " +
+        "Khi người dùng hỏi số liệu trong một khoảng ngày, luôn truyền bộ lọc ngày; tuyệt đối không dùng kết quả tổng hợp không lọc để trả lời câu hỏi có ngày.")]
+    public Task<string> GetLeaveRequestSummary(
+        [Description("Ngày bắt đầu theo yyyy-MM-dd; chỉ lấy đơn có EndDate bằng hoặc sau ngày này. Để trống chỉ khi người dùng không yêu cầu lọc ngày.")] string? fromDate = null,
+        [Description("Ngày kết thúc theo yyyy-MM-dd; chỉ lấy đơn có StartDate bằng hoặc trước ngày này. Phải truyền cùng fromDate.")] string? toDate = null,
+        CancellationToken cancellationToken = default) =>
+        downstreamClient.GetLeaveRequestSummaryAsync(fromDate, toDate, cancellationToken);
 
     [McpServerTool(Name = "get_my_leave_requests")]
     [Description(

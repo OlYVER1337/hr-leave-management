@@ -139,7 +139,7 @@ internal static class AgentToolArgumentNormalizer
                 ["startDate", "endDate"],
             "check_working_day_calendar" =>
                 ["startDate", "endDate"],
-            "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests" =>
+            "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests" or "get_leave_request_summary" =>
                 ["fromDate", "toDate"],
             _ => []
         };
@@ -296,10 +296,10 @@ internal static class AgentToolArgumentNormalizer
         DateOnly startDate,
         DateOnly endDate)
     {
-        var startField = toolName is "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests"
+        var startField = toolName is "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests" or "get_leave_request_summary"
             ? "fromDate"
             : "startDate";
-        var endField = toolName is "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests"
+        var endField = toolName is "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests" or "get_leave_request_summary"
             ? "toDate"
             : "endDate";
 
