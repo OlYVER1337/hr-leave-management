@@ -11,7 +11,7 @@ namespace AgentService.Api.Services;
 internal static class AgentToolArgumentNormalizer
 {
     private const string DateTokenPattern =
-        @"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*[/.-]\s*\d{1,2}(?:\s*[/.-]\s*\d{4})?|\s*tháng\s*\d{1,2}(?:\s*năm\s*\d{4})?))";
+        @"(?:hôm\s*nay|ngày\s*(?:mai|mốt|kia)|mai|mốt|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*[/.-]\s*\d{1,2}(?:\s*[/.-]\s*\d{4})?|\s*tháng\s*\d{1,2}(?:\s*năm\s*\d{4})?))";
 
     private static readonly Regex DateRangeRegex = new(
         $@"(?:\btừ\s*(?:ngày\s*)?|\bngày\s*)(?<start>{DateTokenPattern})\s*(?:đến|tới|[-–—])\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
@@ -234,43 +234,52 @@ internal static class AgentToolArgumentNormalizer
                     return false;
             }
             var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
-            if (!TryParseDateParts(match.Groups["start"].Value, out var startParts) ||
-                !TryParseDateParts(match.Groups["end"].Value, out var endParts))
+            var startText = match.Groups["start"].Value;
+            var endText = match.Groups["end"].Value;
+            if (!TryNormalizeDate(startText, fallbackYear, today, out startDate) ||
+                !TryNormalizeDate(endText, fallbackYear, today, out endDate))
                 return false;
 
-            int resolvedStartYear;
-            int resolvedEndYear;
-            if (startParts.Year.HasValue)
+            // Numeric dates without a year may cross December/January.
+            // Relative dates (today/tomorrow) are already absolute and do not roll over.
+            if (TryParseDateParts(startText, out var startParts) &&
+                TryParseDateParts(endText, out var endParts))
             {
-                resolvedStartYear = startParts.Year.Value;
-                resolvedEndYear = endParts.Year ?? (
-                    IsBefore(endParts, startParts) ? resolvedStartYear + 1 : resolvedStartYear);
-            }
-            else if (endParts.Year.HasValue)
-            {
-                resolvedEndYear = endParts.Year.Value;
-                resolvedStartYear = IsBefore(startParts, endParts)
-                    ? resolvedEndYear - 1
-                    : resolvedEndYear;
-            }
-            else
-            {
-                resolvedStartYear = fallbackYear;
-                resolvedEndYear = IsBefore(endParts, startParts)
-                    ? resolvedStartYear + 1
-                    : resolvedStartYear;
+                int resolvedStartYear;
+                int resolvedEndYear;
+                if (startParts.Year.HasValue)
+                {
+                    resolvedStartYear = startParts.Year.Value;
+                    resolvedEndYear = endParts.Year ?? (
+                        IsBefore(endParts, startParts) ? resolvedStartYear + 1 : resolvedStartYear);
+                }
+                else if (endParts.Year.HasValue)
+                {
+                    resolvedEndYear = endParts.Year.Value;
+                    resolvedStartYear = IsBefore(startParts, endParts)
+                        ? resolvedEndYear - 1
+                        : resolvedEndYear;
+                }
+                else
+                {
+                    resolvedStartYear = fallbackYear;
+                    resolvedEndYear = IsBefore(endParts, startParts)
+                        ? resolvedStartYear + 1
+                        : resolvedStartYear;
+                }
+
+                try
+                {
+                    startDate = new DateOnly(resolvedStartYear, startParts.Month, startParts.Day);
+                    endDate = new DateOnly(resolvedEndYear, endParts.Month, endParts.Day);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return false;
+                }
             }
 
-            try
-            {
-                startDate = new DateOnly(resolvedStartYear, startParts.Month, startParts.Day);
-                endDate = new DateOnly(resolvedEndYear, endParts.Month, endParts.Day);
-                return true;
-            }
-            catch (ArgumentOutOfRangeException)
-            {
-                return false;
-            }
+            return endDate >= startDate;
         }
 
         return false;
