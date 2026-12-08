@@ -1,0 +1,159 @@
+using AgentService.Api.Services;
+
+namespace AgentService.Tests;
+
+public sealed class AgentToolArgumentNormalizerTests
+{
+    [Fact]
+    public void Normalize_ExplicitDateRangeOverridesModelWorkingDayGuessAndPreservesWeekend()
+    {
+        var conversation = new[]
+        {
+            ("user", "năm 2027 tôi có bao nhiêu số dư phép"),
+            ("assistant", "Năm 2027, số dư ANNUAL và SICK của bạn..."),
+            ("user", "tôi muốn nghỉ từ ngày 2/1 đến ngày 3 tháng 1"),
+            ("assistant", "Bạn vui lòng cho biết lý do."),
+            ("user", "lý do việc cá nhân")
+        };
+        var arguments = new Dictionary<string, object?>
+        {
+            ["leaveTypeCode"] = "ANNUAL",
+            ["startDate"] = "2027-01-02",
+            ["reason"] = "việc cá nhân",
+            ["workingDays"] = 2,
+            ["endDate"] = null
+        };
+
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            arguments,
+            conversation,
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2027-01-02", result["startDate"]);
+        Assert.Equal("2027-01-03", result["endDate"]);
+        Assert.Null(result["workingDays"]);
+        Assert.Equal("việc cá nhân", result["reason"]);
+    }
+
+    [Fact]
+    public void Normalize_ExplicitRangeAcrossYearBoundaryKeepsBothCalendarDates()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2026-12-30",
+                ["workingDays"] = 4,
+                ["endDate"] = null,
+                ["reason"] = "Nghỉ gia đình"
+            },
+            [("user", "Tôi muốn nghỉ từ 30/12/2026 đến 02/01/2027")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-30", result["startDate"]);
+        Assert.Equal("2027-01-02", result["endDate"]);
+        Assert.Null(result["workingDays"]);
+    }
+
+    [Fact]
+    public void Normalize_DurationRequestKeepsWorkingDaysWhenNoExplicitEndDateExists()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "SICK",
+                ["startDate"] = "2026-12-09",
+                ["workingDays"] = 2,
+                ["endDate"] = null,
+                ["reason"] = "Bị sốt"
+            },
+            [("user", "Tôi xin nghỉ 2 ngày từ ngày mai vì bị sốt")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-09", result["startDate"]);
+        Assert.Equal(2, result["workingDays"]);
+        Assert.Null(result["endDate"]);
+    }
+
+    [Theory]
+    [InlineData("2/1/2027", 2027, "2027-01-02")]
+    [InlineData("02-01-2027", 2027, "2027-01-02")]
+    [InlineData("2 tháng 1 năm 2027", 2027, "2027-01-02")]
+    public void Normalize_ConvertsVietnameseDateFormatsToIso(
+        string rawDate,
+        int requestedYear,
+        string expected)
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "check_working_day_calendar",
+            new Dictionary<string, object?>
+            {
+                ["startDate"] = rawDate,
+                ["endDate"] = rawDate
+            },
+            [("user", $"Kiểm tra ngày {rawDate}")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal(expected, result["startDate"]);
+        Assert.Equal(expected, result["endDate"]);
+    }
+
+    [Fact]
+    public void Normalize_MapsEmployeeLeaveSearchDatesToFromAndToFields()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "search_employee_leave_requests",
+            new Dictionary<string, object?>
+            {
+                ["employeeQuery"] = "Nguyễn Văn A",
+                ["status"] = "Approved",
+                ["fromDate"] = "01/01/2027",
+                ["toDate"] = "03/01/2027",
+                ["limit"] = 10
+            },
+            [("user", "Tìm đơn đã duyệt từ 01/01/2027 đến 03/01/2027")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2027-01-01", result["fromDate"]);
+        Assert.Equal("2027-01-03", result["toDate"]);
+    }
+
+    [Fact]
+    public void Normalize_UsesExplicitRequestedYearForBalanceQuery()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_my_balances",
+            new Dictionary<string, object?> { ["year"] = 2026 },
+            [("user", "Còn năm 2027 tôi có bao nhiêu số dư phép?")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal(2027, result["year"]);
+    }
+
+    [Fact]
+    public void Normalize_DoesNotReplaceDurationWithAnOlderUnrelatedDateRange()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2026-12-10",
+                ["workingDays"] = 3,
+                ["endDate"] = null,
+                ["reason"] = "Việc gia đình"
+            },
+            [
+                ("user", "Tôi muốn nghỉ từ 02/12/2026 đến 03/12/2026"),
+                ("user", "Tôi muốn xin nghỉ 3 ngày từ 10/12/2026 vì việc gia đình")
+            ],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-10", result["startDate"]);
+        Assert.Equal(3, result["workingDays"]);
+        Assert.Null(result["endDate"]);
+    }
+}
