@@ -80,19 +80,16 @@ internal static class AgentToolArgumentNormalizer
             return true;
 
         var normalizedReason = NormalizeWords(reason);
-        if (normalizedReason == "ly do")
+        if (normalizedReason is "ly do" or "ly do nghi" or "ly do nghi phep" or "no reason provided")
             return true;
 
         var placeholders = new[]
         {
             "ly do viec ca nhan",
             "ly do ca nhan",
-            "ly do nghi",
-            "ly do nghi phep",
             "viec ca nhan",
             "personal reasons",
             "personal matters",
-            "no reason provided"
         };
 
         var matchingPlaceholder = placeholders.FirstOrDefault(placeholder =>
@@ -110,10 +107,8 @@ internal static class AgentToolArgumentNormalizer
         {
             "ly do viec ca nhan" => "viec ca nhan",
             "ly do ca nhan" => "ca nhan",
-            "ly do nghi phep" or "ly do nghi" => "ly do",
             "personal reasons" => "personal reasons",
             "personal matters" => "personal matters",
-            "no reason provided" => "no reason provided",
             _ => matchingPlaceholder
         };
 
