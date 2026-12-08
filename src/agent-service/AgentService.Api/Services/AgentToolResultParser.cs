@@ -516,6 +516,27 @@ internal static class AgentToolResultParser
         }
     }
 
+    internal static bool TryFormatLeaveWindowResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        if (!TryFormatCalendarResult(result, out var calendarText))
+            return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            if (!TryGetDateOnlyProperty(document.RootElement, "returnDate", out var returnDate))
+                return false;
+
+            responseText = $"{calendarText} Ngày làm việc quay lại dự kiến: {FormatCalendarDate(returnDate)}.";
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     internal static bool TryFormatOverlappingLeaveWindow(string result, out string responseText)
     {
         responseText = string.Empty;
