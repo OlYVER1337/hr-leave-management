@@ -68,7 +68,7 @@ internal static class AgentToolArgumentNormalizer
             }
         }
 
-        if (TryFindLatestExplicitDateRange(userMessages, arguments, today, out var startDate, out var endDate))
+        if (TryFindLatestExplicitDateRange(toolName, userMessages, arguments, today, out var startDate, out var endDate))
         {
             ApplyExactDateRange(toolName, arguments, startDate, endDate);
         }
@@ -183,6 +183,7 @@ internal static class AgentToolArgumentNormalizer
     }
 
     private static bool TryFindLatestExplicitDateRange(
+        string toolName,
         IReadOnlyList<(string Role, string Content)> userMessages,
         IReadOnlyDictionary<string, object?> arguments,
         DateOnly today,
@@ -223,9 +224,12 @@ internal static class AgentToolArgumentNormalizer
 
             // Numeric dates without a year may cross December/January.
             // Relative dates (today/tomorrow) are already absolute and do not roll over.
+            var hasExplicitYear = YearRegex.IsMatch(content);
             if (TryParseDateParts(startText, out var startParts) &&
                 TryParseDateParts(endText, out var endParts))
             {
+                hasExplicitYear |= startParts.Year.HasValue || endParts.Year.HasValue;
+
                 int resolvedStartYear;
                 int resolvedEndYear;
                 if (startParts.Year.HasValue)
@@ -253,6 +257,26 @@ internal static class AgentToolArgumentNormalizer
                 {
                     startDate = new DateOnly(resolvedStartYear, startParts.Month, startParts.Day);
                     endDate = new DateOnly(resolvedEndYear, endParts.Month, endParts.Day);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return false;
+                }
+            }
+
+            // Leave proposals/windows are future-only. When the user omits the
+            // year and the requested month has already elapsed this year, use the
+            // next occurrence rather than silently building a request in the past.
+            // Explicit years are never shifted.
+            if (!hasExplicitYear &&
+                toolName is "propose_create_leave_request" or "check_my_leave_window" &&
+                startDate < today &&
+                startDate.Month < today.Month)
+            {
+                try
+                {
+                    startDate = startDate.AddYears(1);
+                    endDate = endDate.AddYears(1);
                 }
                 catch (ArgumentOutOfRangeException)
                 {
