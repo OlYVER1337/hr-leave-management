@@ -68,7 +68,7 @@ internal static class AgentToolArgumentNormalizer
             }
         }
 
-        if (TryFindLatestExplicitDateRange(toolName, userMessages, arguments, today, out var startDate, out var endDate))
+        if (TryFindLatestExplicitDateRange(toolName, userMessages, today, out var startDate, out var endDate))
         {
             ApplyExactDateRange(toolName, arguments, startDate, endDate);
         }
@@ -186,7 +186,6 @@ internal static class AgentToolArgumentNormalizer
     private static bool TryFindLatestExplicitDateRange(
         string toolName,
         IReadOnlyList<(string Role, string Content)> userMessages,
-        IReadOnlyDictionary<string, object?> arguments,
         DateOnly today,
         out DateOnly startDate,
         out DateOnly endDate)
