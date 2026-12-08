@@ -417,6 +417,18 @@ internal static class AgentToolResultParser
             if ((total.HasValue && total.Value < 0) || (approved.HasValue && approved.Value < 0))
                 return false;
 
+            int? ReadEmployeeCount(string propertyName) =>
+                TryGetPropertyIgnoreCase(root, propertyName, out var value) &&
+                value.TryGetInt32(out var parsed) && parsed >= 0
+                    ? parsed
+                    : null;
+
+            var pendingEmployeeCount = ReadEmployeeCount("pendingEmployeeCount");
+            var approvedEmployeeCount = ReadEmployeeCount("approvedEmployeeCount");
+            var rejectedEmployeeCount = ReadEmployeeCount("rejectedEmployeeCount");
+            var cancelledEmployeeCount = ReadEmployeeCount("cancelledEmployeeCount");
+            var totalEmployeeCount = ReadEmployeeCount("totalEmployeeCount");
+
             var readScope = readScopeElement.GetString();
             var decisionScope = decisionScopeElement.GetString();
             var readScopeLabel = readScope switch
@@ -461,43 +473,58 @@ internal static class AgentToolResultParser
                 string metric;
                 string scopeLabel;
                 int count;
+                int? employeeCount;
+                string employeeMetric;
                 switch (statusFilter)
                 {
                     case "Pending":
                         if (decisionScopeLabel is null)
                             return false;
                         metric = "Đơn đang chờ duyệt";
+                        employeeMetric = "Nhân viên có đơn đang chờ duyệt (không trùng)";
                         scopeLabel = decisionScopeLabel;
                         count = pending;
+                        employeeCount = pendingEmployeeCount;
                         break;
                     case "Approved":
                         if (approved is null || readScopeLabel is null)
                             return false;
                         metric = "Đơn đã duyệt";
+                        employeeMetric = "Nhân viên có đơn đã duyệt (không trùng)";
                         scopeLabel = readScopeLabel;
                         count = approved.Value;
+                        employeeCount = approvedEmployeeCount;
                         break;
                     case "Rejected":
                         if (total is null || readScopeLabel is null)
                             return false;
                         metric = "Đơn đã từ chối";
+                        employeeMetric = "Nhân viên có đơn bị từ chối (không trùng)";
                         scopeLabel = readScopeLabel;
                         count = total.Value;
+                        employeeCount = rejectedEmployeeCount;
                         break;
                     case "Cancelled":
                         if (total is null || readScopeLabel is null)
                             return false;
                         metric = "Đơn đã hủy";
+                        employeeMetric = "Nhân viên có đơn đã hủy (không trùng)";
                         scopeLabel = readScopeLabel;
                         count = total.Value;
+                        employeeCount = cancelledEmployeeCount;
                         break;
                     default:
                         return false;
                 }
 
-                responseText = string.Join("\n",
+                var lines = new List<string>
+                {
                     $"**{heading}**",
-                    $"- {metric}: {count} ({scopeLabel})");
+                    $"- {metric}: {count} ({scopeLabel})"
+                };
+                if (employeeCount.HasValue)
+                    lines.Add($"- {employeeMetric}: {employeeCount.Value} ({scopeLabel})");
+                responseText = string.Join("\n", lines);
                 return true;
             }
 
@@ -508,6 +535,16 @@ internal static class AgentToolResultParser
                 summaryLines.Add($"- Đơn đang chờ duyệt: {pending} ({decisionScopeLabel})");
             if (approved.HasValue && readScopeLabel is not null)
                 summaryLines.Add($"- Đơn đã duyệt: {approved.Value} ({readScopeLabel})");
+            if (totalEmployeeCount.HasValue)
+                summaryLines.Add($"- Nhân viên có ít nhất một đơn nghỉ (không trùng): {totalEmployeeCount.Value} ({readScopeLabel ?? decisionScopeLabel})");
+            if (pendingEmployeeCount.HasValue && decisionScopeLabel is not null)
+                summaryLines.Add($"- Nhân viên có đơn đang chờ duyệt (không trùng): {pendingEmployeeCount.Value} ({decisionScopeLabel})");
+            if (approvedEmployeeCount.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Nhân viên có đơn đã duyệt (không trùng): {approvedEmployeeCount.Value} ({readScopeLabel})");
+            if (rejectedEmployeeCount.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Nhân viên có đơn bị từ chối (không trùng): {rejectedEmployeeCount.Value} ({readScopeLabel})");
+            if (cancelledEmployeeCount.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Nhân viên có đơn đã hủy (không trùng): {cancelledEmployeeCount.Value} ({readScopeLabel})");
             if (summaryLines.Count == 1)
                 return false;
 

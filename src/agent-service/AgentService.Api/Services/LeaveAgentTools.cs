@@ -137,8 +137,9 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "get_leave_request_summary")]
     [Description(
-        "Tra cứu số liệu tổng hợp đơn nghỉ trong phạm vi quyền hiện tại. " +
-        "Backend yêu cầu leaves.decide scope Team hoặc All; tổng/đã duyệt tuân theo leaves.read scope, đang chờ duyệt tuân theo leaves.decide scope. " +
+        "Tra cứu số liệu tổng hợp đơn nghỉ và số nhân viên duy nhất có đơn theo từng trạng thái trong phạm vi quyền hiện tại. " +
+        "Kết quả phân biệt số đơn với số nhân viên (không trùng); khi người dùng hỏi số nhân viên, sử dụng các trường/count được gắn nhãn nhân viên, không dùng số đơn thay thế. " +
+        "Backend yêu cầu leaves.decide scope Team hoặc All; tổng/đã duyệt/từ chối/đã hủy tuân theo leaves.read scope, đang chờ duyệt tuân theo leaves.decide scope. " +
         "Có thể truyền fromDate và toDate để chỉ thống kê các đơn có khoảng nghỉ giao với khoảng ngày, dựa trên StartDate/EndDate chứ không phải ngày tạo đơn. " +
         "Bắt buộc truyền cả hai ngày hoặc không truyền ngày nào; khoảng ngày tối đa 366 ngày. " +
         "Khi người dùng hỏi riêng trạng thái đã duyệt, đã hủy, đã từ chối hoặc đang chờ duyệt, bắt buộc truyền status lần lượt Approved, Cancelled, Rejected hoặc Pending. " +

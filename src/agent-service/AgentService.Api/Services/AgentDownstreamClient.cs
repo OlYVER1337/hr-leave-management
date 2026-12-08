@@ -168,7 +168,12 @@ public sealed class AgentDownstreamClient(
             dateBasis = fromDate.HasValue ? "leave_period_overlap" : null,
             total = summary.Total,
             pending = summary.Pending,
-            approved = summary.Approved
+            approved = summary.Approved,
+            pendingEmployeeCount = summary.PendingEmployeeCount,
+            approvedEmployeeCount = summary.ApprovedEmployeeCount,
+            rejectedEmployeeCount = summary.RejectedEmployeeCount,
+            cancelledEmployeeCount = summary.CancelledEmployeeCount,
+            totalEmployeeCount = summary.TotalEmployeeCount
         }, AgentHttpRequest.JsonOptions);
     }
 
@@ -1838,7 +1843,15 @@ public sealed class AgentDownstreamClient(
         string Summary,
         string? Note);
 
-    private sealed record AgentLeaveRequestSummary(int Pending, int? Approved, int? Total);
+    private sealed record AgentLeaveRequestSummary(
+        int Pending,
+        int? Approved,
+        int? Total,
+        int? PendingEmployeeCount,
+        int? ApprovedEmployeeCount,
+        int? RejectedEmployeeCount,
+        int? CancelledEmployeeCount,
+        int? TotalEmployeeCount);
 
     private sealed record AgentLeaveBalance(
         int LeaveTypeId,
