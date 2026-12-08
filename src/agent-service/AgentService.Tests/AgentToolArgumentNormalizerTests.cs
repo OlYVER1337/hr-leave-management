@@ -301,4 +301,34 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Null(result["workingDays"]);
     }
 
+
+    [Fact]
+    public void Normalize_DoesNotReuseDateRangeAfterSeveralUnrelatedUserTurns()
+    {
+        var conversation = new[]
+        {
+            ("user", "Tôi muốn nghỉ từ ngày 2/1 đến ngày 3/1 năm 2027."),
+            ("user", "Kiểm tra số dư phép của tôi."),
+            ("user", "Thống kê số đơn nghỉ trong phạm vi quyền."),
+            ("user", "Ngày 1/1/2027 là ngày gì?"),
+            ("user", "Tôi muốn xin nghỉ phép 3 ngày vì việc gia đình.")
+        };
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2026-12-10",
+                ["workingDays"] = 3,
+                ["endDate"] = null,
+                ["reason"] = "Việc gia đình"
+            },
+            conversation,
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-10", result["startDate"]);
+        Assert.Equal(3, result["workingDays"]);
+        Assert.Null(result["endDate"]);
+    }
+
 }
