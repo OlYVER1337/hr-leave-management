@@ -18,7 +18,7 @@ internal static class AgentToolArgumentNormalizer
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex DashDateRangeRegex = new(
-        $@"(?<start>{DateTokenPattern})\s*[–—]\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
+        $@"(?<start>{DateTokenPattern})\s*[-–—]\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex DateMentionRegex = new(
