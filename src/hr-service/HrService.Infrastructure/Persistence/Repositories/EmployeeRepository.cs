@@ -149,6 +149,31 @@ public sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeReposit
             groups.Where(group => group.IsActive).Sum(group => group.ManagerCount));
     }
 
+    public async Task<IReadOnlyList<EmployeeDepartmentCountReadModel>> GetVisibleDepartmentSummaryAsync(
+        Guid actorId,
+        bool includeSelf,
+        bool includeTeam,
+        bool includeAll,
+        Role? role,
+        bool? isActive,
+        CancellationToken cancellationToken = default)
+    {
+        var visibleEmployees = BuildVisibleQuery(actorId, includeSelf, includeTeam, includeAll);
+        if (role.HasValue)
+            visibleEmployees = visibleEmployees.Where(employee => employee.Role == role.Value);
+        if (isActive.HasValue)
+            visibleEmployees = visibleEmployees.Where(employee => employee.IsActive == isActive.Value);
+
+        // Start from Departments so configured departments with zero visible employees are included.
+        return await dbContext.Departments
+            .AsNoTracking()
+            .OrderBy(department => department.Name)
+            .Select(department => new EmployeeDepartmentCountReadModel(
+                department.Name,
+                visibleEmployees.Count(employee => employee.DepartmentId == department.Id)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<EmployeeReadModel>> ListVisibleByIdsAsync(
         Guid actorId,
         bool includeSelf,
