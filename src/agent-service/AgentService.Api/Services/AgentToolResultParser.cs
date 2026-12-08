@@ -402,7 +402,7 @@ internal static class AgentToolResultParser
                             approvedElement.TryGetInt32(out var parsedApproved)
                 ? parsedApproved
                 : null;
-            if (total < 0 || approved < 0)
+            if ((total.HasValue && total.Value < 0) || (approved.HasValue && approved.Value < 0))
                 return false;
 
             var readScope = readScopeElement.GetString();
