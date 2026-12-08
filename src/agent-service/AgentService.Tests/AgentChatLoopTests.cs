@@ -1926,4 +1926,103 @@ public sealed class AgentChatLoopTests
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
+
+    [Fact]
+    public async Task RunAsync_PreservesExplicitCalendarDateRangeInsteadOfModelWorkingDayGuess()
+    {
+        string? capturedStartDate = null;
+        string? capturedEndDate = null;
+        int? capturedWorkingDays = 2;
+        var proposal = AIFunctionFactory.Create(
+            (string leaveTypeCode, string startDate, string reason, int? workingDays, string? endDate) =>
+            {
+                Assert.Equal("ANNUAL", leaveTypeCode);
+                Assert.Equal("Việc gia đình", reason);
+                capturedStartDate = startDate;
+                capturedEndDate = endDate;
+                capturedWorkingDays = workingDays;
+                return """
+                    {"status":"awaiting_confirmation","id":"674faee8-c0c8-41d6-bc75-f427458c983d","summary":"Nghỉ phép năm từ 2027-01-02 đến 2027-01-03 (0 ngày làm việc).","expiresAtUtc":"2026-12-08T02:00:00Z","actionStatus":"Pending"}
+                    """;
+            },
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "proposal-call",
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2027-01-02",
+                ["reason"] = "Việc gia đình",
+                ["workingDays"] = 2,
+                ["endDate"] = null
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero)));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Năm 2027 tôi có bao nhiêu số dư phép?"),
+                new AgentChatMessage("assistant", "Bạn có thể yêu cầu nghỉ phép năm 2027."),
+                new AgentChatMessage("user", "Tôi muốn nghỉ từ ngày 2/1 đến ngày 3 tháng 1."),
+                new AgentChatMessage("assistant", "Bạn vui lòng cho biết lý do."),
+                new AgentChatMessage("user", "Vì việc gia đình.")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("awaiting_confirmation", result.Status);
+        Assert.Equal("2027-01-02", capturedStartDate);
+        Assert.Equal("2027-01-03", capturedEndDate);
+        Assert.Null(capturedWorkingDays);
+    }
+
+    [Fact]
+    public async Task RunAsync_BlocksProposalWhenModelInventsGenericReason()
+    {
+        var proposalInvocations = 0;
+        var proposal = AIFunctionFactory.Create(
+            (string leaveTypeCode, string startDate, string reason, int? workingDays, string? endDate) =>
+            {
+                proposalInvocations++;
+                return """{"status":"awaiting_confirmation"}""";
+            },
+            "propose_create_leave_request");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "proposal-call",
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2027-01-02",
+                ["reason"] = "Lý do việc cá nhân",
+                ["workingDays"] = 2,
+                ["endDate"] = null
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(proposal),
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero)));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Tôi muốn nghỉ từ ngày 2/1 đến ngày 3 tháng 1 năm 2027."),
+                new AgentChatMessage("assistant", "Bạn vui lòng cho biết lý do."),
+                new AgentChatMessage("user", "lý do")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("cho biết lý do nghỉ cụ thể", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Chưa tạo đề xuất", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, proposalInvocations);
+    }
+
 }
