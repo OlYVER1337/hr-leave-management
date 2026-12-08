@@ -107,6 +107,7 @@ public sealed class AgentDownstreamClient(
     public async Task<string> GetLeaveRequestSummaryAsync(
         string? fromDateText,
         string? toDateText,
+        string? statusText,
         CancellationToken cancellationToken)
     {
         DateOnly? fromDate = null;
@@ -128,12 +129,25 @@ public sealed class AgentDownstreamClient(
             toDate = parsedTo;
         }
 
+        var normalizedStatus = NormalizeLeaveRequestStatus(statusText);
+        if (!string.IsNullOrWhiteSpace(statusText) && normalizedStatus is null)
+            return Error("invalid_status", "Trạng thái phải là Pending, Approved, Rejected hoặc Cancelled.");
+
         if (!TryGetAuthorization(out var authorization))
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
 
-        var path = "/api/v1/leave-requests/summary";
+        var query = new List<string>();
         if (fromDate.HasValue)
-            path += $"?from={fromDate.Value:yyyy-MM-dd}&to={toDate!.Value:yyyy-MM-dd}";
+        {
+            query.Add($"from={fromDate.Value:yyyy-MM-dd}");
+            query.Add($"to={toDate!.Value:yyyy-MM-dd}");
+        }
+        if (normalizedStatus is not null)
+            query.Add($"status={Uri.EscapeDataString(normalizedStatus)}");
+
+        var path = "/api/v1/leave-requests/summary";
+        if (query.Count > 0)
+            path += $"?{string.Join("&", query)}";
 
         using var request = AgentHttpRequest.Create(HttpMethod.Get, path, authorization);
         var (summary, error) = await SendJsonAsync<AgentLeaveRequestSummary>(
@@ -150,6 +164,7 @@ public sealed class AgentDownstreamClient(
             decisionScope = GetPermissionScope("leaves.decide"),
             fromDate,
             toDate,
+            statusFilter = normalizedStatus,
             dateBasis = fromDate.HasValue ? "leave_period_overlap" : null,
             total = summary.Total,
             pending = summary.Pending,
@@ -161,6 +176,7 @@ public sealed class AgentDownstreamClient(
         string? departmentName,
         string? role,
         bool? isActive,
+        bool groupByDepartment,
         CancellationToken cancellationToken)
     {
         if (!TryGetAuthorization(out var authorization))
@@ -185,46 +201,85 @@ public sealed class AgentDownstreamClient(
         var normalizedDepartmentName = string.IsNullOrWhiteSpace(departmentName)
             ? null
             : departmentName.Trim();
-        var hasFilters = normalizedDepartmentName is not null || normalizedRole is not null || isActive.HasValue;
 
-        if (hasFilters)
+        if (groupByDepartment || normalizedDepartmentName is not null)
         {
-            int? departmentId = null;
-            string? resolvedDepartmentName = null;
+            var query = new List<string>();
+            if (normalizedRole is not null)
+                query.Add($"role={Uri.EscapeDataString(normalizedRole)}");
+            if (isActive.HasValue)
+                query.Add($"isActive={isActive.Value.ToString().ToLowerInvariant()}");
+
+            var path = "/api/v1/employees/department-summary";
+            if (query.Count > 0)
+                path += $"?{string.Join("&", query)}";
+
+            using var departmentSummaryRequest = AgentHttpRequest.Create(
+                HttpMethod.Get, path, authorization);
+            var (summary, summaryError) = await SendJsonAsync<AgentEmployeeDepartmentSummaryResponse>(
+                AgentHttpClients.Hr, departmentSummaryRequest, cancellationToken);
+            if (summaryError is not null)
+                return summaryError;
+            if (summary is null ||
+                summary.Scope is not ("Team" or "All") ||
+                !string.Equals(summary.Scope, employeeReadScope, StringComparison.OrdinalIgnoreCase) ||
+                summary.Departments is null ||
+                summary.Departments.Any(item =>
+                    string.IsNullOrWhiteSpace(item.DepartmentName) || item.EmployeeCount < 0))
+                return Error("invalid_response", "HR Service không trả về thống kê nhân sự theo phòng ban hợp lệ.");
+
             if (normalizedDepartmentName is not null)
             {
-                using var departmentsRequest = AgentHttpRequest.Create(
-                    HttpMethod.Get, "/api/v1/departments", authorization);
-                var (departments, departmentsError) = await SendJsonAsync<AgentDepartment[]>(
-                    AgentHttpClients.Hr, departmentsRequest, cancellationToken);
-                if (departmentsError is not null)
-                    return departmentsError;
-
                 var normalizedLookup = NormalizeDepartmentName(normalizedDepartmentName);
-                var matches = (departments ?? [])
+                var matches = summary.Departments
                     .Where(item => string.Equals(
-                        NormalizeDepartmentName(item.Name),
+                        NormalizeDepartmentName(item.DepartmentName),
                         normalizedLookup,
                         StringComparison.OrdinalIgnoreCase))
                     .ToArray();
                 if (matches.Length == 0)
                     return Error("department_not_found", $"Không tìm thấy phòng ban '{normalizedDepartmentName}'.");
                 if (matches.Length > 1)
+                {
                     return JsonSerializer.Serialize(new
                     {
                         status = "error",
                         code = "ambiguous_department",
                         message = "Có nhiều phòng ban trùng tên; hãy yêu cầu người dùng chọn tên phòng ban chính xác.",
-                        departments = matches.Select(item => item.Name).ToArray()
+                        departments = matches.Select(item => item.DepartmentName).ToArray()
                     }, AgentHttpRequest.JsonOptions);
+                }
 
-                departmentId = matches[0].Id;
-                resolvedDepartmentName = matches[0].Name;
+                return JsonSerializer.Serialize(new
+                {
+                    status = "ok",
+                    scope = employeeReadScope,
+                    filtered = true,
+                    count = matches[0].EmployeeCount,
+                    departmentName = matches[0].DepartmentName,
+                    role = normalizedRole,
+                    isActive
+                }, AgentHttpRequest.JsonOptions);
             }
 
+            return JsonSerializer.Serialize(new
+            {
+                status = "ok",
+                scope = employeeReadScope,
+                groupedByDepartment = true,
+                role = normalizedRole,
+                isActive,
+                departments = summary.Departments.Select(item => new
+                {
+                    departmentName = item.DepartmentName,
+                    count = item.EmployeeCount
+                })
+            }, AgentHttpRequest.JsonOptions);
+        }
+
+        if (normalizedRole is not null || isActive.HasValue)
+        {
             var query = new List<string> { "page=1", "pageSize=1" };
-            if (departmentId.HasValue)
-                query.Add($"departmentId={departmentId.Value.ToString(CultureInfo.InvariantCulture)}");
             if (normalizedRole is not null)
                 query.Add($"role={Uri.EscapeDataString(normalizedRole)}");
             if (isActive.HasValue)
@@ -259,7 +314,7 @@ public sealed class AgentDownstreamClient(
                 scope = employeeReadScope,
                 filtered = true,
                 count = totalCount.Value,
-                departmentName = resolvedDepartmentName,
+                departmentName = (string?)null,
                 role = normalizedRole,
                 isActive
             }, AgentHttpRequest.JsonOptions);
@@ -1722,7 +1777,10 @@ public sealed class AgentDownstreamClient(
     private sealed record AgentEmployeeInformation(Guid Id, string Code, string FullName, string Email, string Role, DateOnly HireDate, bool IsActive, int DepartmentId, string DepartmentName, Guid? ManagerId, string? ManagerName);
     private sealed record AgentEmployeeOverviewResponse(AgentEmployeeSummary? Summary);
     private sealed record AgentEmployeeSummary(int Total, int Active, int Managers);
-    private sealed record AgentDepartment(int Id, string Name);
+    private sealed record AgentEmployeeDepartmentSummaryResponse(
+        string Scope,
+        IReadOnlyList<AgentEmployeeDepartmentCount> Departments);
+    private sealed record AgentEmployeeDepartmentCount(string DepartmentName, int EmployeeCount);
     private sealed record AgentEmployeeLookup(Guid Id, string FullName);
 
     private sealed record CreatePendingLeaveDecisionActionRequest(
