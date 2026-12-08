@@ -148,6 +148,13 @@ public sealed class AgentChatLoop(
             for (var callIndex = 0; callIndex < functionCalls.Length; callIndex++)
             {
                 var call = functionCalls[callIndex];
+                var normalizedArguments = call.Arguments is null
+                    ? null
+                    : AgentToolArgumentNormalizer.Normalize(
+                        call.Name,
+                        call.Arguments,
+                        request.Messages.Select(message => (message.Role, message.Content)),
+                        promptBuilder.GetCurrentDate());
                 var tool = availableTools.FirstOrDefault(item =>
                     string.Equals(item.Name, call.Name, StringComparison.Ordinal));
                 object? toolResult;
@@ -172,7 +179,7 @@ public sealed class AgentChatLoop(
                 }
                 else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request") &&
                          !attemptedProposalArguments.Add(JsonSerializer.Serialize(
-                             call.Arguments.OrderBy(argument => argument.Key, StringComparer.Ordinal)
+                             normalizedArguments!.OrderBy(argument => argument.Key, StringComparer.Ordinal)
                                  .ToDictionary(argument => argument.Key, argument => argument.Value))))
                 {
                     toolResult = AgentToolResultParser.ToolError(
@@ -182,7 +189,7 @@ public sealed class AgentChatLoop(
                 else
                 {
                     var arguments = new AIFunctionArguments();
-                    foreach (var argument in call.Arguments)
+                    foreach (var argument in normalizedArguments!)
                     {
                         arguments.Add(argument.Key, argument.Value);
                     }
