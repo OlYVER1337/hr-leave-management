@@ -10,6 +10,51 @@ namespace LeaveService.Tests;
 
 public sealed class LeaveRequestServiceTests
 {
+
+    [Fact]
+    public async Task ValidateAsync_StillRejectsLeaveRequestWithOnlyWeekendDays()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2027, 1, 2);
+        var endDate = new DateOnly(2027, 1, 3);
+        var leaveType = new HrLeaveType(3, "UNPAID", "Nghỉ không lương", false, false, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(
+                employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrEmployeeSnapshot(employeeId, "E1", "Employee", "Employee", true, 7, null));
+        hrClient.Setup(item => item.GetLeaveTypeAsync(
+                leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero)));
+
+        var exception = await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.ValidateAsync(
+                employeeId,
+                "Bearer token",
+                new CreateLeaveRequest(leaveType.Id, startDate, endDate, "Việc gia đình")));
+
+        Assert.Contains("no working days", exception.Message, StringComparison.OrdinalIgnoreCase);
+        repository.Verify(item => item.ValidateCreateAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.CreateAsync(
+            It.IsAny<LeaveRequest>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<LeaveRequestHistory>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task ValidateAsync_UsesCreateBusinessRulesWithoutCreatingRequest()
     {
