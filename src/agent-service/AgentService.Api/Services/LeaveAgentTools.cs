@@ -184,14 +184,14 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [McpServerTool(Name = "check_my_leave_window")]
     [Description(
         "Kiểm tra khoảng nghỉ của chính nhân viên đang đăng nhập trước khi chuẩn bị đề xuất. " +
-        "Bắt buộc truyền startDate và chọn đúng một trong workingDays (chỉ khi người dùng nêu rõ số ngày nghỉ) hoặc endDate (khi người dùng nêu ngày kết thúc). " +
+        "Bắt buộc truyền startDate và chọn đúng một trong workingDays (khi người dùng chỉ nêu thời lượng, ví dụ 'nghỉ 2 ngày') hoặc endDate (khi người dùng nêu ngày kết thúc). " +
         "Nếu người dùng nói 'từ ngày X đến ngày Y', phải giữ nguyên X là startDate và Y là endDate; tuyệt đối không đổi thành workingDays hoặc tự kéo dài qua cuối tuần. " +
         "Leave Service tính ngày kết thúc theo ngày làm việc và ngày lễ HR nếu nhận workingDays; nếu nhận endDate thì kiểm tra nguyên khoảng ngày lịch đã nêu, kể cả cuối tuần/ngày lễ. " +
         "Trả về endDate đã chuẩn hóa, số ngày làm việc theo từng năm, ngày làm việc quay lại và các đơn đang chờ/đã duyệt bị trùng. " +
         "Công cụ chỉ đọc dữ liệu, không tạo hoặc thay đổi đơn nghỉ.")]
     public Task<string> CheckMyLeaveWindow(
         [Description("Một ngày ISO yyyy-MM-dd duy nhất; Agent phải chuẩn hóa ngày tự nhiên dựa trên get_today trước khi gọi tool.")] string startDate,
-        [Description("Số ngày làm việc người dùng muốn nghỉ; chỉ truyền khi người dùng nêu thời lượng thay vì ngày kết thúc.")] int? workingDays = null,
+        [Description("Số ngày nghỉ tính theo ngày làm việc; chỉ truyền khi người dùng nêu thời lượng (ví dụ nghỉ 2 ngày) thay vì ngày kết thúc.")] int? workingDays = null,
         [Description("Một ngày ISO yyyy-MM-dd duy nhất. Chỉ truyền khi người dùng nêu ngày kết thúc; không truyền khi dùng workingDays.")] string? endDate = null,
         CancellationToken cancellationToken = default) =>
         downstreamClient.CheckMyLeaveWindowAsync(startDate, workingDays, endDate, cancellationToken);
@@ -200,7 +200,7 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [Description(
         "Chuẩn bị đề xuất nghỉ phép khi đã xác định được loại nghỉ, ngày bắt đầu, số ngày làm việc hoặc ngày kết thúc và lý do từ toàn bộ hội thoại. " +
         "Suy luận loại nghỉ từ ngữ cảnh/lý do khi đủ rõ (ví dụ nghỉ vì ốm là SICK); hỏi lại chỉ khi loại nghỉ còn mơ hồ. " +
-        "Truyền mã loại nghỉ chuẩn ANNUAL, SICK hoặc UNPAID; không truyền tên hiển thị. Chọn đúng một: workingDays chỉ khi người dùng nêu rõ số ngày làm việc, hoặc endDate khi người dùng nêu ngày kết thúc. " +
+        "Truyền mã loại nghỉ chuẩn ANNUAL, SICK hoặc UNPAID; không truyền tên hiển thị. Chọn đúng một: workingDays khi người dùng chỉ nêu thời lượng (ví dụ 'nghỉ 2 ngày'), hoặc endDate khi người dùng nêu ngày kết thúc. " +
         "Khi người dùng nói 'từ ngày X đến ngày Y', bắt buộc giữ nguyên hai ngày lịch này; không thay bằng số ngày làm việc, không tự mở rộng khoảng ngày qua cuối tuần/ngày lễ. " +
         "Công cụ tự kiểm tra lịch HR, ngày làm việc, đơn trùng, số dư và quy tắc nghiệp vụ; khoảng chỉ gồm ngày không làm việc sẽ bị từ chối; không cần gọi check_my_leave_window trước. " +
         "Công cụ chỉ tạo đề xuất chờ xác nhận, KHÔNG tạo đơn nghỉ thật. Người dùng phải xác nhận bằng nút trên thẻ.")]
