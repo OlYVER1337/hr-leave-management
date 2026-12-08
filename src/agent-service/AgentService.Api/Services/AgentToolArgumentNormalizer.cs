@@ -1,0 +1,318 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace AgentService.Api.Services;
+
+/// <summary>
+/// Normalizes model-generated tool arguments at the Agent boundary.
+/// Business rules and authoritative validation remain in HR/Leave services.
+/// </summary>
+internal static class AgentToolArgumentNormalizer
+{
+    private const string DateTokenPattern =
+        @"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*[/.-]\s*\d{1,2}(?:\s*[/.-]\s*\d{4})?|\s*tháng\s*\d{1,2}(?:\s*năm\s*\d{4})?))";
+
+    private static readonly Regex DateRangeRegex = new(
+        $@"\btừ\s*(?:ngày\s*)?(?<start>{DateTokenPattern})\s*(?:đến|tới)\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex DateMentionRegex = new(
+        $@"{DateTokenPattern}|\b(?:hôm\s*nay|ngày\s*mai|ngày\s*mốt|ngày\s*kia|mai|mốt)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex NumericDateRegex = new(
+        @"^(?<day>\d{1,2})\s*[/.-]\s*(?<month>\d{1,2})(?:\s*[/.-]\s*(?<year>\d{4}))?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex VietnameseDateRegex = new(
+        @"^(?<day>\d{1,2})\s*tháng\s*(?<month>\d{1,2})(?:\s*năm\s*(?<year>\d{4}))?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex YearRegex = new(
+        @"\bnăm\s*(?<year>20\d{2})\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    public static Dictionary<string, object?> Normalize(
+        string toolName,
+        IEnumerable<KeyValuePair<string, object?>> rawArguments,
+        IEnumerable<(string Role, string Content)> conversation,
+        DateOnly today)
+    {
+        var arguments = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var argument in rawArguments)
+            arguments[argument.Key] = argument.Value;
+
+        var userMessages = conversation
+            .Where(message => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
+            .TakeLast(12)
+            .ToArray();
+
+        NormalizeRequestedYear(toolName, arguments, userMessages);
+
+        var dateFields = GetDateFields(toolName);
+        if (dateFields.Length == 0)
+            return arguments;
+
+        var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
+        foreach (var field in dateFields)
+        {
+            if (TryGetString(arguments, field, out var rawDate) &&
+                TryNormalizeDate(rawDate, fallbackYear, today, out var normalizedDate))
+            {
+                arguments[field] = normalizedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+        }
+
+        if (TryFindLatestExplicitDateRange(userMessages, arguments, today, out var startDate, out var endDate))
+        {
+            ApplyExactDateRange(toolName, arguments, startDate, endDate);
+        }
+
+        return arguments;
+    }
+
+    private static string[] GetDateFields(string toolName) =>
+        toolName switch
+        {
+            "propose_create_leave_request" or "check_my_leave_window" =>
+                ["startDate", "endDate"],
+            "check_working_day_calendar" =>
+                ["startDate", "endDate"],
+            "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests" =>
+                ["fromDate", "toDate"],
+            _ => []
+        };
+
+    private static void NormalizeRequestedYear(
+        string toolName,
+        IDictionary<string, object?> arguments,
+        IReadOnlyList<(string Role, string Content)> userMessages)
+    {
+        if (toolName is not ("get_my_balances" or "get_leave_policies") ||
+            userMessages.Count == 0 ||
+            !arguments.ContainsKey("year"))
+            return;
+
+        var matches = YearRegex.Matches(userMessages[^1].Content)
+            .Select(match => int.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture))
+            .Distinct()
+            .ToArray();
+
+        // A single requested year can be normalized safely. Comparisons involving
+        // multiple years must remain under model control and may require multiple calls.
+        if (matches.Length == 1)
+            arguments["year"] = matches[0];
+    }
+
+    private static int GetFallbackYear(
+        IReadOnlyDictionary<string, object?> arguments,
+        IReadOnlyList<(string Role, string Content)> userMessages,
+        int currentYear)
+    {
+        foreach (var key in new[] { "startDate", "endDate", "fromDate", "toDate" })
+        {
+            if (TryGetString(arguments, key, out var value) &&
+                DateOnly.TryParseExact(
+                    value,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var parsed))
+                return parsed.Year;
+        }
+
+        for (var index = userMessages.Count - 1; index >= 0; index--)
+        {
+            var match = YearRegex.Match(userMessages[index].Content);
+            if (match.Success &&
+                int.TryParse(match.Groups["year"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var year))
+                return year;
+        }
+
+        return currentYear;
+    }
+
+    private static bool TryFindLatestExplicitDateRange(
+        IReadOnlyList<(string Role, string Content)> userMessages,
+        IReadOnlyDictionary<string, object?> arguments,
+        DateOnly today,
+        out DateOnly startDate,
+        out DateOnly endDate)
+    {
+        startDate = default;
+        endDate = default;
+
+        // Only use the most recent user message that actually mentions a date.
+        // This lets a short follow-up such as "lý do việc cá nhân" retain the
+        // immediately preceding date range, but prevents an older range from
+        // overriding a newer, unrelated date request.
+        for (var index = userMessages.Count - 1; index >= 0; index--)
+        {
+            var content = userMessages[index].Content;
+            if (!DateMentionRegex.IsMatch(content))
+                continue;
+
+            var matches = DateRangeRegex.Matches(content);
+            if (matches.Count == 0)
+                return false;
+
+            var match = matches[^1];
+            var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
+            if (!TryParseDateParts(match.Groups["start"].Value, out var startParts) ||
+                !TryParseDateParts(match.Groups["end"].Value, out var endParts))
+                return false;
+
+            int resolvedStartYear;
+            int resolvedEndYear;
+            if (startParts.Year.HasValue)
+            {
+                resolvedStartYear = startParts.Year.Value;
+                resolvedEndYear = endParts.Year ?? (
+                    IsBefore(endParts, startParts) ? resolvedStartYear + 1 : resolvedStartYear);
+            }
+            else if (endParts.Year.HasValue)
+            {
+                resolvedEndYear = endParts.Year.Value;
+                resolvedStartYear = IsBefore(startParts, endParts)
+                    ? resolvedEndYear - 1
+                    : resolvedEndYear;
+            }
+            else
+            {
+                resolvedStartYear = fallbackYear;
+                resolvedEndYear = IsBefore(endParts, startParts)
+                    ? resolvedStartYear + 1
+                    : resolvedStartYear;
+            }
+
+            try
+            {
+                startDate = new DateOnly(resolvedStartYear, startParts.Month, startParts.Day);
+                endDate = new DateOnly(resolvedEndYear, endParts.Month, endParts.Day);
+                return true;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ApplyExactDateRange(
+        string toolName,
+        IDictionary<string, object?> arguments,
+        DateOnly startDate,
+        DateOnly endDate)
+    {
+        var startField = toolName is "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests"
+            ? "fromDate"
+            : "startDate";
+        var endField = toolName is "get_hr_holidays" or "get_my_leave_calendar" or "search_employee_leave_requests"
+            ? "toDate"
+            : "endDate";
+
+        arguments[startField] = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        arguments[endField] = endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        // An explicit "from X to Y" is a calendar-date interval, never a
+        // substitute number of working days. Leave Service decides whether it
+        // contains any working days and rejects it when it does not.
+        if (toolName is "propose_create_leave_request" or "check_my_leave_window")
+            arguments["workingDays"] = null;
+    }
+
+    private static bool TryNormalizeDate(
+        string rawValue,
+        int fallbackYear,
+        DateOnly today,
+        out DateOnly date)
+    {
+        date = default;
+        if (string.IsNullOrWhiteSpace(rawValue))
+            return false;
+
+        var value = rawValue.Trim();
+        if (DateOnly.TryParseExact(
+            value,
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out date))
+            return true;
+
+        if (string.Equals(value, "hôm nay", StringComparison.OrdinalIgnoreCase))
+        {
+            date = today;
+            return true;
+        }
+
+        if (Regex.IsMatch(value, @"^(?:ngày\s*)?mai$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            date = today.AddDays(1);
+            return true;
+        }
+
+        if (Regex.IsMatch(value, @"^(?:ngày\s*)?(?:mốt|kia)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            date = today.AddDays(2);
+            return true;
+        }
+
+        if (!TryParseDateParts(value, out var parts))
+            return false;
+
+        try
+        {
+            date = new DateOnly(parts.Year ?? fallbackYear, parts.Month, parts.Day);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryParseDateParts(string value, out DateParts parts)
+    {
+        parts = default;
+        var numericMatch = NumericDateRegex.Match(value.Trim());
+        if (!numericMatch.Success)
+            numericMatch = VietnameseDateRegex.Match(value.Trim());
+        if (!numericMatch.Success)
+            return false;
+
+        var day = int.Parse(numericMatch.Groups["day"].Value, CultureInfo.InvariantCulture);
+        var month = int.Parse(numericMatch.Groups["month"].Value, CultureInfo.InvariantCulture);
+        int? year = numericMatch.Groups["year"].Success
+            ? int.Parse(numericMatch.Groups["year"].Value, CultureInfo.InvariantCulture)
+            : null;
+
+        if (month is < 1 or > 12 || day is < 1 or > 31)
+            return false;
+
+        parts = new DateParts(day, month, year);
+        return true;
+    }
+
+    private static bool IsBefore(DateParts left, DateParts right) =>
+        left.Month < right.Month || left.Month == right.Month && left.Day < right.Day;
+
+    private static bool TryGetString(
+        IReadOnlyDictionary<string, object?> arguments,
+        string key,
+        out string value)
+    {
+        if (arguments.TryGetValue(key, out var rawValue) && rawValue is not null)
+        {
+            value = rawValue.ToString()?.Trim() ?? string.Empty;
+            return value.Length > 0;
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private readonly record struct DateParts(int Day, int Month, int? Year);
+}
