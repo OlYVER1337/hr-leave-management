@@ -1415,6 +1415,60 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             to), Times.Once);
     }
 
+    [Fact]
+    public async Task GetSummaryAsync_ForwardsStatusFilterToRepository()
+    {
+        var actorId = Guid.NewGuid();
+        var access = GlobalAccess();
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.GetSummaryAsync(
+                actorId,
+                access,
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>(),
+                null,
+                null,
+                LeaveRequestStatus.Cancelled))
+            .ReturnsAsync((Pending: 0, Approved: 0, Total: 3));
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            new Mock<ILeaveHrClient>().Object,
+            TimeProvider.System);
+
+        var result = await service.GetSummaryAsync(
+            actorId, "Bearer actor", access, CancellationToken.None,
+            statusText: "Cancelled");
+
+        Assert.Equal(new LeaveRequestSummaryResponse(0, 0, 3), result);
+        repository.Verify(item => item.GetSummaryAsync(
+            actorId,
+            access,
+            It.IsAny<IReadOnlyCollection<Guid>>(),
+            It.IsAny<CancellationToken>(),
+            null,
+            null,
+            LeaveRequestStatus.Cancelled), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_RejectsInvalidStatusBeforeCallingRepository()
+    {
+        var actorId = Guid.NewGuid();
+        var repository = new Mock<ILeaveRequestRepository>();
+        var service = new LeaveRequestService(
+            repository.Object,
+            new Mock<ILeaveHrClient>().Object,
+            TimeProvider.System);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.GetSummaryAsync(
+                actorId, "Bearer actor", GlobalAccess(), CancellationToken.None,
+                statusText: "Archived"));
+
+        repository.VerifyNoOtherCalls();
+    }
+
     // Caller chỉ có quyền decide nhận Pending count; các thống kê cần read scope phải để null.
     [Fact]
     public async Task GetSummaryAsync_DecisionOnlyCallerReceivesPendingCountAndNoReadMetrics()
