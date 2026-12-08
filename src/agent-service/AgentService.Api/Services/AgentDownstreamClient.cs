@@ -1186,9 +1186,22 @@ public sealed class AgentDownstreamClient(
         }, AgentHttpRequest.JsonOptions);
     }
 
-    private static string? NormalizeLeaveRequestStatus(string? status) =>
-        LeaveRequestStatusNames.FirstOrDefault(item =>
-            string.Equals(item, status?.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static string? NormalizeLeaveRequestStatus(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status))
+            return null;
+
+        var normalized = RemoveSearchDiacritics(status).Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "pending" or "dang cho duyet" or "cho duyet" => "Pending",
+            "approved" or "da duyet" => "Approved",
+            "rejected" or "da tu choi" or "tu choi" => "Rejected",
+            "cancelled" or "canceled" or "da huy" or "huy" => "Cancelled",
+            _ => LeaveRequestStatusNames.FirstOrDefault(item =>
+                string.Equals(item, status.Trim(), StringComparison.OrdinalIgnoreCase))
+        };
+    }
 
     private static string? ParseLeaveRequestStatus(JsonElement status)
     {
