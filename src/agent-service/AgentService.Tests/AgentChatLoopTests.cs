@@ -2120,7 +2120,7 @@ public sealed class AgentChatLoopTests
             {
                 balanceCalls++;
                 Assert.Equal(2027, year);
-                return """{"status":"no_data","year":2027}""";
+                return "Năm 2027 chưa có dữ liệu số dư phép của bạn.";
             },
             "get_my_balances");
 
