@@ -615,6 +615,7 @@ public sealed class AgentDownstreamClient(
                 totalCount = totalCount ?? 0,
                 limit,
                 mayHaveMore = false,
+                requests = Array.Empty<object>(),
                 message = "Không tìm thấy đơn nghỉ phù hợp với bộ lọc đã chọn."
             }, AgentHttpRequest.JsonOptions);
         }

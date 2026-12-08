@@ -430,9 +430,9 @@ public sealed class AgentDownstreamClientTests
             request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/employees" => JsonResponse(
-                    $"""[{"id":"{{employeeId}}","code":"Manager001","fullName":"Nguyễn Văn A","email":"manager@example.test","role":"Manager","hireDate":"2020-03-15","isActive":true,"departmentId":1,"departmentName":"IT","managerId":null,"managerName":null}]"""),
+                    $$"""[{"id":"{{employeeId}}","code":"Manager001","fullName":"Nguyễn Văn A","email":"manager@example.test","role":"Manager","hireDate":"2020-03-15","isActive":true,"departmentId":1,"departmentName":"IT","managerId":null,"managerName":null}]"""),
                 "/api/v1/leave-requests" => JsonResponse(
-                    $"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-28","endDate":"2026-12-29","totalDays":2,"reason":"Nghỉ ốm","status":"Approved","createdAtUtc":"2026-12-20T10:00:00Z","balances":[]}]"""),
+                    $$"""[{"id":"{{leaveRequestId}}","employeeId":"{{employeeId}}","leaveTypeId":2,"startDate":"2026-12-28","endDate":"2026-12-29","totalDays":2,"reason":"Nghỉ ốm","status":"Approved","createdAtUtc":"2026-12-20T10:00:00Z","balances":[]}]"""),
                 "/api/v1/leave-types" => JsonResponse(ActiveLeaveTypesJson),
                 _ => JsonResponse("{}", HttpStatusCode.NotFound)
             }));
