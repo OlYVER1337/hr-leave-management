@@ -147,8 +147,7 @@ internal static class AgentToolArgumentNormalizer
         IReadOnlyList<(string Role, string Content)> userMessages)
     {
         if (toolName is not ("get_my_balances" or "get_leave_policies") ||
-            userMessages.Count == 0 ||
-            !arguments.ContainsKey("year"))
+            userMessages.Count == 0)
             return;
 
         var matches = YearRegex.Matches(userMessages[^1].Content)
@@ -167,6 +166,16 @@ internal static class AgentToolArgumentNormalizer
         IReadOnlyList<(string Role, string Content)> userMessages,
         int currentYear)
     {
+        // Explicit year supplied by the user outranks a potentially mis-normalized
+        // ISO date produced by the model.
+        for (var index = userMessages.Count - 1; index >= 0; index--)
+        {
+            var yearMatch = YearRegex.Match(userMessages[index].Content);
+            if (yearMatch.Success &&
+                int.TryParse(yearMatch.Groups["year"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var requestedYear))
+                return requestedYear;
+        }
+
         foreach (var key in new[] { "startDate", "endDate", "fromDate", "toDate" })
         {
             if (TryGetString(arguments, key, out var value) &&
