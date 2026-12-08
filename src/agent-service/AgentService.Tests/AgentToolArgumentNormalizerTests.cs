@@ -347,6 +347,7 @@ public sealed class AgentToolArgumentNormalizerTests
             },
             [
                 ("user", "Năm 2028 tôi có bao nhiêu số dư phép?"),
+                ("user", "Kiểm tra số dư phép của tôi."),
                 ("user", "Kiểm tra số đơn nghỉ."),
                 ("user", "Ngày 1/1 là ngày gì?"),
                 ("user", "Tôi muốn nghỉ từ 02/02 đến 03/02 vì việc gia đình.")
