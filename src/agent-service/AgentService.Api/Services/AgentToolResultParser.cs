@@ -316,6 +316,63 @@ internal static class AgentToolResultParser
         }
     }
 
+    internal static bool TryFormatLeaveRequestSummaryResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase) ||
+                !TryGetPropertyIgnoreCase(root, "readScope", out var readScopeElement) ||
+                readScopeElement.ValueKind != JsonValueKind.String ||
+                !TryGetPropertyIgnoreCase(root, "decisionScope", out var decisionScopeElement) ||
+                decisionScopeElement.ValueKind != JsonValueKind.String ||
+                !TryGetPropertyIgnoreCase(root, "total", out var totalElement) ||
+                !totalElement.TryGetInt32(out var total) ||
+                !TryGetPropertyIgnoreCase(root, "pending", out var pendingElement) ||
+                !pendingElement.TryGetInt32(out var pending) ||
+                !TryGetPropertyIgnoreCase(root, "approved", out var approvedElement) ||
+                !approvedElement.TryGetInt32(out var approved) ||
+                total < 0 || pending < 0 || approved < 0)
+                return false;
+
+            var readScope = readScopeElement.GetString();
+            var decisionScope = decisionScopeElement.GetString();
+            var readScopeLabel = readScope switch
+            {
+                "All" => "toàn hệ thống",
+                "Team" => "trong phạm vi quản lý",
+                "Self" => "cá nhân",
+                _ => null
+            };
+            var decisionScopeLabel = decisionScope switch
+            {
+                "All" => "toàn hệ thống",
+                "Team" => "trong phạm vi duyệt được cấp",
+                _ => null
+            };
+            if (readScopeLabel is null || decisionScopeLabel is null)
+                return false;
+
+            var heading = readScope == "All" && decisionScope == "All"
+                ? "Thống kê đơn nghỉ toàn hệ thống"
+                : "Thống kê đơn nghỉ trong phạm vi quyền hiện tại";
+            responseText = string.Join("\n",
+                $"**{heading}**",
+                $"- Tổng số đơn: {total} ({readScopeLabel})",
+                $"- Đơn đang chờ duyệt: {pending} ({decisionScopeLabel})",
+                $"- Đơn đã duyệt: {approved} ({readScopeLabel})");
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     internal static bool TryFormatEmployeeInformationResult(string result, out string responseText)
     {
         responseText = string.Empty;
