@@ -216,7 +216,7 @@ internal static class AgentToolArgumentNormalizer
                 if (!match.Success)
                     return false;
             }
-            var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
+            var fallbackYear = GetFallbackYear(userMessages, today.Year);
             var startText = match.Groups["start"].Value;
             var endText = match.Groups["end"].Value;
             if (!TryNormalizeDate(startText, fallbackYear, today, out startDate) ||
