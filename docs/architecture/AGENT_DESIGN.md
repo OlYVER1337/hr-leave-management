@@ -89,6 +89,7 @@ Agent hiện công bố **18 tool**. Backend tiếp tục áp dụng permission/
 - Khi tạo nghỉ, chỉ suy luận loại nghỉ nếu có dấu hiệu rõ: lý do ốm/sốt là SICK; nếu người dùng nêu rõ ANNUAL thì giữ ANNUAL; UNPAID chỉ chọn khi người dùng nói rõ hoặc xác nhận.
 - Ngày tương đối được chuẩn hóa theo giờ Việt Nam thành ISO yyyy-MM-dd. Không tự tính working days, ngày lễ, ngày quay lại hoặc số dư.
 - Trước khi gọi MCP, Agent chuẩn hóa các tham số ngày cho toàn bộ tool có bộ lọc ngày; chấp nhận ISO, d/M, d-M, d tháng m và ngày tương đối phổ biến. Khoảng ngày tường minh như "từ ngày X đến ngày Y" hoặc "X - Y" được giữ nguyên hai đầu mút; Agent không đổi thành workingDays và không tự kéo dài qua cuối tuần/ngày lễ.
+- Với yêu cầu nghỉ tương lai không ghi năm, nếu tháng đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp; năm ghi rõ trong ngày hoặc ngữ cảnh gần nhất không bị tự động thay đổi. Tra cứu/lọc lịch vẫn dùng năm hiện tại khi thiếu năm.
 - Khi người dùng chỉ nêu thời lượng, Agent mới truyền workingDays để Leave Service tự tính endDate theo lịch HR. Khoảng ngày có 0 ngày làm việc vẫn trả chi tiết cuối tuần/ngày lễ ở bước kiểm tra; Validate/Create vẫn từ chối tạo đơn 0 ngày công.
 - Lý do tạo đơn phải có căn cứ từ nội dung người dùng. Agent chặn lý do trống hoặc placeholder tự suy diễn như "lý do việc cá nhân"; cần hỏi lại trước khi tạo PendingAgentAction.
 - Kết quả check_my_leave_window được format từ dữ liệu lịch authoritative, gồm ngày làm việc, ngày không làm việc, đơn trùng và ngày làm việc quay lại; không giao việc diễn giải JSON thô cho model.
