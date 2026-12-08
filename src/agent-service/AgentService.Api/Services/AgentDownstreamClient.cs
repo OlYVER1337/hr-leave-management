@@ -1209,12 +1209,12 @@ public sealed class AgentDownstreamClient(
         var window = TryReadLeaveWindow(windowResult);
         if (window is null || window.Overlapping is null || window.EndDate < startDate)
             return Error("invalid_response", "Leave Service không trả về kết quả kiểm tra lịch hợp lệ.");
+        if (window.Overlapping.Count > 0)
+            return windowResult;
         if (window.WorkingDays <= 0)
             return Error(
                 "no_working_days_in_range",
                 "Khoảng ngày đã chọn không có ngày làm việc theo lịch HR. Vui lòng chọn lại ngày nghỉ.");
-        if (window.Overlapping.Count > 0)
-            return windowResult;
 
         var endDate = window.EndDate;
 
