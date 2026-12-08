@@ -156,9 +156,9 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
             managerId, includeSelf: false, includeTeam: true, includeAll: false,
             role: null, isActive: null);
 
-        var allPopulated = Assert.Single(all.Where(item => item.DepartmentName == populatedDepartmentName));
+        var allPopulated = Assert.Single(all, item => item.DepartmentName == populatedDepartmentName);
         Assert.Equal(2, allPopulated.EmployeeCount);
-        var teamPopulated = Assert.Single(team.Where(item => item.DepartmentName == populatedDepartmentName));
+        var teamPopulated = Assert.Single(team, item => item.DepartmentName == populatedDepartmentName);
         Assert.Equal(1, teamPopulated.EmployeeCount);
         Assert.Contains(all, item => item.DepartmentName == emptyDepartmentName && item.EmployeeCount == 0);
         Assert.DoesNotContain(team, item => item.DepartmentName == emptyDepartmentName);
@@ -166,8 +166,7 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
         var teamManagers = await repository.GetVisibleDepartmentSummaryAsync(
             managerId, includeSelf: false, includeTeam: true, includeAll: false,
             role: Role.Manager, isActive: null);
-        var teamDepartmentWithZeroMatchingManagers = Assert.Single(
-            teamManagers.Where(item => item.DepartmentName == populatedDepartmentName));
+        var teamDepartmentWithZeroMatchingManagers = Assert.Single(teamManagers, item => item.DepartmentName == populatedDepartmentName);
         Assert.Equal(0, teamDepartmentWithZeroMatchingManagers.EmployeeCount);
     }
 
