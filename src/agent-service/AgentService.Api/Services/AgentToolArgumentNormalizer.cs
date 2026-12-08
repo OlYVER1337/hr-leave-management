@@ -103,7 +103,18 @@ internal static class AgentToolArgumentNormalizer
                 .Where(message => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
                 .Select(message => message.Content)));
 
-        return !userText.Contains(matchingPlaceholder, StringComparison.Ordinal);
+        var requiredEvidence = matchingPlaceholder switch
+        {
+            "ly do viec ca nhan" => "viec ca nhan",
+            "ly do ca nhan" => "ca nhan",
+            "ly do nghi phep" or "ly do nghi" => "ly do",
+            "personal reasons" => "personal reasons",
+            "personal matters" => "personal matters",
+            "no reason provided" => "no reason provided",
+            _ => matchingPlaceholder
+        };
+
+        return !userText.Contains(requiredEvidence, StringComparison.Ordinal);
     }
 
     private static string NormalizeWords(string value)
