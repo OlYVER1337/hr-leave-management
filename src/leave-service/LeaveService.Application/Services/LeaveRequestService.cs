@@ -411,11 +411,24 @@ public sealed class LeaveRequestService(
             from,
             to,
             status);
+        var employeeCounts = await repository.GetEmployeeCountsAsync(
+            employeeId,
+            access,
+            teamEmployeeIds,
+            cancellationToken,
+            from,
+            to,
+            status);
 
         return new LeaveRequestSummaryResponse(
             counts.Pending,
             access.CanRead ? counts.Approved : null,
-            access.CanRead ? counts.Total : null);
+            access.CanRead ? counts.Total : null,
+            access.CanDecide ? employeeCounts.Pending : null,
+            access.CanRead ? employeeCounts.Approved : null,
+            access.CanRead ? employeeCounts.Rejected : null,
+            access.CanRead ? employeeCounts.Cancelled : null,
+            access.CanRead || access.CanDecide ? employeeCounts.Total : null);
     }
 
     public async Task<IReadOnlyList<LeaveCalendarItemResponse>> GetCalendarAsync(

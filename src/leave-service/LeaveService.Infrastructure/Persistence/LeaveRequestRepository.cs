@@ -450,6 +450,82 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             : (result.Pending, result.Approved, result.Total);
     }
 
+    public async Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetEmployeeCountsAsync(
+        Guid employeeId,
+        LeaveAccess access,
+        IReadOnlyCollection<Guid> teamEmployeeIds,
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null)
+    {
+        var teamIds = teamEmployeeIds.Distinct().ToArray();
+        var canReadAll = access.CanReadAll;
+        var canReadSelf = access.CanReadSelf;
+        var canReadTeam = access.CanReadTeam && teamIds.Length > 0;
+        var canDecideAll = access.CanDecideAll;
+        var canDecideTeam = access.CanDecideTeam && teamIds.Length > 0;
+
+        var query = context.LeaveRequests.AsNoTracking();
+        if (from.HasValue)
+            query = query.Where(item => item.EndDate >= from.Value);
+        if (to.HasValue)
+            query = query.Where(item => item.StartDate <= to.Value);
+        if (status.HasValue)
+            query = query.Where(item => item.Status == status.Value);
+
+        var result = await query
+            .GroupBy(_ => 1)
+            .Select(group => new
+            {
+                Pending = group
+                    .Where(item => item.Status == LeaveRequestStatus.Pending &&
+                        (canDecideAll || (canDecideTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Approved = group
+                    .Where(item => item.Status == LeaveRequestStatus.Approved &&
+                        (canReadAll ||
+                         (canReadSelf && item.EmployeeId == employeeId) ||
+                         (canReadTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Rejected = group
+                    .Where(item => item.Status == LeaveRequestStatus.Rejected &&
+                        (canReadAll ||
+                         (canReadSelf && item.EmployeeId == employeeId) ||
+                         (canReadTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Cancelled = group
+                    .Where(item => item.Status == LeaveRequestStatus.Cancelled &&
+                        (canReadAll ||
+                         (canReadSelf && item.EmployeeId == employeeId) ||
+                         (canReadTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Total = group
+                    .Where(item =>
+                        canReadAll ||
+                        (canReadSelf && item.EmployeeId == employeeId) ||
+                        (canReadTeam && teamIds.Contains(item.EmployeeId)) ||
+                        (item.Status == LeaveRequestStatus.Pending &&
+                         (canDecideAll || (canDecideTeam && teamIds.Contains(item.EmployeeId)))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count()
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return result is null
+            ? (0, 0, 0, 0, 0)
+            : (result.Pending, result.Approved, result.Rejected, result.Cancelled, result.Total);
+    }
+
     public async Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListPendingAsync(CancellationToken cancellationToken = default)
     {
