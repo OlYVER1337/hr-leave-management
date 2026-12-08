@@ -475,6 +475,34 @@ internal static class AgentToolResultParser
                 sentences.Add(isSingleDay
                     ? $"Theo lịch HR, ngày {period} là ngày làm việc."
                     : $"Theo lịch HR, khoảng {period} có {FormatBalance(workingDays)} ngày làm việc.");
+
+                if (TryGetPropertyIgnoreCase(root, "nonWorkingDays", out var nonWorkingDays) &&
+                    nonWorkingDays.ValueKind == JsonValueKind.Array)
+                {
+                    var details = new List<string>();
+                    foreach (var nonWorkingDay in nonWorkingDays.EnumerateArray())
+                    {
+                        if (nonWorkingDay.ValueKind != JsonValueKind.Object ||
+                            !TryGetDateOnlyProperty(nonWorkingDay, "date", out var nonWorkingDate) ||
+                            !TryGetPropertyIgnoreCase(nonWorkingDay, "reason", out var nonWorkingReason) ||
+                            nonWorkingReason.ValueKind != JsonValueKind.String)
+                            return false;
+
+                        var description = nonWorkingReason.GetString() switch
+                        {
+                            "HRHoliday" => "ngày nghỉ lễ theo lịch HR",
+                            "Weekend" => "ngày cuối tuần",
+                            _ => null
+                        };
+                        if (description is null)
+                            return false;
+
+                        details.Add($"{FormatCalendarDate(nonWorkingDate)} ({description})");
+                    }
+
+                    if (details.Count > 0)
+                        sentences.Add($"Ngày không làm việc trong khoảng: {string.Join(", ", details)}.");
+                }
             }
 
             foreach (var item in overlapping.EnumerateArray())
