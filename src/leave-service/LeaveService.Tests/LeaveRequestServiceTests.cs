@@ -40,7 +40,9 @@ public sealed class LeaveRequestServiceTests
                 "Bearer token",
                 new CreateLeaveRequest(leaveType.Id, startDate, endDate, "Việc gia đình")));
 
-        Assert.Contains("no working days", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            exception.Errors["startDate"],
+            message => message.Contains("no working days", StringComparison.OrdinalIgnoreCase));
         repository.Verify(item => item.ValidateCreateAsync(
             It.IsAny<Guid>(),
             It.IsAny<int>(),
