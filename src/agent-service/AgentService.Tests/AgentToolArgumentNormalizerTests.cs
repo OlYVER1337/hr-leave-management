@@ -432,4 +432,24 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Null(result["workingDays"]);
     }
 
+
+    [Fact]
+    public void HasUnsubstantiatedGenericReason_DoesNotReuseReasonFromOlderLeaveRequest()
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            ["reason"] = "Lý do việc cá nhân"
+        };
+
+        Assert.True(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
+            arguments,
+            [
+                ("user", "Lần trước tôi xin nghỉ vì việc cá nhân."),
+                ("user", "Kiểm tra số dư phép năm nay."),
+                ("user", "Ngày 1/1 là ngày gì?"),
+                ("user", "Tôi muốn nghỉ từ 2/1 đến 3/1."),
+                ("user", "lý do")
+            ]));
+    }
+
 }
