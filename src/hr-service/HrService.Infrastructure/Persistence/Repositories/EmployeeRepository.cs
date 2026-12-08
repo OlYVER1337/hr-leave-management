@@ -164,9 +164,16 @@ public sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeReposit
         if (isActive.HasValue)
             visibleEmployees = visibleEmployees.Where(employee => employee.IsActive == isActive.Value);
 
-        // Start from Departments so configured departments with zero visible employees are included.
-        return await dbContext.Departments
-            .AsNoTracking()
+        // All scope can see every configured department, including zero-count departments.
+        // Team/Self scopes only reveal departments containing at least one visible employee.
+        var departments = dbContext.Departments.AsNoTracking();
+        if (!includeAll)
+        {
+            departments = departments.Where(department =>
+                visibleEmployees.Any(employee => employee.DepartmentId == department.Id));
+        }
+
+        return await departments
             .OrderBy(department => department.Name)
             .Select(department => new EmployeeDepartmentCountReadModel(
                 department.Name,
