@@ -178,9 +178,12 @@ internal static class AgentToolArgumentNormalizer
         var requestsGrouping =
             message.Contains("liet ke cac phong ban", StringComparison.Ordinal) ||
             message.Contains("danh sach cac phong ban", StringComparison.Ordinal) ||
-            message.Contains("tung phong ban", StringComparison.Ordinal) ||
+            message.Contains("tung phong", StringComparison.Ordinal) ||
             message.Contains("theo tung phong ban", StringComparison.Ordinal) ||
-            message.Contains("moi phong ban", StringComparison.Ordinal);
+            message.Contains("moi phong ban", StringComparison.Ordinal) ||
+            message.Contains("tong hop du lieu nhieu phong ban", StringComparison.Ordinal) ||
+            message.Contains("thong ke cac phong ban", StringComparison.Ordinal) ||
+            message.Contains("thong ke theo phong ban", StringComparison.Ordinal);
 
         if (requestsGrouping)
             arguments["groupByDepartment"] = true;
@@ -200,14 +203,17 @@ internal static class AgentToolArgumentNormalizer
         var matchedStatuses = new List<string>();
 
         if (message.Contains("da duyet", StringComparison.Ordinal) ||
+            message.Contains("da duoc duyet", StringComparison.Ordinal) ||
             message.Contains("approved", StringComparison.Ordinal))
             matchedStatuses.Add("Approved");
         if (message.Contains("da huy", StringComparison.Ordinal) ||
+            message.Contains("da duoc huy", StringComparison.Ordinal) ||
             message.Contains("bi huy", StringComparison.Ordinal) ||
             message.Contains("cancelled", StringComparison.Ordinal) ||
             message.Contains("canceled", StringComparison.Ordinal))
             matchedStatuses.Add("Cancelled");
         if (message.Contains("da tu choi", StringComparison.Ordinal) ||
+            message.Contains("da duoc tu choi", StringComparison.Ordinal) ||
             message.Contains("bi tu choi", StringComparison.Ordinal) ||
             message.Contains("rejected", StringComparison.Ordinal))
             matchedStatuses.Add("Rejected");
