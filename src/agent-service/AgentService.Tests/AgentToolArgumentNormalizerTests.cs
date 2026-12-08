@@ -454,6 +454,39 @@ public sealed class AgentToolArgumentNormalizerTests
     }
 
 
+    [Theory]
+    [InlineData("Có bao nhiêu đơn nghỉ đã duyệt từ ngày 09/12 đến 10/12/2026?", "Approved")]
+    [InlineData("Có bao nhiêu đơn nghỉ đã hủy từ ngày 09/12 đến 20/12/2026?", "Cancelled")]
+    [InlineData("Có bao nhiêu đơn nghỉ đã từ chối?", "Rejected")]
+    [InlineData("Có bao nhiêu đơn nghỉ đang chờ duyệt?", "Pending")]
+    public void Normalize_MapsExplicitVietnameseStatusToSummaryFilter(
+        string userMessage,
+        string expectedStatus)
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_leave_request_summary",
+            new Dictionary<string, object?> { ["fromDate"] = null, ["toDate"] = null, ["status"] = null },
+            [("user", userMessage)],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal(expectedStatus, result["status"]);
+    }
+
+    [Fact]
+    public void Normalize_DoesNotReuseStatusFromAnOlderSummaryRequest()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_leave_request_summary",
+            new Dictionary<string, object?> { ["status"] = null },
+            [
+                ("user", "Có bao nhiêu đơn nghỉ đã hủy?"),
+                ("user", "Có bao nhiêu đơn nghỉ từ ngày 09/12 đến 20/12/2026?")
+            ],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Null(result["status"]);
+    }
+
     [Fact]
     public void Normalize_MapsExplicitVietnameseLeaveRangeToSummaryDateFilters()
     {
