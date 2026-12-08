@@ -200,10 +200,10 @@ public sealed class AgentDownstreamClient(
                 if (departmentsError is not null)
                     return departmentsError;
 
-                var normalizedLookup = RemoveSearchDiacritics(normalizedDepartmentName);
+                var normalizedLookup = NormalizeDepartmentName(normalizedDepartmentName);
                 var matches = (departments ?? [])
                     .Where(item => string.Equals(
-                        RemoveSearchDiacritics(item.Name),
+                        NormalizeDepartmentName(item.Name),
                         normalizedLookup,
                         StringComparison.OrdinalIgnoreCase))
                     .ToArray();
@@ -1492,6 +1492,16 @@ public sealed class AgentDownstreamClient(
             logger.LogWarning(exception, "Downstream service {ClientName} returned invalid JSON.", clientName);
             return (null, Error("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ."));
         }
+    }
+
+    private static string NormalizeDepartmentName(string value)
+    {
+        var normalized = RemoveSearchDiacritics(value).Trim();
+        if (normalized.StartsWith("phong ban ", StringComparison.OrdinalIgnoreCase))
+            return normalized["phong ban ".Length..].Trim();
+        if (normalized.StartsWith("phong ", StringComparison.OrdinalIgnoreCase))
+            return normalized["phong ".Length..].Trim();
+        return normalized;
     }
 
     private static string RemoveSearchDiacritics(string value)

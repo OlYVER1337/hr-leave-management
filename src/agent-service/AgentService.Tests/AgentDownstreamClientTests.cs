@@ -127,7 +127,7 @@ public sealed class AgentDownstreamClientTests
             permissionJson: """[{"p":"employees.read","s":["All"]}]""");
 
         using var result = JsonDocument.Parse(await service.GetEmployeeSummaryAsync(
-            "HR", null, null, CancellationToken.None));
+            "Phòng HR", null, null, CancellationToken.None));
 
         var root = result.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
