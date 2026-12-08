@@ -48,7 +48,15 @@ public sealed record LeaveRequestHistoryResponse(
     string? Note,
     DateTime CreatedAtUtc);
 
-public sealed record LeaveRequestSummaryResponse(int Pending, int? Approved, int? Total);
+public sealed record LeaveRequestSummaryResponse(
+    int Pending,
+    int? Approved,
+    int? Total,
+    int? PendingEmployeeCount = null,
+    int? ApprovedEmployeeCount = null,
+    int? RejectedEmployeeCount = null,
+    int? CancelledEmployeeCount = null,
+    int? TotalEmployeeCount = null);
 
 public sealed record CancelLeaveRequest(string? Note);
 

@@ -53,6 +53,15 @@ public interface ILeaveRequestRepository
         DateOnly? to = null,
         LeaveRequestStatus? status = null);
 
+    Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetEmployeeCountsAsync(
+        Guid employeeId,
+        LeaveAccess access,
+        IReadOnlyCollection<Guid> teamEmployeeIds,
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null);
+
     Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListPendingAsync(CancellationToken cancellationToken = default);
 
