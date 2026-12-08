@@ -77,9 +77,12 @@ internal static class AgentToolArgumentNormalizer
         IEnumerable<(string Role, string Content)> conversation)
     {
         if (!TryGetString(arguments, "reason", out var reason))
-            return false;
+            return true;
 
         var normalizedReason = NormalizeWords(reason);
+        if (normalizedReason == "ly do")
+            return true;
+
         var placeholders = new[]
         {
             "ly do viec ca nhan",
