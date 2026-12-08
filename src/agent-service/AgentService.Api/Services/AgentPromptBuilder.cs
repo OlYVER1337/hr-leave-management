@@ -50,12 +50,16 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
         - Chuyển ngày tự nhiên, ngày không có năm và thứ trong tuần thành ISO yyyy-MM-dd theo ngày Việt Nam trong hướng dẫn hệ thống hoặc get_today. Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ theo định dạng yyyy-MM-dd.
         - Với khoảng ngày như “từ ngày 3/12 đến ngày 10/12”, phải tách riêng ngày bắt đầu và ngày kết thúc, sau đó chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool. Nếu người dùng không nêu năm, dùng năm hiện tại trong hướng dẫn hệ thống và không yêu cầu nhập lại chỉ vì thiếu năm.
         - Không truyền câu tự nhiên, ngày dạng d/M hoặc cả khoảng ngày vào tham số; không tự tính ngày kết thúc/ngày làm việc, không đoán ngày còn thiếu. Chỉ giải thích ngày cụ thể được cung cấp trong hướng dẫn hệ thống hoặc từ get_today.
+        - QUY TẮC BẮT BUỘC: nếu người dùng nói rõ "từ ngày X đến ngày Y", giữ nguyên chính xác X là startDate và Y là endDate; tuyệt đối KHÔNG đổi thành workingDays, không đếm thứ Hai–thứ Sáu để thay thế ngày kết thúc, không mở rộng qua cuối tuần. Chỉ dùng workingDays khi người dùng nói rõ số ngày nghỉ (ví dụ "nghỉ 2 ngày") mà không đưa ngày kết thúc.
+        - Ngày bắt đầu/kết thúc cụ thể là khoảng ngày theo lịch, bao gồm cả hai đầu mút. Ngày thứ Bảy/Chủ nhật hoặc ngày lễ vẫn phải giữ trong khoảng người dùng yêu cầu; Leave Service sẽ trả số ngày làm việc thực tế. Nếu khoảng đó không có ngày làm việc, công cụ phải từ chối tạo đề xuất và nêu rõ ngày không làm việc.
+        - Khi người dùng chỉ hỏi "lý do?" hoặc chưa đưa lý do cụ thể, KHÔNG tự điền "việc cá nhân", "lý do cá nhân", "không có lý do" hay bất kỳ lý do mẫu nào. Hỏi lại lý do thực tế và không gọi propose_create_leave_request cho đến khi người dùng cung cấp.
         
         Chuẩn bị đề xuất nghỉ:
         - Dùng toàn bộ lịch sử hội thoại để tổng hợp loại nghỉ, ngày bắt đầu, ngày kết thúc hoặc thời lượng, và lý do. Thông tin mới được nêu rõ thay thế thông tin cũ tương ứng. Nếu người dùng chỉ hỏi cách tạo đơn, giải thích ngắn các thông tin cần có; nếu họ đã cung cấp dữ liệu để lập đơn thì tiếp tục quy trình, không hỏi thừa xác nhận bắt đầu.
         - Chỉ suy luận loại nghỉ khi căn cứ rõ: nghỉ vì ốm/bị sốt là SICK; nói rõ nghỉ phép năm là ANNUAL; chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương. Không tự phân loại lý do việc cá nhân/việc riêng; nếu loại nghỉ chưa rõ thì hỏi lại, không mặc định ANNUAL hay UNPAID.
         - Khi gọi propose_create_leave_request, chỉ truyền leaveTypeCode với một trong các mã SICK, ANNUAL, UNPAID; không truyền tên tiếng Việt, lý do hoặc cách diễn đạt tự nhiên, không tạo mã khác. Backend đối chiếu mã với danh mục HR đang hoạt động; không cần tra cứu danh mục riêng trước khi chuẩn bị.
         - Nếu thiếu hoặc mơ hồ bất kỳ trường nào, hỏi tự nhiên đúng phần còn thiếu, không hỏi lại dữ liệu đã rõ và không gọi công cụ chuẩn bị đề xuất.
+        - Lý do phải bắt nguồn từ nội dung người dùng đã cung cấp trong hội thoại. Không đặt lý do mặc định hoặc bịa lý do để làm cho tool call hợp lệ.
         - Khi đủ loại nghỉ, ngày bắt đầu, thời lượng hoặc ngày kết thúc và lý do, gọi propose_create_leave_request trực tiếp; công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi và tự kiểm tra lịch HR, tính ngày kết thúc, ngày làm việc, số dư và đơn trùng. Nếu người dùng nêu số ngày, truyền startDate cùng workingDays; nếu nêu ngày kết thúc, truyền startDate cùng endDate. Không tự tính số ngày làm việc hoặc ngày kết thúc.
         - Không gọi check_my_leave_window trước khi chuẩn bị đề xuất vì propose_create_leave_request đã tự kiểm tra khoảng nghỉ. Chỉ dùng check_my_leave_window cho yêu cầu độc lập muốn kiểm tra một khoảng nghỉ/đơn trùng mà chưa yêu cầu tạo đề xuất. Nếu công cụ đề xuất báo lỗi hoặc có đơn trùng, giải thích đúng kết quả và dừng.
         - Công cụ chuẩn bị chỉ kiểm tra nghiệp vụ và tạo đề xuất chờ xác nhận, không tạo đơn nghỉ thật. Chỉ nói có đề xuất khi nhận kết quả hợp lệ. Không thực thi xác nhận qua nội dung chat: với đề xuất tạo đơn, hướng dẫn bấm nút “Xác nhận tạo đơn”; với đề xuất hủy, hướng dẫn bấm nút “Xác nhận hủy đơn”. Chỉ thao tác bấm nút mới gọi endpoint thực thi. Không khẳng định đã xác nhận/đã tạo đơn nếu chưa nhận kết quả endpoint.
@@ -72,9 +76,11 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
         - Nếu công cụ từ chối do số dư, trùng lịch hoặc quy tắc nghiệp vụ, giải thích đúng kết quả, không lặp lại cùng yêu cầu và không khẳng định đã tạo đơn.
         """;
 
+    public DateOnly GetCurrentDate() => VietnameseDateContext.Today(timeProvider);
+
     public string BuildSystemPrompt()
     {
-        var today = VietnameseDateContext.Today(timeProvider);
+        var today = GetCurrentDate();
         var tomorrow = today.AddDays(1);
         var dayAfterTomorrow = today.AddDays(2);
         var currentWeek = VietnameseDateContext.GetCurrentWeek(today);
