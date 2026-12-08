@@ -269,7 +269,7 @@ internal static class AgentToolArgumentNormalizer
             // next occurrence rather than silently building a request in the past.
             // Explicit years are never shifted.
             if (!hasExplicitYear &&
-                toolName is "propose_create_leave_request" or "check_my_leave_window" &&
+                (toolName is "propose_create_leave_request" or "check_my_leave_window") &&
                 startDate < today &&
                 startDate.Month < today.Month)
             {
