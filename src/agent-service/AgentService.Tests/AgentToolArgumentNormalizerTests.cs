@@ -380,4 +380,56 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Null(result["workingDays"]);
     }
 
+
+    [Fact]
+    public void Normalize_UsesNextUpcomingYearForYearlessFutureLeaveRangeAfterYearHasElapsed()
+    {
+        var conversation = new[]
+        {
+            ("user", "Năm 2027 tôi có bao nhiêu số dư phép?"),
+            ("user", "Còn năm 2026?"),
+            ("user", "Thống kê số đơn nghỉ trong phạm vi tôi được phép xem."),
+            ("user", "Ngày 1/1 là ngày gì?"),
+            ("user", "Tôi muốn nghỉ từ ngày 2/1 đến ngày 3 tháng 1."),
+            ("user", "Vì việc gia đình.")
+        };
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2027-01-02",
+                ["workingDays"] = 2,
+                ["endDate"] = null,
+                ["reason"] = "Việc gia đình"
+            },
+            conversation,
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2027-01-02", result["startDate"]);
+        Assert.Equal("2027-01-03", result["endDate"]);
+        Assert.Null(result["workingDays"]);
+    }
+
+    [Fact]
+    public void Normalize_DoesNotShiftExplicitPastYearForLeaveRange()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2026-01-02",
+                ["workingDays"] = 2,
+                ["endDate"] = null,
+                ["reason"] = "Việc gia đình"
+            },
+            [("user", "Tôi muốn nghỉ từ ngày 2/1/2026 đến ngày 3/1/2026.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-01-02", result["startDate"]);
+        Assert.Equal("2026-01-03", result["endDate"]);
+        Assert.Null(result["workingDays"]);
+    }
+
 }
