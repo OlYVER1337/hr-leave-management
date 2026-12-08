@@ -79,12 +79,11 @@ public sealed class AgentToolArgumentNormalizerTests
     }
 
     [Theory]
-    [InlineData("2/1/2027", 2027, "2027-01-02")]
-    [InlineData("02-01-2027", 2027, "2027-01-02")]
-    [InlineData("2 tháng 1 năm 2027", 2027, "2027-01-02")]
+    [InlineData("2/1/2027", "2027-01-02")]
+    [InlineData("02-01-2027", "2027-01-02")]
+    [InlineData("2 tháng 1 năm 2027", "2027-01-02")]
     public void Normalize_ConvertsVietnameseDateFormatsToIso(
         string rawDate,
-        int requestedYear,
         string expected)
     {
         var result = AgentToolArgumentNormalizer.Normalize(
@@ -156,4 +155,50 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Equal(3, result["workingDays"]);
         Assert.Null(result["endDate"]);
     }
+
+    [Fact]
+    public void HasUnsubstantiatedGenericReason_BlocksReasonInventedByModel()
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            ["reason"] = "Lý do việc cá nhân"
+        };
+
+        Assert.True(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
+            arguments,
+            [
+                ("user", "tôi muốn nghỉ từ ngày 2/1 đến ngày 3/1"),
+                ("user", "lý do")
+            ]));
+    }
+
+    [Fact]
+    public void HasUnsubstantiatedGenericReason_AllowsReasonExplicitlyProvidedByUser()
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            ["reason"] = "Lý do việc cá nhân"
+        };
+
+        Assert.False(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
+            arguments,
+            [
+                ("user", "tôi muốn nghỉ từ ngày 2/1 đến ngày 3/1"),
+                ("user", "lý do là việc cá nhân")
+            ]));
+    }
+
+    [Fact]
+    public void HasUnsubstantiatedGenericReason_AllowsConcreteReasonParaphrasedByModel()
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            ["reason"] = "Bị sốt"
+        };
+
+        Assert.False(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
+            arguments,
+            [("user", "Tôi cần nghỉ vì bị sốt.")]));
+    }
+
 }
