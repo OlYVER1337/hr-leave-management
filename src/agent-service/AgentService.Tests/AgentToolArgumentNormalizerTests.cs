@@ -454,6 +454,30 @@ public sealed class AgentToolArgumentNormalizerTests
     }
 
 
+    [Fact]
+    public void Normalize_EnablesDepartmentGroupingWhenUserRequestsEveryDepartment()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_employee_summary",
+            new Dictionary<string, object?> { ["groupByDepartment"] = false },
+            [("user", "Liệt kê các phòng ban và số lượng nhân viên từng phòng.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.True(result["groupByDepartment"]);
+    }
+
+    [Fact]
+    public void Normalize_DoesNotEnableDepartmentGroupingForSingleDepartmentQuery()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "get_employee_summary",
+            new Dictionary<string, object?> { ["departmentName"] = "HR", ["groupByDepartment"] = false },
+            [("user", "Phòng HR có bao nhiêu nhân viên?")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.False(result["groupByDepartment"]);
+    }
+
     [Theory]
     [InlineData("Có bao nhiêu đơn nghỉ đã duyệt từ ngày 09/12 đến 10/12/2026?", "Approved")]
     [InlineData("Có bao nhiêu đơn nghỉ đã hủy từ ngày 09/12 đến 20/12/2026?", "Cancelled")]
