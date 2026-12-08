@@ -59,6 +59,26 @@ public sealed class EmployeesController(EmployeeService employeeService) : Contr
         return Ok(paged.Items);
     }
 
+    [HttpGet("department-summary")]
+    [Authorize(Policy = PermissionPolicies.EmployeesRead)]
+    public async Task<ActionResult<EmployeeDepartmentSummaryResponse>> GetDepartmentSummary(
+        [FromQuery] string? role = null,
+        [FromQuery] bool? isActive = null,
+        CancellationToken cancellationToken = default)
+    {
+        var actorId = AuthorizationClaimReader.GetEmployeeId(User);
+        if (!actorId.HasValue)
+            return Unauthorized();
+
+        var summary = await employeeService.GetVisibleDepartmentSummaryAsync(
+            actorId.Value,
+            AuthorizationClaimReader.Read(User),
+            role,
+            isActive,
+            cancellationToken);
+        return Ok(summary);
+    }
+
     [HttpGet("overview")]
     [Authorize(Policy = PermissionPolicies.EmployeesRead)]
     public async Task<ActionResult<EmployeeOverviewResponse>> GetOverview(
