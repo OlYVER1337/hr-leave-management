@@ -2069,4 +2069,36 @@ public sealed class AgentChatLoopTests
         Assert.Contains("ngày nghỉ lễ theo lịch HR", result.Text, StringComparison.OrdinalIgnoreCase);
     }
 
+
+    [Fact]
+    public async Task RunAsync_FormatsLeaveSummaryWithSeparateReadAndDecisionScopes()
+    {
+        var summary = AIFunctionFactory.Create(
+            () => """{"status":"ok","readScope":"All","decisionScope":"Team","total":15,"pending":2,"approved":4}""",
+            "get_leave_request_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "summary-call",
+            "get_leave_request_summary",
+            new Dictionary<string, object?>())));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summary),
+            new AgentHostOptions(),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero)));
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Thống kê số đơn nghỉ trong phạm vi tôi được phép xem.")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Tổng số đơn: 15 (toàn hệ thống)", result.Text);
+        Assert.Contains("Đơn đang chờ duyệt: 2 (trong phạm vi duyệt được cấp)", result.Text);
+        Assert.Contains("Đơn đã duyệt: 4 (toàn hệ thống)", result.Text);
+        Assert.DoesNotContain("Thống kê đơn nghỉ toàn hệ thống", result.Text);
+    }
+
 }
