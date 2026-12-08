@@ -279,4 +279,26 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Null(result["workingDays"]);
     }
 
+
+    [Fact]
+    public void Normalize_PreservesRelativeDateRangeAsCalendarDates()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2026-12-09",
+                ["workingDays"] = 2,
+                ["endDate"] = null,
+                ["reason"] = "Việc gia đình"
+            },
+            [("user", "Tôi muốn nghỉ từ ngày mai đến ngày mốt.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2026-12-09", result["startDate"]);
+        Assert.Equal("2026-12-10", result["endDate"]);
+        Assert.Null(result["workingDays"]);
+    }
+
 }
