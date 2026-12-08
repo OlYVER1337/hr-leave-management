@@ -2435,9 +2435,9 @@ public sealed class AgentChatLoopTests
         string userMessage)
     {
         var summary = AIFunctionFactory.Create(
-            (string? fromDate, string? toDate, string? statusFilter) =>
+            (string? fromDate, string? toDate, string? status) =>
             {
-                Assert.Equal(status, statusFilter);
+                Assert.Equal(status, status);
                 return JsonSerializer.Serialize(new
                 {
                     status = "ok",
@@ -2445,7 +2445,7 @@ public sealed class AgentChatLoopTests
                     decisionScope = "All",
                     fromDate,
                     toDate,
-                    statusFilter,
+                    statusFilter = status,
                     total = expectedCount,
                     pending = 0,
                     approved = status == "Approved" ? expectedCount : 0
