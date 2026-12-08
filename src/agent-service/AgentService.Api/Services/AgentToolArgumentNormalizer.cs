@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace AgentService.Api.Services;
@@ -69,6 +70,52 @@ internal static class AgentToolArgumentNormalizer
         }
 
         return arguments;
+    }
+
+    public static bool HasUnsubstantiatedGenericReason(
+        IReadOnlyDictionary<string, object?> arguments,
+        IEnumerable<(string Role, string Content)> conversation)
+    {
+        if (!TryGetString(arguments, "reason", out var reason))
+            return false;
+
+        var normalizedReason = NormalizeWords(reason);
+        var placeholders = new[]
+        {
+            "ly do viec ca nhan",
+            "ly do ca nhan",
+            "ly do nghi",
+            "ly do nghi phep",
+            "viec ca nhan",
+            "personal reasons",
+            "personal matters",
+            "no reason provided"
+        };
+
+        var matchingPlaceholder = placeholders.FirstOrDefault(placeholder =>
+            normalizedReason.Contains(placeholder, StringComparison.Ordinal));
+        if (matchingPlaceholder is null)
+            return false;
+
+        var userText = NormalizeWords(string.Join(
+            " ",
+            conversation
+                .Where(message => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
+                .Select(message => message.Content)));
+
+        return !userText.Contains(matchingPlaceholder, StringComparison.Ordinal);
+    }
+
+    private static string NormalizeWords(string value)
+    {
+        var decomposed = value.Normalize(NormalizationForm.FormD);
+        var withoutDiacritics = new string(decomposed
+            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+            .ToArray());
+        return Regex.Replace(
+            withoutDiacritics.Replace('đ', 'd').Replace('Đ', 'D').ToLowerInvariant(),
+            @"[^a-z0-9]+",
+            " ").Trim();
     }
 
     private static string[] GetDateFields(string toolName) =>
