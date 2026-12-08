@@ -58,7 +58,7 @@ internal static class AgentToolArgumentNormalizer
         if (dateFields.Length == 0)
             return arguments;
 
-        var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
+        var fallbackYear = GetFallbackYear(userMessages, today.Year);
         foreach (var field in dateFields)
         {
             if (TryGetString(arguments, field, out var rawDate) &&
@@ -164,7 +164,6 @@ internal static class AgentToolArgumentNormalizer
     }
 
     private static int GetFallbackYear(
-        IReadOnlyDictionary<string, object?> arguments,
         IReadOnlyList<(string Role, string Content)> userMessages,
         int currentYear)
     {
