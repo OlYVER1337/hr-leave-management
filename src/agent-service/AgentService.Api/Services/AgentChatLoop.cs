@@ -71,9 +71,17 @@ public sealed class AgentChatLoop(
             }
         };
 
-        var attemptedProposalArguments = new HashSet<string>(StringComparer.Ordinal);
+        var attemptedToolCalls = new HashSet<string>(StringComparer.Ordinal);
+        var toolCallCount = 0;
+        var maxIterations = options.EffectiveMaxIterations;
+        var maxToolCalls = options.EffectiveMaxToolCalls;
 
-        for (var iteration = 1; iteration <= options.MaxIterations; iteration++)
+        logger.LogInformation(
+            "Agent orchestration limits: maxIterations={MaxIterations}, maxToolCalls={MaxToolCalls}.",
+            maxIterations,
+            maxToolCalls);
+
+        for (var iteration = 1; iteration <= maxIterations; iteration++)
         {
             var inferenceTimer = Stopwatch.StartNew();
             ChatResponse response;
@@ -165,11 +173,22 @@ public sealed class AgentChatLoop(
                     call.Name,
                     call.Arguments?.Keys ?? []);
 
-                if (tool is null)
+                toolCallCount++;
+                var toolCallSignature = normalizedArguments is null
+                    ? null
+                    : CreateToolCallSignature(call.Name, normalizedArguments);
+
+                if (toolCallCount > maxToolCalls)
+                {
+                    toolResult = AgentToolResultParser.ToolError(
+                        "tool_call_limit",
+                        "Đã đạt giới hạn số lần tra cứu trong yêu cầu này. Hãy tổng hợp dữ liệu đã có và nêu rõ phần chưa thể xác minh.");
+                }
+                else if (tool is null)
                 {
                     toolResult = AgentToolResultParser.ToolError("tool_not_found", "Công cụ được yêu cầu không tồn tại.");
                 }
-                else if (call.Arguments is null)
+                else if (call.Arguments is null || call.Exception is not null)
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
@@ -179,7 +198,7 @@ public sealed class AgentChatLoop(
                              request.Messages.Select(message => (message.Role, message.Content))))
                 {
                     // Do not send this guard as a tool result back to Gemini:
-                    // a model may repeat the same invalid call until MaxIterations.
+                    // a model may repeat the same invalid call until the iteration limit.
                     // Return a deterministic clarification directly to the user.
                     logger.LogInformation(
                         "Blocked leave proposal because the reason was missing or unsupported by recent user messages.");
@@ -188,18 +207,14 @@ public sealed class AgentChatLoop(
                         AgentResponseProtector.Protect(
                             "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất."));
                 }
-                else if (call.Exception is not null)
+                else if (toolCallSignature is not null && !attemptedToolCalls.Add(toolCallSignature))
                 {
-                    toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
-                }
-                else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request") &&
-                         !attemptedProposalArguments.Add(JsonSerializer.Serialize(
-                             normalizedArguments!.OrderBy(argument => argument.Key, StringComparer.Ordinal)
-                                 .ToDictionary(argument => argument.Key, argument => argument.Value))))
-                {
+                    var isProposal = GetPendingActionType(call.Name) is not null;
                     toolResult = AgentToolResultParser.ToolError(
-                        "duplicate_proposal_attempt",
-                        "Thông tin này đã được kiểm tra. Hãy giải thích kết quả trước đó hoặc yêu cầu người dùng thay đổi thông tin; không gọi lại cùng đề xuất.");
+                        isProposal ? "duplicate_proposal_attempt" : "duplicate_tool_call",
+                        isProposal
+                            ? "Đề xuất này đã được kiểm tra. Hãy giải thích kết quả trước đó hoặc yêu cầu người dùng thay đổi thông tin; không gọi lại cùng đề xuất."
+                            : "Công cụ này đã được gọi với cùng tham số trong yêu cầu hiện tại. Hãy sử dụng kết quả đã có, không lặp lại lời gọi.");
                 }
                 else
                 {
@@ -280,29 +295,38 @@ public sealed class AgentChatLoop(
                             logger.LogWarning(
                                 "Employee summary tool returned a mapped error: errorCode={ErrorCode}.",
                                 employeeSummaryErrorCode);
-                            return new AgentChatResponse(
-                                "completed",
-                                AgentResponseProtector.Protect(
-                                    AgentErrorMapper.GetToolErrorMessage(employeeSummaryErrorCode)));
+                            if (functionCalls.Length == 1)
+                            {
+                                return new AgentChatResponse(
+                                    "completed",
+                                    AgentResponseProtector.Protect(
+                                        AgentErrorMapper.GetToolErrorMessage(employeeSummaryErrorCode)));
+                            }
                         }
-
-                        if (!AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
+                        else
                         {
-                            logger.LogWarning(
-                                "The employee summary tool returned an unsupported payload shape: {PayloadShape}.",
-                                AgentToolResultParser.DescribePayloadShape(resultText));
-                            throw new AgentChatLoopException(
-                                "invalid_employee_summary_response",
-                                "Không thể đọc thống kê nhân sự. Vui lòng thử lại.",
-                                StatusCodes.Status502BadGateway);
-                        }
+                            if (!AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
+                            {
+                                logger.LogWarning(
+                                    "The employee summary tool returned an unsupported payload shape: {PayloadShape}.",
+                                    AgentToolResultParser.DescribePayloadShape(resultText));
+                                throw new AgentChatLoopException(
+                                    "invalid_employee_summary_response",
+                                    "Không thể đọc thống kê nhân sự. Vui lòng thử lại.",
+                                    StatusCodes.Status502BadGateway);
+                            }
 
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(employeeSummaryMessage));
+                            if (functionCalls.Length == 1)
+                            {
+                                return new AgentChatResponse(
+                                    "completed",
+                                    AgentResponseProtector.Protect(employeeSummaryMessage));
+                            }
+                        }
                     }
 
-                    if (call.Name == "search_employee_information" &&
+                    if (functionCalls.Length == 1 &&
+                        call.Name == "search_employee_information" &&
                         AgentToolResultParser.TryFormatEmployeeInformationResult(resultText, out var employeeInformationMessage))
                     {
                         return new AgentChatResponse(
@@ -310,7 +334,8 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(employeeInformationMessage));
                     }
 
-                    if (call.Name == "search_employee_leave_requests" &&
+                    if (functionCalls.Length == 1 &&
+                        call.Name == "search_employee_leave_requests" &&
                         AgentToolResultParser.TryFormatAmbiguousEmployeeResult(resultText, out var employeeSelectionMessage))
                     {
                         return new AgentChatResponse(
@@ -324,9 +349,12 @@ public sealed class AgentChatLoop(
                             "Agent tool returned mapped error: tool={ToolName}, errorCode={ErrorCode}.",
                             call.Name,
                             toolErrorCode);
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
+                        if (functionCalls.Length == 1)
+                        {
+                            return new AgentChatResponse(
+                                "completed",
+                                AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
+                        }
                     }
 
                     if (call.Name == "get_leave_request_summary")
@@ -342,12 +370,16 @@ public sealed class AgentChatLoop(
                                 StatusCodes.Status502BadGateway);
                         }
 
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(leaveSummaryMessage));
+                        if (functionCalls.Length == 1)
+                        {
+                            return new AgentChatResponse(
+                                "completed",
+                                AgentResponseProtector.Protect(leaveSummaryMessage));
+                        }
                     }
 
-                    if (call.Name == "propose_create_leave_request" &&
+                    if (functionCalls.Length == 1 &&
+                        call.Name == "propose_create_leave_request" &&
                         AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
                     {
                         return new AgentChatResponse(
@@ -377,9 +409,12 @@ public sealed class AgentChatLoop(
                                 StatusCodes.Status502BadGateway);
                         }
 
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(balanceMessage));
+                        if (functionCalls.Length == 1)
+                        {
+                            return new AgentChatResponse(
+                                "completed",
+                                AgentResponseProtector.Protect(balanceMessage));
+                        }
                     }
 
                     if (call.Name == "check_working_day_calendar")
@@ -395,9 +430,12 @@ public sealed class AgentChatLoop(
                                 StatusCodes.Status502BadGateway);
                         }
 
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(calendarMessage));
+                        if (functionCalls.Length == 1)
+                        {
+                            return new AgentChatResponse(
+                                "completed",
+                                AgentResponseProtector.Protect(calendarMessage));
+                        }
                     }
 
                     if (call.Name == "check_my_leave_window")
@@ -413,9 +451,12 @@ public sealed class AgentChatLoop(
                                 StatusCodes.Status502BadGateway);
                         }
 
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(leaveWindowMessage));
+                        if (functionCalls.Length == 1)
+                        {
+                            return new AgentChatResponse(
+                                "completed",
+                                AgentResponseProtector.Protect(leaveWindowMessage));
+                        }
                     }
 
                 }
@@ -429,6 +470,21 @@ public sealed class AgentChatLoop(
         throw new AgentChatLoopException(
             "iteration_limit",
             "Trợ lý đã đạt giới hạn xử lý. Vui lòng chia nhỏ yêu cầu.");
+    }
+
+    private static string CreateToolCallSignature(
+        string toolName,
+        IEnumerable<KeyValuePair<string, object?>> arguments)
+    {
+        var orderedArguments = arguments
+            .OrderBy(argument => argument.Key, StringComparer.Ordinal)
+            .ToDictionary(argument => argument.Key, argument => argument.Value);
+
+        return JsonSerializer.Serialize(new
+        {
+            ToolName = toolName,
+            Arguments = orderedArguments
+        });
     }
 
     private static string? GetPendingActionType(string toolName) =>

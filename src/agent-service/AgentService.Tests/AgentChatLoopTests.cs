@@ -2102,4 +2102,208 @@ public sealed class AgentChatLoopTests
         Assert.DoesNotContain("Thống kê đơn nghỉ toàn hệ thống", result.Text);
     }
 
+
+    [Fact]
+    public async Task RunAsync_ExecutesIndependentToolsInOneTurnBeforeSummarizing()
+    {
+        var summaryCalls = 0;
+        var balanceCalls = 0;
+        var summary = AIFunctionFactory.Create(
+            () =>
+            {
+                summaryCalls++;
+                return """{"status":"ok","readScope":"All","decisionScope":"Team","total":15,"pending":2,"approved":4}""";
+            },
+            "get_leave_request_summary");
+        var balances = AIFunctionFactory.Create(
+            (int? year) =>
+            {
+                balanceCalls++;
+                Assert.Equal(2027, year);
+                return """{"status":"no_data","year":2027}""";
+            },
+            "get_my_balances");
+
+        var inferenceCount = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, options, _) =>
+            {
+                inferenceCount++;
+                if (inferenceCount == 1)
+                {
+                    Assert.Contains(options.Tools!.OfType<AIFunction>(), tool => tool.Name == "get_leave_request_summary");
+                    Assert.Contains(options.Tools!.OfType<AIFunction>(), tool => tool.Name == "get_my_balances");
+                    return Task.FromResult(new ChatResponse(new ChatMessage(
+                        ChatRole.Assistant,
+                        [
+                            new FunctionCallContent(
+                                "summary-call",
+                                "get_leave_request_summary",
+                                new Dictionary<string, object?>()),
+                            new FunctionCallContent(
+                                "balances-call",
+                                "get_my_balances",
+                                new Dictionary<string, object?> { ["year"] = 2027 })
+                        ])));
+                }
+
+                var toolResults = messages
+                    .SelectMany(message => message.Contents)
+                    .OfType<FunctionResultContent>()
+                    .ToArray();
+                Assert.Equal(2, toolResults.Length);
+                Assert.Contains(toolResults, result => result.CallId == "summary-call");
+                Assert.Contains(toolResults, result => result.CallId == "balances-call");
+
+                return Task.FromResult(new ChatResponse(
+                    new ChatMessage(ChatRole.Assistant, "Hệ thống có 15 đơn nghỉ; năm 2027 chưa có dữ liệu số dư phép.")));
+            });
+
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summary, balances),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest(
+            [
+                new AgentChatMessage("user", "Thống kê số đơn nghỉ và kiểm tra số dư phép năm 2027.")
+            ]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("15 đơn nghỉ", result.Text);
+        Assert.Contains("chưa có dữ liệu", result.Text);
+        Assert.Equal(1, summaryCalls);
+        Assert.Equal(1, balanceCalls);
+        Assert.Equal(2, inferenceCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_UsesFirstToolResultToInvokeAnotherToolOnNextIteration()
+    {
+        var todayCalls = 0;
+        var detailCalls = 0;
+        var today = AIFunctionFactory.Create(
+            () =>
+            {
+                todayCalls++;
+                return """{"status":"ok","date":"2026-12-08","weekday":"Thứ ba"}""";
+            },
+            "get_today");
+        var details = AIFunctionFactory.Create(
+            (string leaveRequestId) =>
+            {
+                detailCalls++;
+                Assert.Equal("request-001", leaveRequestId);
+                return """{"status":"ok","request":{"leaveType":"ANNUAL","status":"Pending"}}""";
+            },
+            "get_leave_request_details");
+
+        var inferenceCount = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
+            {
+                inferenceCount++;
+                if (inferenceCount == 1)
+                {
+                    return Task.FromResult(new ChatResponse(CreateToolCall(
+                        "today-call",
+                        "get_today",
+                        new Dictionary<string, object?>())));
+                }
+
+                if (inferenceCount == 2)
+                {
+                    var priorToolResults = messages
+                        .SelectMany(message => message.Contents)
+                        .OfType<FunctionResultContent>()
+                        .ToArray();
+                    Assert.Contains(priorToolResults, result => result.CallId == "today-call");
+
+                    return Task.FromResult(new ChatResponse(CreateToolCall(
+                        "details-call",
+                        "get_leave_request_details",
+                        new Dictionary<string, object?> { ["leaveRequestId"] = "request-001" })));
+                }
+
+                return Task.FromResult(new ChatResponse(
+                    new ChatMessage(ChatRole.Assistant, "Đơn nghỉ phép năm đang chờ duyệt.")));
+            });
+
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(today, details),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra ngày hiện tại và chi tiết đơn nghỉ đang chờ duyệt.")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(1, todayCalls);
+        Assert.Equal(1, detailCalls);
+        Assert.Equal(3, inferenceCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_DoesNotInvokeSameToolTwiceWithIdenticalArguments()
+    {
+        var todayCalls = 0;
+        var today = AIFunctionFactory.Create(
+            () =>
+            {
+                todayCalls++;
+                return """{"status":"ok","date":"2026-12-08","weekday":"Thứ ba"}""";
+            },
+            "get_today");
+
+        var inferenceCount = 0;
+        var chatClient = new Mock<IChatClient>();
+        chatClient
+            .Setup(client => client.GetResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(),
+                It.IsAny<ChatOptions>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((_, _, _) =>
+            {
+                inferenceCount++;
+                return inferenceCount switch
+                {
+                    1 or 2 => Task.FromResult(new ChatResponse(CreateToolCall(
+                        $"today-call-{inferenceCount}",
+                        "get_today",
+                        new Dictionary<string, object?>()))),
+                    _ => Task.FromResult(new ChatResponse(
+                        new ChatMessage(ChatRole.Assistant, "Hôm nay là ngày 08/12/2026.")))
+                };
+            });
+
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(today),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Hôm nay là ngày nào?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Equal(1, todayCalls);
+        Assert.Equal(3, inferenceCount);
+    }
+
 }
