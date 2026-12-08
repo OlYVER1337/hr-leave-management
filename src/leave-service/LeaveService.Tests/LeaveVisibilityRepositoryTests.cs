@@ -546,6 +546,51 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         Assert.Contains(inside.Id, visible);
     }
 
+    [LeaveSqlFact]
+    public async Task GetSummaryAsync_FiltersRequestedStatusAfterApplyingDateRange()
+    {
+        var actor = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        var employeeIds = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        var pending = await CreateAsync(employeeIds[0], manager, new DateOnly(2030, 10, 1), new DateOnly(2030, 10, 2));
+        var approved = await CreateAsync(employeeIds[1], manager, new DateOnly(2030, 10, 2), new DateOnly(2030, 10, 3));
+        var rejected = await CreateAsync(employeeIds[2], manager, new DateOnly(2030, 10, 3), new DateOnly(2030, 10, 4));
+        var cancelled = await CreateAsync(employeeIds[3], manager, new DateOnly(2030, 10, 4), new DateOnly(2030, 10, 5));
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var repository = new LeaveRequestRepository(context);
+            await repository.TransitionAsync(
+                approved.Id, actor, GlobalAccess(), LeaveRequestStatus.Approved,
+                null, DateTime.UtcNow);
+            await repository.TransitionAsync(
+                rejected.Id, actor, GlobalAccess(), LeaveRequestStatus.Rejected,
+                null, DateTime.UtcNow);
+            await repository.CancelAsync(employeeIds[3], cancelled.Id, null, DateTime.UtcNow);
+        }
+
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Team"]),
+            new LeavePermissionGrant("leaves.decide", ["Team"])
+        ]);
+        var from = new DateOnly(2030, 10, 1);
+        var to = new DateOnly(2030, 10, 5);
+
+        await using var queryContext = _fixture.CreateContext();
+        var queryRepository = new LeaveRequestRepository(queryContext);
+        var approvedSummary = await queryRepository.GetSummaryAsync(
+            actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Approved);
+        var cancelledSummary = await queryRepository.GetSummaryAsync(
+            actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Cancelled);
+        var rejectedSummary = await queryRepository.GetSummaryAsync(
+            actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Rejected);
+
+        Assert.Equal((Pending: 0, Approved: 1, Total: 1), approvedSummary);
+        Assert.Equal((Pending: 0, Approved: 0, Total: 1), cancelledSummary);
+        Assert.Equal((Pending: 0, Approved: 0, Total: 1), rejectedSummary);
+        Assert.NotNull(pending);
+    }
+
     // Quyết định trong Team phải xác minh quan hệ Manager hiện tại và không dùng ApproverId snapshot làm căn cứ.
     [LeaveSqlFact]
     public async Task TeamDecision_RequiresLiveManagerVerificationAndNeverUsesApproverSnapshot()
