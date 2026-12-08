@@ -105,6 +105,7 @@ internal static class AgentToolArgumentNormalizer
             " ",
             conversation
                 .Where(message => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
+                .TakeLast(4)
                 .Select(message => message.Content)));
 
         var requiredEvidence = matchingPlaceholder switch
