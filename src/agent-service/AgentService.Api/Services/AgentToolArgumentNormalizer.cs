@@ -14,7 +14,11 @@ internal static class AgentToolArgumentNormalizer
         @"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*[/.-]\s*\d{1,2}(?:\s*[/.-]\s*\d{4})?|\s*tháng\s*\d{1,2}(?:\s*năm\s*\d{4})?))";
 
     private static readonly Regex DateRangeRegex = new(
-        $@"\btừ\s*(?:ngày\s*)?(?<start>{DateTokenPattern})\s*(?:đến|tới)\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
+        $@"(?:\btừ\s*(?:ngày\s*)?|\bngày\s*)(?<start>{DateTokenPattern})\s*(?:đến|tới|[-–—])\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex DashDateRangeRegex = new(
+        $@"(?<start>{DateTokenPattern})\s*[–—]\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex DateMentionRegex = new(
@@ -218,10 +222,17 @@ internal static class AgentToolArgumentNormalizer
                 continue;
 
             var matches = DateRangeRegex.Matches(content);
-            if (matches.Count == 0)
-                return false;
-
-            var match = matches[matches.Count - 1];
+            Match match;
+            if (matches.Count > 0)
+            {
+                match = matches[matches.Count - 1];
+            }
+            else
+            {
+                match = DashDateRangeRegex.Match(content);
+                if (!match.Success)
+                    return false;
+            }
             var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
             if (!TryParseDateParts(match.Groups["start"].Value, out var startParts) ||
                 !TryParseDateParts(match.Groups["end"].Value, out var endParts))
