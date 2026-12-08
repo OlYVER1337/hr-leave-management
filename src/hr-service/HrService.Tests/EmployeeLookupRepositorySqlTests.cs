@@ -123,7 +123,6 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
     {
         var suffix = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         Guid managerId;
-        int populatedDepartmentId;
         string populatedDepartmentName;
         string emptyDepartmentName;
 
@@ -144,7 +143,6 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
             await context.SaveChangesAsync();
 
             managerId = manager.Id;
-            populatedDepartmentId = populatedDepartment.Id;
             populatedDepartmentName = populatedDepartment.Name;
             emptyDepartmentName = emptyDepartment.Name;
         }
