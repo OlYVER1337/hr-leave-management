@@ -162,6 +162,13 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
         Assert.Equal(1, teamPopulated.EmployeeCount);
         Assert.Contains(all, item => item.DepartmentName == emptyDepartmentName && item.EmployeeCount == 0);
         Assert.DoesNotContain(team, item => item.DepartmentName == emptyDepartmentName);
+
+        var teamManagers = await repository.GetVisibleDepartmentSummaryAsync(
+            managerId, includeSelf: false, includeTeam: true, includeAll: false,
+            role: Role.Manager, isActive: null);
+        var teamDepartmentWithZeroMatchingManagers = Assert.Single(
+            teamManagers.Where(item => item.DepartmentName == populatedDepartmentName));
+        Assert.Equal(0, teamDepartmentWithZeroMatchingManagers.EmployeeCount);
     }
 
     private static Employee CreateEmployee(
