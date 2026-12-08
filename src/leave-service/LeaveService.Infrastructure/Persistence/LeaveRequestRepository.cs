@@ -405,7 +405,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         IReadOnlyCollection<Guid> teamEmployeeIds,
         CancellationToken cancellationToken = default,
         DateOnly? from = null,
-        DateOnly? to = null)
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null)
     {
         var teamIds = teamEmployeeIds.Distinct().ToArray();
         var canReadAll = access.CanReadAll;
@@ -421,6 +422,9 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             query = query.Where(item => item.EndDate >= from.Value);
         if (to.HasValue)
             query = query.Where(item => item.StartDate <= to.Value);
+
+        if (status.HasValue)
+            query = query.Where(item => item.Status == status.Value);
 
         var result = await query
             .GroupBy(_ => 1)
