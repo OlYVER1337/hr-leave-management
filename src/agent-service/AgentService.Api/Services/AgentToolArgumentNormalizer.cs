@@ -53,6 +53,7 @@ internal static class AgentToolArgumentNormalizer
             .ToArray();
 
         NormalizeRequestedYear(toolName, arguments, userMessages);
+        NormalizeRequestedLeaveStatus(toolName, arguments, userMessages);
 
         var dateFields = GetDateFields(toolName);
         if (dateFields.Length == 0)
@@ -162,6 +163,42 @@ internal static class AgentToolArgumentNormalizer
         // multiple years must remain under model control and may require multiple calls.
         if (matches.Length == 1)
             arguments["year"] = matches[0];
+    }
+
+    private static void NormalizeRequestedLeaveStatus(
+        string toolName,
+        IDictionary<string, object?> arguments,
+        IReadOnlyList<(string Role, string Content)> userMessages)
+    {
+        if (toolName != "get_leave_request_summary" || userMessages.Count == 0)
+            return;
+
+        // Use only the latest user turn. A status from an older, unrelated query
+        // must never leak into a new summary request.
+        var message = NormalizeWords(userMessages[^1].Content);
+        var matchedStatuses = new List<string>();
+
+        if (message.Contains("da duyet", StringComparison.Ordinal) ||
+            message.Contains("approved", StringComparison.Ordinal))
+            matchedStatuses.Add("Approved");
+        if (message.Contains("da huy", StringComparison.Ordinal) ||
+            message.Contains("bi huy", StringComparison.Ordinal) ||
+            message.Contains("cancelled", StringComparison.Ordinal) ||
+            message.Contains("canceled", StringComparison.Ordinal))
+            matchedStatuses.Add("Cancelled");
+        if (message.Contains("da tu choi", StringComparison.Ordinal) ||
+            message.Contains("bi tu choi", StringComparison.Ordinal) ||
+            message.Contains("rejected", StringComparison.Ordinal))
+            matchedStatuses.Add("Rejected");
+        if (message.Contains("dang cho duyet", StringComparison.Ordinal) ||
+            message.Contains("cho duyet", StringComparison.Ordinal) ||
+            message.Contains("pending", StringComparison.Ordinal))
+            matchedStatuses.Add("Pending");
+
+        // Only override when exactly one status is explicit. Multi-status
+        // comparisons need separate filtered calls and must not be collapsed.
+        if (matchedStatuses.Count == 1)
+            arguments["status"] = matchedStatuses[0];
     }
 
     private static int GetFallbackYear(
