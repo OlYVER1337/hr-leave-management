@@ -106,8 +106,9 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
     [Description(
         "Tìm nhân viên theo họ tên hoặc mã nhân viên rồi tra cứu các đơn nghỉ trong phạm vi quyền hiện tại. " +
         "“Đơn nghỉ phép/nghỉ phép” tương ứng ANNUAL; “đơn nghỉ ốm/nghỉ ốm” tương ứng SICK; “đơn nghỉ không lương” tương ứng UNPAID. Chỉ để trống leaveTypeCode khi người dùng yêu cầu rõ mọi loại hoặc dùng cụm chung “các đơn nghỉ”. " +
-        "BẮT BUỘC có ít nhất một bộ lọc trước khi truy vấn: trạng thái Pending/Approved/Rejected/Cancelled, loại nghỉ ANNUAL/SICK/UNPAID hoặc khoảng ngày fromDate/toDate (phải truyền cả hai ngày). " +
-        "Nếu người dùng chỉ nêu tên nhân viên mà chưa có bộ lọc, không gọi tool; hỏi họ chọn tiêu chí trước. Mỗi lượt mặc định tối đa 10 đơn, tuyệt đối không lấy toàn bộ danh sách. " +
+        "Thông thường cần ít nhất một bộ lọc: trạng thái Pending/Approved/Rejected/Cancelled, loại nghỉ ANNUAL/SICK/UNPAID hoặc khoảng ngày fromDate/toDate (phải truyền cả hai ngày). Ngoại lệ: khi người dùng yêu cầu rõ đơn gần đây/mới nhất, đặt recent=true và lấy tối đa 10 đơn mới nhất mà không cần bộ lọc khác. " +
+        "Nếu chỉ nêu tên nhân viên mà không có bộ lọc hoặc yêu cầu gần đây/mới nhất, không gọi tool; hỏi họ chọn tiêu chí trước. Mỗi lượt mặc định tối đa 10 đơn, tuyệt đối không lấy toàn bộ danh sách. " +
+        "Kết quả đã gồm hồ sơ nhân viên (email công việc, vai trò, phòng ban, quản lý, ngày vào làm, trạng thái) và tối đa 10 đơn; khi cần cả hồ sơ và đơn gần đây chỉ gọi tool này một lần, không gọi search_employee_information trùng lặp. " +
         "Kết quả gồm totalCount, mayHaveMore và thời điểm tạo nội bộ để phân biệt các đơn giống ngày/lý do; không hiển thị mã hoặc thời gian UTC cho người dùng. " +
         "employees.read và leaves.read Self/Team/All vẫn được backend kiểm tra; bộ lọc không mở rộng quyền. " +
         "Nếu có nhiều nhân viên phù hợp, trả danh sách tên/mã để hỏi người dùng chọn; không tự chọn. " +
@@ -119,9 +120,10 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
         [Description("Ngày bắt đầu lọc theo yyyy-MM-dd; chỉ lấy đơn giao với ngày này trở đi.")] string? fromDate = null,
         [Description("Ngày kết thúc lọc theo yyyy-MM-dd; chỉ lấy đơn giao với ngày này trở về trước.")] string? toDate = null,
         [Description("Số đơn tối đa cần lấy, từ 1 đến 20; mặc định 10.")] int limit = 10,
+        [Description("Đặt true khi người dùng yêu cầu đơn gần đây/mới nhất; khi đó có thể bỏ trống bộ lọc trạng thái, loại nghỉ và ngày.")] bool recent = false,
         CancellationToken cancellationToken = default) =>
         downstreamClient.SearchEmployeeLeaveRequestsAsync(
-            employeeQuery, status, leaveTypeCode, fromDate, toDate, limit, cancellationToken);
+            employeeQuery, status, leaveTypeCode, fromDate, toDate, limit, cancellationToken, recent);
 
     [McpServerTool(Name = "get_leave_request_details")]
     [Description(

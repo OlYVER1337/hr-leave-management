@@ -440,7 +440,8 @@ public sealed class AgentDownstreamClient(
         string? fromDateText,
         string? toDateText,
         int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool recent = false)
     {
         var query = employeeQuery?.Trim();
         if (string.IsNullOrWhiteSpace(query) || query.Length < 2 || query.Length > 100)
@@ -485,12 +486,12 @@ public sealed class AgentDownstreamClient(
             }, AgentHttpRequest.JsonOptions);
         }
 
-        if (statusFilter is null && normalizedLeaveTypeCode is null && !fromDate.HasValue)
+        if (statusFilter is null && normalizedLeaveTypeCode is null && !fromDate.HasValue && !recent)
         {
             return JsonSerializer.Serialize(new
             {
                 status = "needs_filter",
-                message = "Vui lòng chọn ít nhất một tiêu chí trước khi tra cứu: trạng thái đơn, loại nghỉ hoặc khoảng ngày. Chưa thực hiện truy vấn danh sách đơn."
+                message = "Vui lòng chọn trạng thái, loại nghỉ hoặc khoảng ngày. Ngoại lệ: có thể lấy tối đa 10 đơn mới nhất khi người dùng yêu cầu rõ đơn gần đây/mới nhất."
             }, AgentHttpRequest.JsonOptions);
         }
 
@@ -589,7 +590,8 @@ public sealed class AgentDownstreamClient(
             status = statusFilter,
             leaveType = normalizedLeaveTypeCode,
             from = fromDate,
-            to = toDate
+            to = toDate,
+            recent
         };
 
         if (requests.Length == 0)
@@ -597,7 +599,17 @@ public sealed class AgentDownstreamClient(
             return JsonSerializer.Serialize(new
             {
                 status = "ok",
-                employee = new { employee.FullName, employee.Code },
+                employee = new
+                {
+                    employee.FullName,
+                    employee.Code,
+                    employee.Email,
+                    employee.Role,
+                    employee.HireDate,
+                    employee.IsActive,
+                    employee.DepartmentName,
+                    employee.ManagerName
+                },
                 filters,
                 returnedCount = 0,
                 totalCount = totalCount ?? 0,
@@ -631,7 +643,9 @@ public sealed class AgentDownstreamClient(
                 item.StartDate,
                 item.EndDate,
                 workingDays = item.TotalDays,
-                item.Reason,
+                reason = item.Reason.Length > 160
+                    ? string.Concat(item.Reason.AsSpan(0, 157), "...")
+                    : item.Reason,
                 item.CreatedAtUtc,
                 status = requestStatus
             });
@@ -1791,7 +1805,16 @@ public sealed class AgentDownstreamClient(
         JsonElement Status,
         DateTime CreatedAtUtc);
 
-    private sealed record AgentEmployeeSearchResult(Guid Id, string Code, string FullName);
+    private sealed record AgentEmployeeSearchResult(
+        Guid Id,
+        string Code,
+        string FullName,
+        string? Email = null,
+        string? Role = null,
+        DateOnly? HireDate = null,
+        bool? IsActive = null,
+        string? DepartmentName = null,
+        string? ManagerName = null);
     private sealed record AgentEmployeeInformation(Guid Id, string Code, string FullName, string Email, string Role, DateOnly HireDate, bool IsActive, int DepartmentId, string DepartmentName, Guid? ManagerId, string? ManagerName);
     private sealed record AgentEmployeeOverviewResponse(AgentEmployeeSummary? Summary);
     private sealed record AgentEmployeeSummary(int Total, int Active, int Managers);

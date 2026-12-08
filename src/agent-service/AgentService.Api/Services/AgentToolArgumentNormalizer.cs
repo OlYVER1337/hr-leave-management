@@ -54,6 +54,7 @@ internal static class AgentToolArgumentNormalizer
 
         NormalizeRequestedYear(toolName, arguments, userMessages);
         NormalizeRequestedLeaveStatus(toolName, arguments, userMessages);
+        NormalizeRecentEmployeeLeaveSearch(toolName, arguments, userMessages);
         NormalizeEmployeeDepartmentGrouping(toolName, arguments, userMessages);
 
         var dateFields = GetDateFields(toolName);
@@ -187,6 +188,38 @@ internal static class AgentToolArgumentNormalizer
 
         if (requestsGrouping)
             arguments["groupByDepartment"] = true;
+    }
+
+    private static void NormalizeRecentEmployeeLeaveSearch(
+        string toolName,
+        IDictionary<string, object?> arguments,
+        IReadOnlyList<(string Role, string Content)> userMessages)
+    {
+        if (toolName != "search_employee_leave_requests" || userMessages.Count == 0)
+            return;
+
+        static bool RequestsRecentLeaves(string text)
+        {
+            var normalized = NormalizeWords(text);
+            return normalized.Contains("gan day", StringComparison.Ordinal) ||
+                   normalized.Contains("moi nhat", StringComparison.Ordinal) ||
+                   normalized.Contains("gan nhat", StringComparison.Ordinal) ||
+                   normalized.Contains("recent", StringComparison.Ordinal) ||
+                   normalized.Contains("latest", StringComparison.Ordinal);
+        }
+
+        var latestMessage = userMessages[^1].Content.Trim();
+        var selectedEmployeeCode = Regex.IsMatch(
+            latestMessage,
+            @"^[A-Za-z0-9_-]{2,32}$",
+            RegexOptions.CultureInvariant);
+        var recentFollowUp = selectedEmployeeCode &&
+            userMessages.Take(Math.Max(0, userMessages.Count - 1))
+                .TakeLast(4)
+                .Any(message => RequestsRecentLeaves(message.Content));
+
+        if (RequestsRecentLeaves(latestMessage) || recentFollowUp)
+            arguments["recent"] = true;
     }
 
     private static void NormalizeRequestedLeaveStatus(
