@@ -290,6 +290,33 @@ internal static class AgentToolResultParser
                 return false;
             var scopeLabel = scope == "All" ? "toàn hệ thống" : "trong phạm vi quản lý";
 
+            if (TryGetPropertyIgnoreCase(root, "groupedByDepartment", out var groupedElement) &&
+                groupedElement.ValueKind == JsonValueKind.True)
+            {
+                if (!TryGetPropertyIgnoreCase(root, "departments", out var departmentsElement) ||
+                    departmentsElement.ValueKind != JsonValueKind.Array)
+                    return false;
+
+                var departments = new List<(string Name, int Count)>();
+                foreach (var item in departmentsElement.EnumerateArray())
+                {
+                    if (!TryGetPropertyIgnoreCase(item, "departmentName", out var nameElement) ||
+                        nameElement.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrWhiteSpace(nameElement.GetString()) ||
+                        !TryGetPropertyIgnoreCase(item, "count", out var countElement) ||
+                        !countElement.TryGetInt32(out var count) ||
+                        count < 0)
+                        return false;
+
+                    departments.Add((nameElement.GetString()!.Trim(), count));
+                }
+
+                responseText = string.Join("\n",
+                    new[] { $"**Số lượng nhân viên theo phòng ban ({scopeLabel})**" }
+                    .Concat(departments.Select(item => $"- {item.Name}: {item.Count} nhân viên")));
+                return true;
+            }
+
             if (TryGetPropertyIgnoreCase(root, "filtered", out var filteredElement) &&
                 filteredElement.ValueKind == JsonValueKind.True)
             {
@@ -362,13 +389,20 @@ internal static class AgentToolResultParser
                 readScopeElement.ValueKind != JsonValueKind.String ||
                 !TryGetPropertyIgnoreCase(root, "decisionScope", out var decisionScopeElement) ||
                 decisionScopeElement.ValueKind != JsonValueKind.String ||
-                !TryGetPropertyIgnoreCase(root, "total", out var totalElement) ||
-                !totalElement.TryGetInt32(out var total) ||
                 !TryGetPropertyIgnoreCase(root, "pending", out var pendingElement) ||
                 !pendingElement.TryGetInt32(out var pending) ||
-                !TryGetPropertyIgnoreCase(root, "approved", out var approvedElement) ||
-                !approvedElement.TryGetInt32(out var approved) ||
-                total < 0 || pending < 0 || approved < 0)
+                pending < 0)
+                return false;
+
+            int? total = TryGetPropertyIgnoreCase(root, "total", out var totalElement) &&
+                         totalElement.TryGetInt32(out var parsedTotal)
+                ? parsedTotal
+                : null;
+            int? approved = TryGetPropertyIgnoreCase(root, "approved", out var approvedElement) &&
+                            approvedElement.TryGetInt32(out var parsedApproved)
+                ? parsedApproved
+                : null;
+            if (total < 0 || approved < 0)
                 return false;
 
             var readScope = readScopeElement.GetString();
@@ -386,8 +420,6 @@ internal static class AgentToolResultParser
                 "Team" => "trong phạm vi duyệt được cấp",
                 _ => null
             };
-            if (readScopeLabel is null || decisionScopeLabel is null)
-                return false;
 
             var hasFromDate = TryGetPropertyIgnoreCase(root, "fromDate", out var fromElement) &&
                               fromElement.ValueKind == JsonValueKind.String;
@@ -408,11 +440,66 @@ internal static class AgentToolResultParser
                 heading = $"Thống kê đơn nghỉ từ {FormatCalendarDate(fromDate)} đến {FormatCalendarDate(toDate)}";
             }
 
-            responseText = string.Join("\n",
-                $"**{heading}**",
-                $"- Tổng số đơn: {total} ({readScopeLabel})",
-                $"- Đơn đang chờ duyệt: {pending} ({decisionScopeLabel})",
-                $"- Đơn đã duyệt: {approved} ({readScopeLabel})");
+            var hasStatusFilter = TryGetPropertyIgnoreCase(root, "statusFilter", out var statusFilterElement) &&
+                                  statusFilterElement.ValueKind == JsonValueKind.String &&
+                                  !string.IsNullOrWhiteSpace(statusFilterElement.GetString());
+            if (hasStatusFilter)
+            {
+                var statusFilter = statusFilterElement.GetString();
+                string metric;
+                string scopeLabel;
+                int count;
+                switch (statusFilter)
+                {
+                    case "Pending":
+                        if (decisionScopeLabel is null)
+                            return false;
+                        metric = "Đơn đang chờ duyệt";
+                        scopeLabel = decisionScopeLabel;
+                        count = pending;
+                        break;
+                    case "Approved":
+                        if (approved is null || readScopeLabel is null)
+                            return false;
+                        metric = "Đơn đã duyệt";
+                        scopeLabel = readScopeLabel;
+                        count = approved.Value;
+                        break;
+                    case "Rejected":
+                        if (total is null || readScopeLabel is null)
+                            return false;
+                        metric = "Đơn đã từ chối";
+                        scopeLabel = readScopeLabel;
+                        count = total.Value;
+                        break;
+                    case "Cancelled":
+                        if (total is null || readScopeLabel is null)
+                            return false;
+                        metric = "Đơn đã hủy";
+                        scopeLabel = readScopeLabel;
+                        count = total.Value;
+                        break;
+                    default:
+                        return false;
+                }
+
+                responseText = string.Join("\n",
+                    $"**{heading}**",
+                    $"- {metric}: {count} ({scopeLabel})");
+                return true;
+            }
+
+            var summaryLines = new List<string> { $"**{heading}**" };
+            if (total.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Tổng số đơn: {total.Value} ({readScopeLabel})");
+            if (decisionScopeLabel is not null)
+                summaryLines.Add($"- Đơn đang chờ duyệt: {pending} ({decisionScopeLabel})");
+            if (approved.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Đơn đã duyệt: {approved.Value} ({readScopeLabel})");
+            if (summaryLines.Count == 1)
+                return false;
+
+            responseText = string.Join("\n", summaryLines);
             return true;
         }
         catch (JsonException)
