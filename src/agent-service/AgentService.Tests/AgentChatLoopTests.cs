@@ -2429,7 +2429,7 @@ public sealed class AgentChatLoopTests
     [InlineData("Approved", "Đơn đã duyệt", 2, "Có bao nhiêu đơn nghỉ đã duyệt từ ngày 09/12 đến 10/12/2026?")]
     [InlineData("Cancelled", "Đơn đã hủy", 3, "Có bao nhiêu đơn nghỉ đã hủy từ ngày 09/12 đến 20/12/2026?")]
     public async Task RunAsync_FormatsLeaveSummaryForRequestedStatus(
-        string status,
+        string requestedStatus,
         string expectedMetric,
         int expectedCount,
         string userMessage)
@@ -2437,7 +2437,7 @@ public sealed class AgentChatLoopTests
         var summary = AIFunctionFactory.Create(
             (string? fromDate, string? toDate, string? status) =>
             {
-                Assert.Equal(status, status);
+                Assert.Equal(requestedStatus, status);
                 return JsonSerializer.Serialize(new
                 {
                     status = "ok",
@@ -2448,7 +2448,7 @@ public sealed class AgentChatLoopTests
                     statusFilter = status,
                     total = expectedCount,
                     pending = 0,
-                    approved = status == "Approved" ? expectedCount : 0
+                    approved = requestedStatus == "Approved" ? expectedCount : 0
                 });
             },
             "get_leave_request_summary");
@@ -2458,8 +2458,8 @@ public sealed class AgentChatLoopTests
             new Dictionary<string, object?>
             {
                 ["fromDate"] = "2026-12-09",
-                ["toDate"] = status == "Approved" ? "2026-12-10" : "2026-12-20",
-                ["status"] = status
+                ["toDate"] = requestedStatus == "Approved" ? "2026-12-10" : "2026-12-20",
+                ["status"] = requestedStatus
             })));
         var loop = CreateLoop(
             chatClient.Object,
