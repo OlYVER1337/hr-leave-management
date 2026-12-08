@@ -61,6 +61,39 @@ public sealed class EmployeeService(
             counts.Managers);
     }
 
+    public async Task<EmployeeDepartmentSummaryResponse> GetVisibleDepartmentSummaryAsync(
+        Guid actorId,
+        EffectiveAuthorization authorization,
+        string? role,
+        bool? isActive,
+        CancellationToken cancellationToken = default)
+    {
+        var scopes = GetEmployeeReadScopes(actorId, authorization);
+        Role? roleFilter = null;
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            if (!Enum.TryParse<Role>(role, ignoreCase: true, out var parsedRole) || !Enum.IsDefined(parsedRole))
+                throw Problems.Invalid("role", "Role must be HR, Manager, or Employee.");
+            roleFilter = parsedRole;
+        }
+
+        var rows = await employeeRepository.GetVisibleDepartmentSummaryAsync(
+            actorId,
+            scopes.IncludeSelf,
+            scopes.IncludeTeam,
+            scopes.IncludeAll,
+            roleFilter,
+            isActive,
+            cancellationToken);
+
+        var scope = scopes.IncludeAll ? "All" : scopes.IncludeTeam ? "Team" : "Self";
+        return new EmployeeDepartmentSummaryResponse(
+            scope,
+            rows.Select(item => new EmployeeDepartmentCountResponse(
+                item.DepartmentName,
+                item.EmployeeCount)).ToArray());
+    }
+
     public async Task<PagedEmployeeResponse> GetVisiblePagedAsync(
         Guid actorId,
         EffectiveAuthorization authorization,
