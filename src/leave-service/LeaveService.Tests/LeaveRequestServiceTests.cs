@@ -1461,7 +1461,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             new Mock<ILeaveHrClient>().Object,
             TimeProvider.System);
 
-        await Assert.ThrowsAsync<RequestValidationException>(() =>
+        await Assert.ThrowsAsync<LeaveValidationException>(() =>
             service.GetSummaryAsync(
                 actorId, "Bearer actor", GlobalAccess(), CancellationToken.None,
                 statusText: "Archived"));
