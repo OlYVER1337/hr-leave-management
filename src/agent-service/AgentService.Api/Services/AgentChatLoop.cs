@@ -177,6 +177,15 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
+                else if (call.Name == "propose_create_leave_request" &&
+                         AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
+                             normalizedArguments!,
+                             request.Messages.Select(message => (message.Role, message.Content))))
+                {
+                    toolResult = AgentToolResultParser.ToolError(
+                        "missing_reason",
+                        "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất.");
+                }
                 else if ((call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request") &&
                          !attemptedProposalArguments.Add(JsonSerializer.Serialize(
                              normalizedArguments!.OrderBy(argument => argument.Key, StringComparer.Ordinal)
