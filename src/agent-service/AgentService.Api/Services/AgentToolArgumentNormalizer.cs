@@ -54,6 +54,7 @@ internal static class AgentToolArgumentNormalizer
 
         NormalizeRequestedYear(toolName, arguments, userMessages);
         NormalizeRequestedLeaveStatus(toolName, arguments, userMessages);
+        NormalizeEmployeeDepartmentGrouping(toolName, arguments, userMessages);
 
         var dateFields = GetDateFields(toolName);
         if (dateFields.Length == 0)
@@ -163,6 +164,26 @@ internal static class AgentToolArgumentNormalizer
         // multiple years must remain under model control and may require multiple calls.
         if (matches.Length == 1)
             arguments["year"] = matches[0];
+    }
+
+    private static void NormalizeEmployeeDepartmentGrouping(
+        string toolName,
+        IDictionary<string, object?> arguments,
+        IReadOnlyList<(string Role, string Content)> userMessages)
+    {
+        if (toolName != "get_employee_summary" || userMessages.Count == 0)
+            return;
+
+        var message = NormalizeWords(userMessages[^1].Content);
+        var requestsGrouping =
+            message.Contains("liet ke cac phong ban", StringComparison.Ordinal) ||
+            message.Contains("danh sach cac phong ban", StringComparison.Ordinal) ||
+            message.Contains("tung phong ban", StringComparison.Ordinal) ||
+            message.Contains("theo tung phong ban", StringComparison.Ordinal) ||
+            message.Contains("moi phong ban", StringComparison.Ordinal);
+
+        if (requestsGrouping)
+            arguments["groupByDepartment"] = true;
     }
 
     private static void NormalizeRequestedLeaveStatus(
