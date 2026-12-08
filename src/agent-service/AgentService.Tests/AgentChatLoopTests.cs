@@ -2023,6 +2023,7 @@ public sealed class AgentChatLoopTests
         Assert.Contains("cho biết lý do nghỉ cụ thể", result.Text, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Chưa tạo đề xuất", result.Text, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, proposalInvocations);
+        Assert.Single(chatClient.Invocations);
     }
 
 
