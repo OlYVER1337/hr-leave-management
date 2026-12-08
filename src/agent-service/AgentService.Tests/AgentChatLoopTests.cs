@@ -2306,4 +2306,79 @@ public sealed class AgentChatLoopTests
         Assert.Equal(3, inferenceCount);
     }
 
+
+    [Fact]
+    public async Task RunAsync_FormatsFilteredEmployeeSummaryInsteadOfGlobalTotals()
+    {
+        var summary = AIFunctionFactory.Create(
+            (string? departmentName, string? role, bool? isActive) =>
+            {
+                Assert.Equal("HR", departmentName);
+                Assert.Null(role);
+                Assert.Null(isActive);
+                return """{"status":"ok","scope":"All","filtered":true,"count":3,"departmentName":"HR","role":null,"isActive":null}""";
+            },
+            "get_employee_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "employee-summary-filter-call",
+            "get_employee_summary",
+            new Dictionary<string, object?>
+            {
+                ["departmentName"] = "HR",
+                ["role"] = null,
+                ["isActive"] = null
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summary),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage("user", "Phòng HR có bao nhiêu nhân viên?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("phòng HR", result.Text);
+        Assert.Contains("Số nhân viên phù hợp: 3", result.Text);
+        Assert.DoesNotContain("Tổng số nhân viên", result.Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_FormatsLeaveSummaryForRequestedDateRange()
+    {
+        var summary = AIFunctionFactory.Create(
+            (string? fromDate, string? toDate) =>
+            {
+                Assert.Equal("2026-12-09", fromDate);
+                Assert.Equal("2026-12-20", toDate);
+                return """{"status":"ok","readScope":"All","decisionScope":"All","fromDate":"2026-12-09","toDate":"2026-12-20","dateBasis":"leave_period_overlap","total":6,"pending":2,"approved":4}""";
+            },
+            "get_leave_request_summary");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "leave-summary-date-call",
+            "get_leave_request_summary",
+            new Dictionary<string, object?>
+            {
+                ["fromDate"] = "2026-12-09",
+                ["toDate"] = "2026-12-20"
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(summary),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage(
+                "user",
+                "Có bao nhiêu đơn nghỉ từ ngày 09/12 đến 20/12/2026?")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("từ 09/12/2026 đến 20/12/2026", result.Text);
+        Assert.Contains("Tổng số đơn: 6", result.Text);
+        Assert.DoesNotContain("Thống kê đơn nghỉ toàn hệ thống", result.Text);
+    }
+
 }

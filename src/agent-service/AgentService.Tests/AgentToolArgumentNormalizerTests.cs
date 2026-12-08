@@ -231,7 +231,8 @@ public sealed class AgentToolArgumentNormalizerTests
     [InlineData("check_my_leave_window", "startDate", "endDate")]
     [InlineData("get_hr_holidays", "fromDate", "toDate")]
     [InlineData("get_my_leave_calendar", "fromDate", "toDate")]
-    public void Normalize_PreservesExplicitDateRangesAcrossCalendarTools(
+    [InlineData("get_leave_request_summary", "fromDate", "toDate")]
+    public void Normalize_PreservesExplicitDateRangesAcrossCalendarAndSummaryTools(
         string toolName,
         string startField,
         string endField)
