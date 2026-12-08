@@ -225,4 +225,56 @@ public sealed class AgentToolArgumentNormalizerTests
             [("user", "Tôi muốn nghỉ ngày mai.")]));
     }
 
+
+    [Theory]
+    [InlineData("check_working_day_calendar", "startDate", "endDate")]
+    [InlineData("check_my_leave_window", "startDate", "endDate")]
+    [InlineData("get_hr_holidays", "fromDate", "toDate")]
+    [InlineData("get_my_leave_calendar", "fromDate", "toDate")]
+    public void Normalize_PreservesExplicitDateRangesAcrossCalendarTools(
+        string toolName,
+        string startField,
+        string endField)
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            [startField] = "2027-01-02",
+            [endField] = null
+        };
+        if (toolName == "check_my_leave_window")
+            arguments["workingDays"] = 2;
+
+        var result = AgentToolArgumentNormalizer.Normalize(
+            toolName,
+            arguments,
+            [("user", "Ngày 2/1/2027 đến ngày 3/1/2027 tôi muốn kiểm tra lịch.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2027-01-02", result[startField]);
+        Assert.Equal("2027-01-03", result[endField]);
+        if (toolName == "check_my_leave_window")
+            Assert.Null(result["workingDays"]);
+    }
+
+    [Fact]
+    public void Normalize_RecognizesDateRangeWrittenWithDashWithoutTu()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "propose_create_leave_request",
+            new Dictionary<string, object?>
+            {
+                ["leaveTypeCode"] = "ANNUAL",
+                ["startDate"] = "2027-01-02",
+                ["workingDays"] = 2,
+                ["endDate"] = null,
+                ["reason"] = "Việc gia đình"
+            },
+            [("user", "Tôi muốn nghỉ phép: 02/01/2027 – 03/01/2027.")],
+            new DateOnly(2026, 12, 8));
+
+        Assert.Equal("2027-01-02", result["startDate"]);
+        Assert.Equal("2027-01-03", result["endDate"]);
+        Assert.Null(result["workingDays"]);
+    }
+
 }
