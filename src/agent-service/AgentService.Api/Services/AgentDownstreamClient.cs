@@ -654,7 +654,17 @@ public sealed class AgentDownstreamClient(
         return JsonSerializer.Serialize(new
         {
             status = "ok",
-            employee = new { employee.FullName, employee.Code },
+            employee = new
+            {
+                employee.FullName,
+                employee.Code,
+                employee.Email,
+                employee.Role,
+                employee.HireDate,
+                employee.IsActive,
+                employee.DepartmentName,
+                employee.ManagerName
+            },
             filters,
             returnedCount = formattedRequests.Count,
             totalCount = totalCount ?? formattedRequests.Count,

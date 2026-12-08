@@ -343,6 +343,15 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(employeeSelectionMessage));
                     }
 
+                    if (functionCalls.Length == 1 &&
+                        call.Name == "search_employee_leave_requests" &&
+                        AgentToolResultParser.TryFormatEmployeeLeaveRequestsResult(resultText, out var employeeLeaveRequestsMessage))
+                    {
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(employeeLeaveRequestsMessage));
+                    }
+
                     if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _))
                     {
                         logger.LogWarning(
