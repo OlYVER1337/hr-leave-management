@@ -214,4 +214,15 @@ public sealed class AgentToolArgumentNormalizerTests
         Assert.Equal(2027, result["year"]);
     }
 
+
+    [Fact]
+    public void HasUnsubstantiatedGenericReason_BlocksMissingReason()
+    {
+        var arguments = new Dictionary<string, object?> { ["reason"] = " " };
+
+        Assert.True(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
+            arguments,
+            [("user", "Tôi muốn nghỉ ngày mai.")]));
+    }
+
 }
