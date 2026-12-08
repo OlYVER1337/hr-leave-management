@@ -506,6 +506,10 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
 
         // Pending comes only from Team decision scope; Approved and Total come only from Self read scope.
         Assert.Equal((Pending: 1, Approved: 1, Total: 2), summary);
+
+        var employeeCounts = await new LeaveRequestRepository(summaryContext)
+            .GetEmployeeCountsAsync(actor, readSelfButDecideTeam, [teamMember]);
+        Assert.Equal((Pending: 1, Approved: 1, Rejected: 0, Cancelled: 0, Total: 2), employeeCounts);
     }
 
 
