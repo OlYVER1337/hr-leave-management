@@ -211,11 +211,11 @@ internal static class AgentToolArgumentNormalizer
         startDate = default;
         endDate = default;
 
-        // Only use the most recent user message that actually mentions a date.
-        // This lets a short follow-up such as "lý do việc cá nhân" retain the
-        // immediately preceding date range, but prevents an older range from
-        // overriding a newer, unrelated date request.
-        for (var index = userMessages.Count - 1; index >= 0; index--)
+        // A short follow-up such as a leave type/reason clarification may reuse
+        // the immediately preceding date range. Never carry a range across many
+        // later user turns, where it could belong to a different request.
+        var earliestRelevantMessage = Math.Max(0, userMessages.Count - 4);
+        for (var index = userMessages.Count - 1; index >= earliestRelevantMessage; index--)
         {
             var content = userMessages[index].Content;
             if (!DateMentionRegex.IsMatch(content))
