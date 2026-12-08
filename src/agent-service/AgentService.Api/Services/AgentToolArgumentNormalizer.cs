@@ -11,7 +11,7 @@ namespace AgentService.Api.Services;
 internal static class AgentToolArgumentNormalizer
 {
     private const string DateTokenPattern =
-        @"(?:hôm\s*nay|ngày\s*(?:mai|mốt|kia)|mai|mốt|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*[/.-]\s*\d{1,2}(?:\s*[/.-]\s*\d{4})?|\s*tháng\s*\d{1,2}(?:\s*năm\s*\d{4})?))";
+        @"(?:hôm\s*nay|ngày\s*(?:mai|mốt|kia)|mai|mốt|kia|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:\s*[/.-]\s*\d{1,2}(?:\s*[/.-]\s*\d{4})?|\s*tháng\s*\d{1,2}(?:\s*năm\s*\d{4})?))";
 
     private static readonly Regex DateRangeRegex = new(
         $@"(?:\btừ\s*(?:ngày\s*)?|\bngày\s*)(?<start>{DateTokenPattern})\s*(?:đến|tới|[-–—])\s*(?:ngày\s*)?(?<end>{DateTokenPattern})",
@@ -168,34 +168,16 @@ internal static class AgentToolArgumentNormalizer
         IReadOnlyList<(string Role, string Content)> userMessages,
         int currentYear)
     {
-        // Explicit year supplied by the user outranks a potentially mis-normalized
-        // ISO date produced by the model.
-        for (var index = userMessages.Count - 1; index >= 0; index--)
+        // Only a recent year statement may supply a year for dates without one.
+        // Never inherit a year from an unrelated older request or trust the model's
+        // ISO year when the user explicitly supplied a date without a year.
+        var earliestRelevantMessage = Math.Max(0, userMessages.Count - 4);
+        for (var index = userMessages.Count - 1; index >= earliestRelevantMessage; index--)
         {
             var yearMatch = YearRegex.Match(userMessages[index].Content);
             if (yearMatch.Success &&
                 int.TryParse(yearMatch.Groups["year"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var requestedYear))
                 return requestedYear;
-        }
-
-        foreach (var key in new[] { "startDate", "endDate", "fromDate", "toDate" })
-        {
-            if (TryGetString(arguments, key, out var value) &&
-                DateOnly.TryParseExact(
-                    value,
-                    "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var parsed))
-                return parsed.Year;
-        }
-
-        for (var index = userMessages.Count - 1; index >= 0; index--)
-        {
-            var match = YearRegex.Match(userMessages[index].Content);
-            if (match.Success &&
-                int.TryParse(match.Groups["year"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var year))
-                return year;
         }
 
         return currentYear;
