@@ -463,7 +463,7 @@ public sealed class AgentToolArgumentNormalizerTests
             [("user", "Liệt kê các phòng ban và số lượng nhân viên từng phòng.")],
             new DateOnly(2026, 12, 8));
 
-        Assert.True(result["groupByDepartment"]);
+        Assert.True(Assert.IsType<bool>(result["groupByDepartment"]));
     }
 
     [Theory]
@@ -478,7 +478,7 @@ public sealed class AgentToolArgumentNormalizerTests
             [("user", userMessage)],
             new DateOnly(2026, 12, 8));
 
-        Assert.True(result["groupByDepartment"]);
+        Assert.True(Assert.IsType<bool>(result["groupByDepartment"]));
     }
 
     [Fact]
@@ -490,7 +490,7 @@ public sealed class AgentToolArgumentNormalizerTests
             [("user", "Phòng HR có bao nhiêu nhân viên?")],
             new DateOnly(2026, 12, 8));
 
-        Assert.False(result["groupByDepartment"]);
+        Assert.False(Assert.IsType<bool>(result["groupByDepartment"]));
     }
 
     [Theory]
