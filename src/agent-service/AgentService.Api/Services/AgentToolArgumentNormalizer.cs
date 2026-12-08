@@ -156,7 +156,7 @@ internal static class AgentToolArgumentNormalizer
             if (matches.Count == 0)
                 return false;
 
-            var match = matches[^1];
+            var match = matches[matches.Count - 1];
             var fallbackYear = GetFallbackYear(arguments, userMessages, today.Year);
             if (!TryParseDateParts(match.Groups["start"].Value, out var startParts) ||
                 !TryParseDateParts(match.Groups["end"].Value, out var endParts))
