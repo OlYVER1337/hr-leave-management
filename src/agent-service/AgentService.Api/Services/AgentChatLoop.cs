@@ -323,6 +323,24 @@ public sealed class AgentChatLoop(
                             AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
                     }
 
+                    if (call.Name == "get_leave_request_summary")
+                    {
+                        if (!AgentToolResultParser.TryFormatLeaveRequestSummaryResult(resultText, out var leaveSummaryMessage))
+                        {
+                            logger.LogWarning(
+                                "The leave request summary tool returned an unsupported payload shape: {PayloadShape}.",
+                                AgentToolResultParser.DescribePayloadShape(resultText));
+                            throw new AgentChatLoopException(
+                                "invalid_leave_summary_response",
+                                "Không thể đọc thống kê đơn nghỉ trong phạm vi quyền hiện tại. Vui lòng thử lại.",
+                                StatusCodes.Status502BadGateway);
+                        }
+
+                        return new AgentChatResponse(
+                            "completed",
+                            AgentResponseProtector.Protect(leaveSummaryMessage));
+                    }
+
                     if (call.Name == "propose_create_leave_request" &&
                         AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
                     {
