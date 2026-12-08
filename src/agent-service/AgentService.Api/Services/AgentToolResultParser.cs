@@ -421,6 +421,98 @@ internal static class AgentToolResultParser
         }
     }
 
+    internal static bool TryFormatEmployeeInformationResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String)
+                return false;
+
+            var statusValue = status.GetString();
+            if (string.Equals(statusValue, "not_found", StringComparison.OrdinalIgnoreCase))
+            {
+                responseText = TryGetPropertyIgnoreCase(root, "message", out var notFoundMessage) &&
+                               notFoundMessage.ValueKind == JsonValueKind.String
+                    ? notFoundMessage.GetString() ?? "Không tìm thấy nhân viên phù hợp."
+                    : "Không tìm thấy nhân viên phù hợp trong phạm vi được phép.";
+                return true;
+            }
+            if (string.Equals(statusValue, "ambiguous", StringComparison.OrdinalIgnoreCase))
+            {
+                var candidates = new List<string>();
+                if (TryGetPropertyIgnoreCase(root, "candidates", out var items) && items.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in items.EnumerateArray())
+                    {
+                        if (!TryGetPropertyIgnoreCase(item, "fullName", out var name) || name.ValueKind != JsonValueKind.String)
+                            continue;
+                        var code = TryGetPropertyIgnoreCase(item, "code", out var codeValue) && codeValue.ValueKind == JsonValueKind.String
+                            ? codeValue.GetString() : null;
+                        candidates.Add($"{name.GetString()} (Mã nhân viên: {code})");
+                        if (candidates.Count == 10) break;
+                    }
+                }
+                responseText = candidates.Count == 0
+                    ? "Có nhiều nhân viên phù hợp. Vui lòng cung cấp mã nhân viên để phân biệt."
+                    : "Có nhiều nhân viên phù hợp. Vui lòng chọn đúng nhân viên:\n" + string.Join("\n", candidates.Select((value, index) => $"{index + 1}. {value}"));
+                return true;
+            }
+
+            if (!string.Equals(statusValue, "ok", StringComparison.OrdinalIgnoreCase) ||
+                !TryGetPropertyIgnoreCase(root, "employee", out var employee) ||
+                employee.ValueKind != JsonValueKind.Object)
+                return false;
+
+            string Read(string name) =>
+                TryGetPropertyIgnoreCase(employee, name, out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() ?? "Chưa có dữ liệu"
+                    : "Chưa có dữ liệu";
+
+            var active = TryGetPropertyIgnoreCase(employee, "isActive", out var activeValue) &&
+                         activeValue.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+                         activeValue.GetBoolean();
+            responseText = string.Join("\n",
+                "**Thông tin nhân viên**",
+                $"- Họ tên: {Read("fullName")}",
+                $"- Mã nhân viên: {Read("code")}",
+                $"- Email: {Read("email")}",
+                $"- Vai trò: {Read("role")}",
+                $"- Phòng ban: {Read("departmentName")}",
+                $"- Quản lý trực tiếp: {Read("managerName")}",
+                $"- Ngày vào làm: {Read("hireDate")}",
+                $"- Trạng thái: {(active ? "Đang hoạt động" : "Ngừng hoạt động")}");
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryGetPlainToolText(string result, out string text)
+    {
+        text = result.Trim();
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        // Không bao giờ hiển thị JSON thô hoặc payload kỹ thuật như câu trả lời cho người dùng.
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+
     internal static bool TryFormatCalendarResult(string result, out string responseText)
     {
         responseText = string.Empty;

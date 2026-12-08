@@ -515,16 +515,28 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
     {
         var actor = Guid.NewGuid();
         var manager = Guid.NewGuid();
-        var before = await CreateAsync(Guid.NewGuid(), manager, new DateOnly(2030, 2, 25), new DateOnly(2030, 2, 28));
-        var inside = await CreateAsync(Guid.NewGuid(), manager, new DateOnly(2030, 3, 10), new DateOnly(2030, 3, 11));
-        var after = await CreateAsync(Guid.NewGuid(), manager, new DateOnly(2030, 6, 12), new DateOnly(2030, 6, 13));
+        var beforeEmployee = Guid.NewGuid();
+        var insideEmployee = Guid.NewGuid();
+        var afterEmployee = Guid.NewGuid();
+
+        var before = await CreateAsync(beforeEmployee, manager, new DateOnly(2030, 2, 25), new DateOnly(2030, 2, 28));
+        var inside = await CreateAsync(insideEmployee, manager, new DateOnly(2030, 3, 10), new DateOnly(2030, 3, 11));
+        var after = await CreateAsync(afterEmployee, manager, new DateOnly(2030, 6, 12), new DateOnly(2030, 6, 13));
 
         var from = new DateOnly(2030, 3, 1);
         var to = new DateOnly(2030, 6, 11);
+        var teamEmployeeIds = new[] { beforeEmployee, insideEmployee, afterEmployee };
+        var teamAccess = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Team"]),
+            new LeavePermissionGrant("leaves.decide", ["Team"])
+        ]);
+
         await using var context = _fixture.CreateContext();
-        var summary = await new LeaveRequestRepository(context).GetSummaryAsync(
-            actor, GlobalAccess(), [], CancellationToken.None, from, to);
-        var visible = await VisibleAsync(actor, GlobalAccess(), from: from, to: to);
+        var repository = new LeaveRequestRepository(context);
+        var summary = await repository.GetSummaryAsync(
+            actor, teamAccess, teamEmployeeIds, CancellationToken.None, from, to);
+        var visible = await VisibleAsync(
+            actor, teamAccess, calendarOnly: false, from: from, to: to, team: teamEmployeeIds);
 
         Assert.Equal(1, summary.Pending);
         Assert.Equal(0, summary.Approved);
