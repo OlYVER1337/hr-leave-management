@@ -48,7 +48,9 @@ public interface ILeaveRequestRepository
         Guid employeeId,
         LeaveAccess access,
         IReadOnlyCollection<Guid> teamEmployeeIds,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null);
 
     Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListPendingAsync(CancellationToken cancellationToken = default);

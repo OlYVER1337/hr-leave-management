@@ -403,7 +403,9 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         Guid employeeId,
         LeaveAccess access,
         IReadOnlyCollection<Guid> teamEmployeeIds,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null)
     {
         var teamIds = teamEmployeeIds.Distinct().ToArray();
         var canReadAll = access.CanReadAll;
@@ -412,8 +414,15 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         var canDecideAll = access.CanDecideAll;
         var canDecideTeam = access.CanDecideTeam && teamIds.Length > 0;
 
-        var result = await context.LeaveRequests
-            .AsNoTracking()
+        // A leave request belongs to a date range when its leave interval overlaps
+        // the requested interval. Apply this predicate in SQL before aggregating.
+        var query = context.LeaveRequests.AsNoTracking();
+        if (from.HasValue)
+            query = query.Where(item => item.EndDate >= from.Value);
+        if (to.HasValue)
+            query = query.Where(item => item.StartDate <= to.Value);
+
+        var result = await query
             .GroupBy(_ => 1)
             .Select(group => new
             {

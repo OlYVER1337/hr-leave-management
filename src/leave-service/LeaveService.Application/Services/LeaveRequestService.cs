@@ -372,11 +372,18 @@ public sealed class LeaveRequestService(
         Guid employeeId,
         string authorization,
         LeaveAccess access,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanDecide)
             throw new LeaveForbiddenException("The caller does not have leaves.decide permission.");
+        if (from.HasValue != to.HasValue)
+            throw Invalid("dateRange", "Cần cung cấp cả ngày bắt đầu và ngày kết thúc để thống kê theo khoảng ngày.");
+        if (from.HasValue &&
+            (to!.Value < from.Value || to.Value.DayNumber - from.Value.DayNumber + 1 > 366))
+            throw Invalid("dateRange", "Khoảng ngày thống kê phải hợp lệ và không vượt quá 366 ngày.");
 
         // Read and decision scopes can differ. Read-only counters are hidden when
         // the caller has no leaves.read grant; the approval inbox still works.
@@ -390,7 +397,9 @@ public sealed class LeaveRequestService(
             employeeId,
             access,
             teamEmployeeIds,
-            cancellationToken);
+            cancellationToken,
+            from,
+            to);
 
         return new LeaveRequestSummaryResponse(
             counts.Pending,
