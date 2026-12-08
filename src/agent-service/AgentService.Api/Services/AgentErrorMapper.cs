@@ -47,6 +47,7 @@ internal static class AgentErrorMapper
         "no_policy_for_year" => "Chưa có chính sách nghỉ cho năm này.",
         "invalid_leave_request" => "Yêu cầu nghỉ chưa hợp lệ. Vui lòng kiểm tra loại nghỉ, ngày nghỉ và lý do.",
         "invalid_request" or "invalid_start_date" or "invalid_end_date" => "Thông tin ngày nghỉ hoặc lý do chưa hợp lệ. Vui lòng kiểm tra lại.",
+        "missing_reason" => "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất nghỉ.",
         "invalid_date_range" => "Khoảng ngày nghỉ chưa hợp lệ. Vui lòng kiểm tra ngày bắt đầu và ngày kết thúc.",
         "invalid_working_day_count" => "Số ngày làm việc cần nghỉ chưa hợp lệ.",
         "no_working_days_in_range" => "Khoảng ngày đã chọn chỉ gồm cuối tuần hoặc ngày nghỉ theo lịch HR, không có ngày làm việc để tạo đơn. Vui lòng chọn lại khoảng ngày.",
