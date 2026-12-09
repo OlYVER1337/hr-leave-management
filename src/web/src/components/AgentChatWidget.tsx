@@ -252,7 +252,7 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
 function parseLeaveRequestsMessage(lines: string[]): StructuredMessage | null {
   const headingIndex = lines.findIndex((line) => {
     const heading = line.match(/^\*\*(.+?)\*\*/)?.[1]?.trim() ?? '';
-    return /^(?:(?:các|danh sách)\s+)?(?:\d+\s+)?đơn nghỉ\b/i.test(heading);
+    return /^(?:(?:các|danh sách)\s+)?(?:\d+\s+)?đơn nghỉ(?=\s|$)/i.test(heading);
   });
   if (headingIndex < 0) return null;
 
