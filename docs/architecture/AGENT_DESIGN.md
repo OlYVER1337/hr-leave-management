@@ -2,7 +2,7 @@
 
 **Nguồn đối chiếu:** mã Agent trên nhánh `fix/agent-leave-conversation-flow`, code revision `9233fbba0038f803236b2d3168acf710c3246d71` (09/12/2026). Các commit tài liệu được tạo sau code revision này; SHA trên không phải HEAD tài liệu hiện tại. Agent chưa được merge vào `master` và chưa có bằng chứng triển khai production.
 
-**Trạng thái kiểm thử gần nhất do người dùng cung cấp:** Agent Service **281/281 passed**, 0 failed, 0 skipped; build thành công trong 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lần chạy này, code tiếp tục được sửa để ẩn UUID đơn nghỉ khỏi phản hồi và bổ sung regression test; HEAD `9233fbba0038f803236b2d3168acf710c3246d71` chưa có kết quả test/build xác nhận. Suite hiện dự kiến tăng thêm một test so với lượt 281; không xem kết quả cũ là bằng chứng pass cho HEAD mới.
+**Trạng thái kiểm thử gần nhất do người dùng cung cấp:** Agent Service **281/281 passed**, 0 failed, 0 skipped; build thành công trong 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lần chạy này, code tiếp tục được sửa để ẩn UUID đơn nghỉ khỏi phản hồi và bổ sung regression test; code revision `9233fbba0038f803236b2d3168acf710c3246d71` chưa có kết quả test/build xác nhận. Suite hiện dự kiến tăng thêm một test so với lượt 281; không xem kết quả cũ là bằng chứng pass cho HEAD mới.
 
 **Phạm vi:** trợ lý nhân sự dùng Gemini qua Agent Service và MCP; đọc nghiệp vụ HR/Leave trong phạm vi quyền hiện hành; chuẩn bị đề xuất tạo/hủy/duyệt/từ chối đơn nghỉ. Không có RAG, vector database hoặc database riêng cho Agent.
 
