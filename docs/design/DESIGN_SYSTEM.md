@@ -251,7 +251,7 @@ Agent là widget nổi ở góc dưới màn hình, không phải route riêng.
 | Thành phần | Hiện trạng |
 |---|---|
 | Launcher | Nút chat nổi; mở/thu nhỏ panel và báo tin nhắn chưa đọc khi panel đóng. |
-| Panel desktop | Rộng tối đa 520 px, cao tối đa 780 px; đặt ở góc dưới/phải. |
+| Panel desktop | Rộng tối đa 620 px, cao tối đa 820 px; CSS giới hạn thêm theo viewport (rộng trừ 40 px, cao trừ 116 px), đặt ở góc dưới/phải. |
 | Panel mobile | Fixed layout; cách mép phải 10 px, rộng `calc(100vw - 20px)`, cao tối đa 760 px và co theo viewport. |
 | Assistant result | Kết quả có cấu trúc hiển thị trong result card viền nhẹ; tiêu đề, trường nhãn/giá trị, danh sách đơn và ghi chú được tách riêng. |
 | Balance | Bảng số dư có 5 cột: Loại nghỉ, Được cấp, Đã dùng, Đang chờ, Còn lại; bảng cuộn ngang trên màn hình nhỏ. |
