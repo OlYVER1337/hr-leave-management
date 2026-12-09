@@ -9,7 +9,7 @@ public sealed class AgentToolResultParserTests
     public void TryFormatEmployeeLeaveRequestsResult_DoesNotExposeInternalRequestIds()
     {
         const string requestId = "65a2a04a-680c-459d-93b1-86b483b20b24";
-        var result = $"""
+        var result = """
             {
               "status":"ok",
               "returnedCount":1,
@@ -17,7 +17,7 @@ public sealed class AgentToolResultParserTests
               "mayHaveMore":false,
               "filters":{},
               "requests":[{
-                "id":"{{requestId}}",
+                "id":"REQUEST_ID",
                 "leaveType":"Nghỉ phép năm",
                 "startDate":"2026-12-03",
                 "endDate":"2026-12-04",
@@ -26,7 +26,7 @@ public sealed class AgentToolResultParserTests
                 "reason":"Về quê"
               }]
             }
-            """;
+            """.Replace("REQUEST_ID", requestId, StringComparison.Ordinal);
 
         var formatted = AgentToolResultParser.TryFormatEmployeeLeaveRequestsResult(result, out var text);
 
