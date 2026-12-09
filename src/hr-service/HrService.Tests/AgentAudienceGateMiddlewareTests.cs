@@ -13,6 +13,8 @@ public sealed class AgentAudienceGateMiddlewareTests
     [InlineData("POST", "/api/v1/employees", false)]
     [InlineData("GET", "/api/v1/employees/overview", true)]
     [InlineData("POST", "/api/v1/employees/overview", false)]
+    [InlineData("GET", "/api/v1/employees/department-summary", true)]
+    [InlineData("POST", "/api/v1/employees/department-summary", false)]
     [InlineData("GET", "/api/v1/leave-catalog", true)]
     [InlineData("GET", "/api/v1/leave-types", true)]
     [InlineData("GET", "/api/v1/leave-policies", true)]
