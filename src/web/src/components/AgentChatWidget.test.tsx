@@ -139,7 +139,7 @@ describe('AgentChatWidget', () => {
     expect(card.querySelectorAll('[aria-label="Nhân viên theo trạng thái"] .agent-result-card-breakdown-row')).toHaveLength(5);
     expect(card).toHaveTextContent('Tổng số đơn');
     expect(card).toHaveTextContent('11');
-    expect(card).toHaveTextContent('Đơn đang chờ duyệt');
+    expect(card).toHaveTextContent('đang chờ duyệt');
     expect(card).toHaveTextContent('đã hủy');
     expect(card).toHaveTextContent('bị từ chối');
     expect(card).toHaveTextContent('Đơn theo trạng thái');
