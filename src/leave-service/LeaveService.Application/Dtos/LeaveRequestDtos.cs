@@ -140,3 +140,5 @@ public sealed record LeaveBalanceEntitlement(int LeaveTypeId, decimal Entitled, 
 public sealed record HrHoliday(int Id, DateOnly HolidayDate, string Name);
 
 public sealed record AnnualLeaveAllocation(int Year, decimal Days, decimal Entitled, int? PolicyVersionId = null);
+
+public sealed record LeaveBalanceUsage(int LeaveTypeId, decimal Used, decimal Pending);
