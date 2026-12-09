@@ -157,6 +157,21 @@ public sealed class AgentDownstreamClient(
         if (summary is null)
             return Error("invalid_response", "Leave Service không trả về thống kê đơn nghỉ hợp lệ.");
 
+        var requestStatusCounts = new[]
+        {
+            new { status = "Pending", label = "đang chờ duyệt", count = (int?)summary.Pending },
+            new { status = "Approved", label = "đã duyệt", count = summary.Approved },
+            new { status = "Rejected", label = "đã từ chối", count = summary.Rejected },
+            new { status = "Cancelled", label = "đã hủy", count = summary.Cancelled }
+        };
+        var employeeStatusCounts = new[]
+        {
+            new { status = "Pending", label = "đơn đang chờ duyệt", count = summary.PendingEmployeeCount },
+            new { status = "Approved", label = "đơn đã duyệt", count = summary.ApprovedEmployeeCount },
+            new { status = "Rejected", label = "đơn bị từ chối", count = summary.RejectedEmployeeCount },
+            new { status = "Cancelled", label = "đơn đã hủy", count = summary.CancelledEmployeeCount }
+        };
+
         return JsonSerializer.Serialize(new
         {
             status = "ok",
@@ -167,6 +182,7 @@ public sealed class AgentDownstreamClient(
             statusFilter = normalizedStatus,
             dateBasis = fromDate.HasValue ? "leave_period_overlap" : null,
             total = summary.Total,
+            requestStatusCounts,
             pending = summary.Pending,
             approved = summary.Approved,
             pendingEmployeeCount = summary.PendingEmployeeCount,
@@ -174,6 +190,7 @@ public sealed class AgentDownstreamClient(
             rejectedEmployeeCount = summary.RejectedEmployeeCount,
             cancelledEmployeeCount = summary.CancelledEmployeeCount,
             totalEmployeeCount = summary.TotalEmployeeCount,
+            employeeStatusCounts,
             rejected = summary.Rejected,
             cancelled = summary.Cancelled
         }, AgentHttpRequest.JsonOptions);
@@ -595,31 +612,35 @@ public sealed class AgentDownstreamClient(
             to = toDate,
             recent
         };
+        var employeeProfile = new
+        {
+            employee.FullName,
+            employee.Code,
+            employee.Email,
+            employee.Role,
+            employee.HireDate,
+            employee.IsActive,
+            employee.DepartmentName,
+            employee.ManagerName
+        };
 
         if (requests.Length == 0)
         {
-            return JsonSerializer.Serialize(new
+            var emptyResult = new Dictionary<string, object?>
             {
-                status = "ok",
-                employee = new
-                {
-                    employee.FullName,
-                    employee.Code,
-                    employee.Email,
-                    employee.Role,
-                    employee.HireDate,
-                    employee.IsActive,
-                    employee.DepartmentName,
-                    employee.ManagerName
-                },
-                filters,
-                returnedCount = 0,
-                totalCount = totalCount ?? 0,
-                limit,
-                mayHaveMore = false,
-                requests = Array.Empty<object>(),
-                message = "Không tìm thấy đơn nghỉ phù hợp với bộ lọc đã chọn."
-            }, AgentHttpRequest.JsonOptions);
+                ["status"] = "ok",
+                ["filters"] = filters,
+                ["returnedCount"] = 0,
+                ["totalCount"] = totalCount ?? 0,
+                ["limit"] = limit,
+                ["mayHaveMore"] = false,
+                ["requests"] = Array.Empty<object>(),
+                ["message"] = "Không tìm thấy đơn nghỉ phù hợp với bộ lọc đã chọn."
+            };
+            if (recent)
+                emptyResult["employee"] = employeeProfile;
+
+            return JsonSerializer.Serialize(emptyResult, AgentHttpRequest.JsonOptions);
         }
 
         var (resolvedLeaveTypeNames, typeNamesError) = await GetLeaveTypeNamesAsync(
@@ -654,27 +675,20 @@ public sealed class AgentDownstreamClient(
             });
         }
 
-        return JsonSerializer.Serialize(new
+        var result = new Dictionary<string, object?>
         {
-            status = "ok",
-            employee = new
-            {
-                employee.FullName,
-                employee.Code,
-                employee.Email,
-                employee.Role,
-                employee.HireDate,
-                employee.IsActive,
-                employee.DepartmentName,
-                employee.ManagerName
-            },
-            filters,
-            returnedCount = formattedRequests.Count,
-            totalCount = totalCount ?? formattedRequests.Count,
-            limit,
-            mayHaveMore,
-            requests = formattedRequests
-        }, AgentHttpRequest.JsonOptions);
+            ["status"] = "ok",
+            ["filters"] = filters,
+            ["returnedCount"] = formattedRequests.Count,
+            ["totalCount"] = totalCount ?? formattedRequests.Count,
+            ["limit"] = limit,
+            ["mayHaveMore"] = mayHaveMore,
+            ["requests"] = formattedRequests
+        };
+        if (recent)
+            result["employee"] = employeeProfile;
+
+        return JsonSerializer.Serialize(result, AgentHttpRequest.JsonOptions);
     }
 
     public async Task<string> GetMyLeaveRequestsAsync(
