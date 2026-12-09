@@ -906,7 +906,7 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_AddsOneToolResultForEachCallBeforeContinuing()
     {
         IReadOnlyList<ChatMessage>? secondTurnMessages = null;
-        var todayTool = AIFunctionFactory.Create(
+        var detailTool = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
             "get_leave_request_details");
         var chatClient = new Mock<IChatClient>();
@@ -933,7 +933,7 @@ public sealed class AgentChatLoopTests
             });
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(todayTool),
+            new FakeMcpSessionFactory(detailTool),
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
@@ -1487,7 +1487,7 @@ public sealed class AgentChatLoopTests
     [Fact]
     public async Task RunAsync_StopsAtConfiguredIterationLimit()
     {
-        var todayTool = AIFunctionFactory.Create(
+        var detailTool = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
             "get_leave_request_details");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
@@ -1496,7 +1496,7 @@ public sealed class AgentChatLoopTests
             new Dictionary<string, object?>())));
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(todayTool),
+            new FakeMcpSessionFactory(detailTool),
             new AgentHostOptions { MaxIterations = 1 });
 
         var exception = await Assert.ThrowsAsync<AgentChatLoopException>(() =>
@@ -1690,7 +1690,7 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_RetriesTransientFailureForReadOnlyTool()
     {
         var toolInvocations = 0;
-        var todayTool = AIFunctionFactory.Create(
+        var detailTool = AIFunctionFactory.Create(
             () =>
             {
                 toolInvocations++;
@@ -1726,12 +1726,12 @@ public sealed class AgentChatLoopTests
                 modelCalls++;
                 return Task.FromResult(modelCalls == 1
                     ? new ChatResponse(CreateToolCall(
-                        "today-call",
+                        "detail-call",
                         "get_leave_request_details",
                         new Dictionary<string, object?>()))
                     : new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hôm nay là thứ năm.")));
             });
-        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(todayTool), new AgentHostOptions());
+        var loop = CreateLoop(chatClient.Object, new FakeMcpSessionFactory(detailTool), new AgentHostOptions());
 
         var result = await loop.RunAsync(
             new AgentChatRequest([new AgentChatMessage("user", "Hôm nay là ngày nào?")]),
@@ -1852,7 +1852,7 @@ public sealed class AgentChatLoopTests
     public async Task RunAsync_PassesConfiguredTemperatureToEveryModelIteration()
     {
         var responseCount = 0;
-        var todayTool = AIFunctionFactory.Create(
+        var detailTool = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""",
             "get_leave_request_details");
         var chatClient = new Mock<IChatClient>();
@@ -1870,14 +1870,14 @@ public sealed class AgentChatLoopTests
                 responseCount++;
                 return Task.FromResult(responseCount == 1
                     ? new ChatResponse(CreateToolCall(
-                        "today-call",
+                        "detail-call",
                         "get_leave_request_details",
                         new Dictionary<string, object?>()))
                     : new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hôm nay là thứ năm.")));
             });
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(todayTool),
+            new FakeMcpSessionFactory(detailTool),
             new AgentHostOptions { Temperature = 0.35f });
 
         var result = await loop.RunAsync(
@@ -2329,11 +2329,11 @@ public sealed class AgentChatLoopTests
     [Fact]
     public async Task RunAsync_DoesNotInvokeSameToolTwiceWithIdenticalArguments()
     {
-        var todayCalls = 0;
+        var detailCalls = 0;
         var today = AIFunctionFactory.Create(
             () =>
             {
-                todayCalls++;
+                detailCalls++;
                 return """{"status":"ok","date":"2026-12-08","weekday":"Thứ ba"}""";
             },
             "get_leave_request_details");
@@ -2351,7 +2351,7 @@ public sealed class AgentChatLoopTests
                 return inferenceCount switch
                 {
                     1 or 2 => Task.FromResult(new ChatResponse(CreateToolCall(
-                        $"today-call-{inferenceCount}",
+                        $"detail-call-{inferenceCount}",
                         "get_leave_request_details",
                         new Dictionary<string, object?>()))),
                     _ => Task.FromResult(new ChatResponse(
@@ -2370,7 +2370,7 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Equal(1, todayCalls);
+        Assert.Equal(1, detailCalls);
         Assert.Equal(3, inferenceCount);
     }
 
