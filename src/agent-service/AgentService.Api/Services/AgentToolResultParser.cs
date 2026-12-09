@@ -638,7 +638,7 @@ internal static class AgentToolResultParser
             if (returnedCount == 0)
             {
                 lines.Add("- Không tìm thấy đơn nghỉ phù hợp.");
-                responseText = string.Join("\\n", lines);
+                responseText = string.Join("\n", lines);
                 return true;
             }
 
@@ -684,7 +684,7 @@ internal static class AgentToolResultParser
                     : $"- Còn {remainingCount} đơn phù hợp khác; kết quả hiện tại giới hạn ở {returnedCount} đơn.");
             }
 
-            responseText = string.Join("\\n", lines);
+            responseText = string.Join("\n", lines);
             return true;
         }
         catch (JsonException)
