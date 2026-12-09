@@ -674,7 +674,7 @@ internal static class AgentToolResultParser
                     : $"{FormatCalendarDate(startDate)} – {FormatCalendarDate(endDate)}";
                 var requestLabel = string.IsNullOrWhiteSpace(requestId)
                     ? $"{leaveType}: {period}"
-                    : $"{leaveType} | Mã đơn: {requestId} | {period}";
+                    : $"{leaveType} | Mã đơn nghỉ: {requestId} | {period}";
                 lines.Add($"{++index}. {requestLabel} ({FormatBalance(workingDays)} ngày làm việc) — {statusLabel}. Lý do: {reason}");
             }
 
