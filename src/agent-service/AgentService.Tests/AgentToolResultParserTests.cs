@@ -4,6 +4,38 @@ namespace AgentService.Tests;
 
 public sealed class AgentToolResultParserTests
 {
+
+    [Fact]
+    public void TryFormatEmployeeLeaveRequestsResult_DoesNotExposeInternalRequestIds()
+    {
+        const string requestId = "65a2a04a-680c-459d-93b1-86b483b20b24";
+        var result = $"""
+            {
+              "status":"ok",
+              "returnedCount":1,
+              "totalCount":1,
+              "mayHaveMore":false,
+              "filters":{},
+              "requests":[{
+                "id":"{{requestId}}",
+                "leaveType":"Nghỉ phép năm",
+                "startDate":"2026-12-03",
+                "endDate":"2026-12-04",
+                "workingDays":2,
+                "status":"Pending",
+                "reason":"Về quê"
+              }]
+            }
+            """;
+
+        var formatted = AgentToolResultParser.TryFormatEmployeeLeaveRequestsResult(result, out var text);
+
+        Assert.True(formatted);
+        Assert.Contains("Nghỉ phép năm", text);
+        Assert.Contains("03/12/2026 – 04/12/2026", text);
+        Assert.DoesNotContain(requestId, text);
+        Assert.DoesNotContain("Mã đơn nghỉ", text);
+    }
     [Fact]
     public void TryFormatLeaveRequestSummaryResult_ShowsAllFourRequestStatuses()
     {
