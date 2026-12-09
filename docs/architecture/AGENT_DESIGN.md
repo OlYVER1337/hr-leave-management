@@ -1,8 +1,8 @@
 # Thiết kế tích hợp Agent — implementation hiện tại
 
-**Nguồn đối chiếu:** source trên nhánh `fix/agent-leave-conversation-flow`, HEAD `3b4bb50258e59125d84f264c4630f2435158e44a` (07/12/2026). Tài liệu mô tả các chức năng đã có trong code; không phải cam kết triển khai production.
+**Nguồn đối chiếu:** source trên nhánh `fix/agent-leave-conversation-flow`, HEAD `9233fbba0038f803236b2d3168acf710c3246d71` (09/12/2026). Tài liệu mô tả implementation trên nhánh này; Agent chưa được merge vào `master` và chưa có bằng chứng triển khai production.
 
-**Trạng thái kiểm thử:** người dùng đã cung cấp kết quả Agent Service 208/208 và Web 130/130, build thành công ở revision `94fd383`. Sau đó frontend tiếp tục thay đổi kích thước chat và phần hiển thị số dư; chưa có log chạy lại toàn bộ suite tại HEAD nêu trên. Không xem kết quả cũ là bằng chứng test cho revision hiện tại.
+**Trạng thái kiểm thử gần nhất do người dùng cung cấp:** Agent Service **281/281 passed**, 0 failed, 0 skipped; build thành công trong 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lần chạy này, code tiếp tục được sửa để ẩn UUID đơn nghỉ khỏi phản hồi và bổ sung regression test; HEAD `9233fbba0038f803236b2d3168acf710c3246d71` chưa có kết quả test/build xác nhận. Suite hiện dự kiến tăng thêm một test so với lượt 281; không xem kết quả cũ là bằng chứng pass cho HEAD mới.
 
 **Phạm vi:** trợ lý nhân sự dùng Gemini qua Agent Service và MCP; đọc nghiệp vụ HR/Leave trong phạm vi quyền hiện hành; chuẩn bị đề xuất tạo/hủy/duyệt/từ chối đơn nghỉ. Không có RAG, vector database hoặc database riêng cho Agent.
 
@@ -29,7 +29,7 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 4. Backend xác minh lại quyền, trạng thái đơn, lịch, chính sách và số dư ở thời điểm cần thiết. Kết quả tra cứu trước đó không thay thế validation khi tạo đề xuất hoặc thực thi.
 5. Đề xuất chỉ được xác nhận bằng nút trên thẻ. Web gọi HR để xác nhận action; sau đó mới gọi Agent execute.
 6. Nếu kết quả execute không xác định do timeout/lỗi tạm thời, UI giữ nguyên action để đối soát lại bằng chính action đó; không tạo đề xuất mới.
-7. LLM không nhận access token, agent token, sid, employee ID, UUID nội bộ hoặc dữ liệu nhân viên không cần thiết cho câu trả lời.
+7. LLM không nhận Human JWT, Agent JWT, signing key hoặc session secret. Tool result có thể chứa request ID nội bộ cần thiết để gọi tiếp tool chi tiết/hủy/duyệt; ID này chỉ dùng trong orchestration và không được hiển thị cho người dùng. Dữ liệu nhân viên chỉ được trả về trong scope mà HR/Leave cho phép.
 8. MCP được host trong AgentService.Api và dùng HTTP Stateless. Mỗi request mang Bearer Agent token đã xác thực.
 9. Không dùng RAG hoặc vector search cho dữ liệu giao dịch. Số dư, đơn nghỉ, chính sách và lịch đều lấy từ API authoritative tương ứng.
 
@@ -63,16 +63,16 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 |---|---|---|
 | Ngày và lịch | `get_hr_holidays` | Đọc ngày lễ HR đã cấu hình trong khoảng tối đa 366 ngày. |
 | Ngày và lịch | `check_working_day_calendar` | Tra cứu lịch HR cho một ngày/khoảng ngày cụ thể, kể cả ngày quá khứ; trả ngày làm việc, ngày không làm việc và đơn nghỉ trùng thuộc scope được phép. |
-| Ngày và lịch | `check_my_leave_window` | Kiểm tra khoảng nghỉ dự kiến của caller; nhận ngày bắt đầu cùng đúng một trong workingDays hoặc endDate; khoảng nghỉ phải bắt đầu từ hôm nay trở đi. |
+| Ngày và lịch | `check_my_leave_window` | Kiểm tra độc lập khoảng nghỉ tương lai của caller; chọn workingDays hoặc endDate. Chỉ dùng khi người dùng muốn xem lịch/ngày quay lại/đơn trùng; không phải bước bắt buộc trước khi tạo đề xuất. |
 | Ngày và lịch | `get_my_leave_calendar` | Tra cứu lịch nghỉ của chính caller, tối đa 62 ngày. |
 | Chính sách và số dư | `get_leave_policies` | Tra cứu các phiên bản chính sách HR theo năm; bỏ trống year để dùng năm hiện tại. |
 | Chính sách và số dư | `get_my_balances` | Tra cứu số dư của caller; bỏ trống year để dùng năm hiện tại. `status=no_data` nghĩa là chưa có dữ liệu, không phải số dư bằng 0. |
 | Nhân viên | `search_employee_information` | Tra cứu hồ sơ theo họ tên/mã nhân viên; yêu cầu employees.read Team hoặc All. Nếu trùng tên phải hỏi người dùng chọn, không tự chọn. |
 | Nhân viên | `get_employee_summary` | Thống kê nhân sự qua HR overview; yêu cầu employees.read Team hoặc All. Số liệu Team và All phải được diễn giải đúng phạm vi. |
-| Đơn nghỉ | `get_my_leave_requests` | Tra cứu đơn của caller, lọc trạng thái tùy chọn, tối đa 20 đơn mới nhất. Không suy luận tổng số từ số dòng trả về. |
-| Đơn nghỉ | `search_employee_leave_requests` | Tìm đơn theo nhân viên trong phạm vi quyền. Bắt buộc có ít nhất một bộ lọc: trạng thái, loại nghỉ hoặc đủ cặp ngày fromDate/toDate; tối đa 20 đơn. |
+| Đơn nghỉ | `get_my_leave_requests` | Tra cứu đơn của caller, lọc trạng thái tùy chọn; mặc định 10 và tối đa 20 đơn mới nhất. ID trả về chỉ dùng nội bộ để gọi tool tiếp theo, không hiển thị cho người dùng. Không suy luận tổng số từ số dòng trả về. |
+| Đơn nghỉ | `search_employee_leave_requests` | Tìm đơn theo nhân viên trong scope cho phép; mặc định 10, tối đa 20. Cần bộ lọc trạng thái/loại/khoảng ngày; ngoại lệ `recent=true` cho yêu cầu đơn gần đây/mới nhất. Hỏi chọn theo mã nếu trùng tên; ID đơn chỉ dùng nội bộ, không hiển thị. |
 | Đơn nghỉ | `get_leave_request_details` | Đọc chi tiết và lịch sử xử lý của một đơn đã được tra cứu; backend xác minh scope. |
-| Đơn nghỉ | `get_leave_request_summary` | Lấy tổng hợp đơn nghỉ; pending theo leaves.decide, total/approved theo leaves.read. Chỉ gọi là toàn hệ thống khi scope là All. |
+| Đơn nghỉ | `get_leave_request_summary` | Thống kê đơn và số nhân viên duy nhất theo Pending/Approved/Rejected/Cancelled; có thể lọc khoảng ngày giao với thời gian nghỉ hoặc một trạng thái. `leaves.read` và `leaves.decide` được áp dụng theo từng metric; chỉ gọi là toàn hệ thống khi scope tương ứng là All. |
 | Phê duyệt | `get_pending_leave_approvals` | Đọc tối đa 20 đơn Pending trong inbox của caller có leaves.decide Team hoặc All. |
 | Phê duyệt | `propose_approve_latest_leave_request` | Chuẩn bị đề xuất duyệt đơn Pending mới nhất trong inbox; không thực thi trước khi xác nhận. |
 | Phê duyệt | `propose_leave_decision` | Chuẩn bị đề xuất approve/reject một đơn Pending đã xác định; ghi chú tùy chọn. |
@@ -86,13 +86,13 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 - Không suy luận thống kê toàn hệ thống từ danh sách có giới hạn. Phải dùng summary tool và nói rõ scope.
 - Khi duyệt đơn cụ thể, phải xác định đúng một đơn Pending. Yêu cầu duyệt đơn mới nhất không nêu nhân viên có thể dùng tool đề xuất đơn mới nhất; nếu nhiều đơn phù hợp thì hỏi người dùng, không tự chọn.
 - Khi tạo nghỉ, chỉ suy luận loại nghỉ nếu có dấu hiệu rõ: lý do ốm/sốt là SICK; nếu người dùng nêu rõ ANNUAL thì giữ ANNUAL; UNPAID chỉ chọn khi người dùng nói rõ hoặc xác nhận.
-- Ngày tương đối được chuẩn hóa theo giờ Việt Nam thành ISO yyyy-MM-dd. Không tự tính working days, ngày lễ, ngày quay lại hoặc số dư.
+- Ngày hiện tại, ngày mai, ngày mốt và lịch tuần được chèn vào system prompt theo UTC+07 bởi `VietnameseDateContext`; không còn MCP tool `get_today`. Agent chuẩn hóa ngày về ISO yyyy-MM-dd, nhưng không tự tính working days, ngày lễ, ngày quay lại hoặc số dư.
 - Trước khi gọi MCP, Agent chuẩn hóa các tham số ngày cho toàn bộ tool có bộ lọc ngày; chấp nhận ISO, d/M, d-M, d tháng m và ngày tương đối phổ biến. Khoảng ngày tường minh như "từ ngày X đến ngày Y" hoặc "X - Y" được giữ nguyên hai đầu mút; Agent không đổi thành workingDays và không tự kéo dài qua cuối tuần/ngày lễ.
 - Với yêu cầu nghỉ tương lai không ghi năm, nếu tháng đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp; năm ghi rõ trong ngày hoặc ngữ cảnh gần nhất không bị tự động thay đổi. Tra cứu/lọc lịch vẫn dùng năm hiện tại khi thiếu năm.
 - Khi người dùng chỉ nêu thời lượng, Agent mới truyền workingDays để Leave Service tự tính endDate theo lịch HR. Khoảng ngày có 0 ngày làm việc vẫn trả chi tiết cuối tuần/ngày lễ ở bước kiểm tra; Validate/Create vẫn từ chối tạo đơn 0 ngày công.
 - Lý do tạo đơn phải có căn cứ từ nội dung người dùng. Agent chặn lý do trống hoặc placeholder tự suy diễn như "lý do việc cá nhân"; cần hỏi lại trước khi tạo PendingAgentAction.
-- Kết quả check_my_leave_window được format từ dữ liệu lịch authoritative, gồm ngày làm việc, ngày không làm việc, đơn trùng và ngày làm việc quay lại; không giao việc diễn giải JSON thô cho model.
-- Mọi câu trả lời phải ngắn gọn, dùng tiếng Việt; không lộ UUID, token, API name hoặc thông tin nội bộ. Danh sách đơn trình bày từng bản ghi riêng; chi tiết đơn và các mốc history trình bày thành các dòng riêng.
+- `check_my_leave_window` chỉ phục vụ tra cứu khoảng nghỉ độc lập; `propose_create_leave_request` tự kiểm tra lịch HR, ngày làm việc, số dư và đơn trùng nên không gọi trước công cụ kiểm tra này. Kết quả lịch/đơn có cấu trúc được Agent format trước khi trả người dùng.
+- Mọi câu trả lời phải ngắn gọn, dùng tiếng Việt; không lộ UUID, token, API name hoặc thông tin nội bộ. Danh sách đơn hiển thị loại nghỉ, khoảng ngày, số ngày làm việc, trạng thái và lý do; không hiển thị ID dù ID có trong tool result để orchestration. Chi tiết đơn và các mốc history trình bày thành các dòng riêng.
 
 ## 5. Agent Loop
 
@@ -101,10 +101,10 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 3. Gửi system prompt, tối đa 20 message hội thoại và tool list cho Gemini qua `IChatClient`.
 4. Với tool call, kiểm tra tool name/arguments; chạy tool qua MCP và append kết quả role=tool đúng tool call.
 5. Phân loại lỗi model, lỗi MCP/transport và lỗi nghiệp vụ; không biến lỗi hệ thống thành câu hỏi bổ sung thông tin.
-6. Nếu một trong ba tool đề xuất tạo/hủy/decision trả về PendingAction hợp lệ, dừng loop và trả `awaiting_confirmation` cùng thẻ đề xuất.
+6. Nếu một trong bốn tool đề xuất tạo/hủy/duyệt/từ chối trả về PendingAction hợp lệ, dừng loop và trả `awaiting_confirmation` cùng thẻ đề xuất.
 7. Nếu model trả câu trả lời thông thường, trả `completed`. Nếu output bị cắt hoặc vượt MaxIterations, trả lỗi có mã an toàn.
 
-Host mặc định `Agent:MaxIterations=4` và `Agent:Temperature=0` trong appsettings. Docker Compose có thể ghi đè MaxIterations qua `AGENT_MAX_ITERATIONS` (mặc định Compose là 8). HR có cấu hình riêng cho token lifetime và PendingAction lifetime.
+Host mặc định `Agent:MaxIterations=8`, `Agent:MaxToolCalls=8` và `Agent:Temperature=0` trong `appsettings.json`. Effective limit được clamp tối đa 8. Docker Compose có thể ghi đè MaxIterations qua `AGENT_MAX_ITERATIONS` (mặc định 8) và Temperature qua `AGENT_TEMPERATURE` (mặc định 0). Mỗi chat request nhận tối đa 20 message; mỗi message tối đa 2.000 ký tự; LLM output giới hạn 256 token mỗi lượt. LLM inference và tool chỉ đọc có thể retry tối đa 2 lần với lỗi tạm thời; tool ghi không retry tự động.
 
 ## 6. Tạo và xác minh Agent session
 
@@ -130,7 +130,7 @@ Lưu ý: khả năng tra cứu nhân viên khác/thống kê nhân sự vẫn c�
 
 ### Tạo, hủy và quyết định đơn
 
-1. LLM thu thập ngữ cảnh và gọi đúng tool đề xuất:
+1. LLM thu thập ngữ cảnh và gọi đúng một trong bốn tool đề xuất:
    - `propose_create_leave_request`: nghỉ của caller, leaves.create Self.
    - `propose_cancel_leave_request`: đơn Pending của caller, leaves.cancel Self.
    - `propose_leave_decision` hoặc `propose_approve_latest_leave_request`: đơn Pending trong phạm vi leaves.decide Team/All.
@@ -172,7 +172,7 @@ HR lưu các trạng thái Pending, Confirmed, Executing, OutcomeUnknown, Cancel
 | LeaveRequests | Source of truth cho đơn nghỉ. Luồng Agent tạo đơn dùng PendingAction.Id làm idempotency key/ClientRequestId; request lặp lại cùng payload không tạo đơn thứ hai. |
 | LeaveBalances / YearAllocations / History | Tiếp tục do Leave Service sở hữu; Agent không lưu bản sao số dư, allocation hoặc lịch sử. |
 
-Không có database thứ ba cho Agent. Không gửi token, mật khẩu hoặc dữ liệu của nhân viên khác vào payload/prompt.
+Không có database thứ ba cho Agent. Không lưu bản sao dữ liệu nghiệp vụ trong Agent DB. Chỉ chuyển dữ liệu nghiệp vụ tối thiểu mà tool trả về theo scope hiện hành; không chuyển token, mật khẩu hoặc secret vào prompt/payload. Request ID có thể nằm trong tool result để chaining nhưng không hiển thị ở phản hồi cuối.
 
 ## 10. Ranh giới bảo mật
 
@@ -196,7 +196,7 @@ Không có database thứ ba cho Agent. Không gửi token, mật khẩu hoặc 
 | `AGENT_TEMPERATURE` | Temperature | 0 |
 | `Agent:TokenMinutes` (HR) | Thời hạn Agent token | 15 phút |
 | `Agent:PendingActionMinutes` (HR) | Thời hạn đề xuất | 5 phút |
-| `Agent:MaxIterations` (host) | Số vòng mặc định ngoài Compose | 4 |
+| `Agent:MaxIterations` (host) | Số vòng Agent Loop tối đa | 8 |
 
 Agent Service cần `Jwt:Issuer`, `Jwt:SigningKey`, `Services:Hr`, `Services:Leave`, `Gemini:ApiKey`, `Gemini:Model`, `Agent:McpEndpoint` và `Web:Origin`. Signing key dùng chung issuer/key như hệ thống xác thực hiện tại; key phải có ít nhất 32 bytes.
 
