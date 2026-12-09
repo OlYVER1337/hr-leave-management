@@ -237,6 +237,7 @@ public sealed class LeaveAgentToolsTests
                 "search_employee_leave_requests"
             },
             toolNames);
+        Assert.Equal(17, toolNames.Length);
         Assert.DoesNotContain("find_leave_type", toolNames);
         Assert.DoesNotContain("calculate_numbers", toolNames);
     }
