@@ -119,7 +119,7 @@ describe('AgentChatWidget', () => {
         '**1 (toàn hệ thống)**',
         'Nhân viên có đơn đã hủy (không trùng)',
         '**2 (toàn hệ thống)**',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
