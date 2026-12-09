@@ -56,7 +56,9 @@ public sealed record LeaveRequestSummaryResponse(
     int? ApprovedEmployeeCount = null,
     int? RejectedEmployeeCount = null,
     int? CancelledEmployeeCount = null,
-    int? TotalEmployeeCount = null);
+    int? TotalEmployeeCount = null,
+    int? Rejected = null,
+    int? Cancelled = null);
 
 public sealed record CancelLeaveRequest(string? Note);
 
