@@ -278,6 +278,30 @@ describe('AgentChatWidget', () => {
     expect(within(card).getByText('7/7 đơn')).toBeInTheDocument();
   });
 
+  it('parses legacy leave entries with the date range and working days in one parenthesis', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Đơn nghỉ đã hủy của Manager001**',
+        '- Đơn 1: Nghỉ ốm (07/12/2026 – 10/12/2026, 4 ngày làm việc) — Đã hủy. Lý do: Nghỉ ốm',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Liệt kê đơn đã hủy');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Đơn nghỉ đã hủy của Manager001' });
+    const request = within(card).getByRole('listitem');
+    expect(request).toHaveTextContent('Nghỉ ốm');
+    expect(request).toHaveTextContent('07/12/2026 – 10/12/2026');
+    expect(request).toHaveTextContent('4 ngày làm việc');
+    expect(request).toHaveTextContent('Đã hủy');
+    expect(request).toHaveTextContent('Lý do: Nghỉ ốm');
+  });
+
   it('keeps employee profile and recent leave requests in one structured card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
