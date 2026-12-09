@@ -417,17 +417,20 @@ internal static class AgentToolResultParser
             if ((total.HasValue && total.Value < 0) || (approved.HasValue && approved.Value < 0))
                 return false;
 
-            int? ReadEmployeeCount(string propertyName) =>
+            int? ReadCount(string propertyName) =>
                 TryGetPropertyIgnoreCase(root, propertyName, out var value) &&
+                value.ValueKind == JsonValueKind.Number &&
                 value.TryGetInt32(out var parsed) && parsed >= 0
                     ? parsed
                     : null;
 
-            var pendingEmployeeCount = ReadEmployeeCount("pendingEmployeeCount");
-            var approvedEmployeeCount = ReadEmployeeCount("approvedEmployeeCount");
-            var rejectedEmployeeCount = ReadEmployeeCount("rejectedEmployeeCount");
-            var cancelledEmployeeCount = ReadEmployeeCount("cancelledEmployeeCount");
-            var totalEmployeeCount = ReadEmployeeCount("totalEmployeeCount");
+            var rejected = ReadCount("rejected");
+            var cancelled = ReadCount("cancelled");
+            var pendingEmployeeCount = ReadCount("pendingEmployeeCount");
+            var approvedEmployeeCount = ReadCount("approvedEmployeeCount");
+            var rejectedEmployeeCount = ReadCount("rejectedEmployeeCount");
+            var cancelledEmployeeCount = ReadCount("cancelledEmployeeCount");
+            var totalEmployeeCount = ReadCount("totalEmployeeCount");
 
             var readScope = readScopeElement.GetString();
             var decisionScope = decisionScopeElement.GetString();
@@ -496,21 +499,21 @@ internal static class AgentToolResultParser
                         employeeCount = approvedEmployeeCount;
                         break;
                     case "Rejected":
-                        if (total is null || readScopeLabel is null)
+                        if (rejected is null || readScopeLabel is null)
                             return false;
                         metric = "Đơn đã từ chối";
                         employeeMetric = "Nhân viên có đơn bị từ chối (không trùng)";
                         scopeLabel = readScopeLabel;
-                        count = total.Value;
+                        count = rejected.Value;
                         employeeCount = rejectedEmployeeCount;
                         break;
                     case "Cancelled":
-                        if (total is null || readScopeLabel is null)
+                        if (cancelled is null || readScopeLabel is null)
                             return false;
                         metric = "Đơn đã hủy";
                         employeeMetric = "Nhân viên có đơn đã hủy (không trùng)";
                         scopeLabel = readScopeLabel;
-                        count = total.Value;
+                        count = cancelled.Value;
                         employeeCount = cancelledEmployeeCount;
                         break;
                     default:
@@ -535,6 +538,10 @@ internal static class AgentToolResultParser
                 summaryLines.Add($"- Đơn đang chờ duyệt: {pending} ({decisionScopeLabel})");
             if (approved.HasValue && readScopeLabel is not null)
                 summaryLines.Add($"- Đơn đã duyệt: {approved.Value} ({readScopeLabel})");
+            if (rejected.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Đơn đã từ chối: {rejected.Value} ({readScopeLabel})");
+            if (cancelled.HasValue && readScopeLabel is not null)
+                summaryLines.Add($"- Đơn đã hủy: {cancelled.Value} ({readScopeLabel})");
             if (totalEmployeeCount.HasValue)
                 summaryLines.Add($"- Nhân viên có ít nhất một đơn nghỉ (không trùng): {totalEmployeeCount.Value} ({readScopeLabel ?? decisionScopeLabel})");
             if (pendingEmployeeCount.HasValue && decisionScopeLabel is not null)
