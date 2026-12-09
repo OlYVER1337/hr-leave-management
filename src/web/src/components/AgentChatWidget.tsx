@@ -219,7 +219,7 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
   const dateMatch = line.match(
     /(\d{2}\/\d{2}\/\d{4})(?:\s*(?:–|—|-|đến)\s*(\d{2}\/\d{2}\/\d{4}))?/i,
   );
-  const workingDaysMatch = line.match(/\(([\d.,]+)\s+ngày làm việc\)|\|\s*([\d.,]+)\s+ngày làm việc/i);
+  const workingDaysMatch = line.match(/\(([\d.,]+)\s+ngày làm việc\)|,\s*([\d.,]+)\s+ngày làm việc\)|\|\s*([\d.,]+)\s+ngày làm việc/i);
   if (!dateMatch || dateMatch.index === undefined || !workingDaysMatch) return null;
 
   const statusMatch = line.match(
@@ -243,7 +243,7 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
     leaveType,
     requestId,
     period,
-    workingDays: workingDaysMatch[1] ?? workingDaysMatch[2],
+    workingDays: workingDaysMatch[1] ?? workingDaysMatch[2] ?? workingDaysMatch[3],
     status: statusMatch[1],
     reason: statusMatch[2]?.trim() || 'Không có ghi chú',
   };
