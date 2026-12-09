@@ -97,6 +97,69 @@ describe('AgentChatWidget', () => {
     expect(card.querySelectorAll('dd')).toHaveLength(4);
   });
 
+  it('renders multiline leave statistics as KPI cards and a separate employee breakdown', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Thống kê đơn nghỉ từ 09/12/2026 đến 20/12/2026**',
+        'Tổng số đơn',
+        '**11 (toàn hệ thống)**',
+        'Đơn đang chờ duyệt',
+        '**1 (toàn hệ thống)**',
+        'Đơn đã duyệt',
+        '**4 (toàn hệ thống)**',
+        'Nhân viên có ít nhất một đơn nghỉ (không trùng)',
+        '**3 (toàn hệ thống)**',
+        'Nhân viên có đơn đang chờ duyệt (không trùng)',
+        '**1 (toàn hệ thống)**',
+        'Nhân viên có đơn đã duyệt (không trùng)',
+        '**2 (toàn hệ thống)**',
+        'Nhân viên có đơn bị từ chối (không trùng)',
+        '**1 (toàn hệ thống)**',
+        'Nhân viên có đơn đã hủy (không trùng)',
+        '**2 (toàn hệ thống)**',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Thống kê đơn nghỉ');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', {
+      name: 'Thống kê đơn nghỉ từ 09/12/2026 đến 20/12/2026',
+    });
+    expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(3);
+    expect(card.querySelectorAll('.agent-result-card-breakdown-row')).toHaveLength(5);
+    expect(card).toHaveTextContent('Tổng số đơn');
+    expect(card).toHaveTextContent('11');
+    expect(card).toHaveTextContent('Đơn đang chờ duyệt');
+    expect(card).toHaveTextContent('Nhân viên theo trạng thái');
+    expect(card).toHaveTextContent('bị từ chối');
+    expect(card).not.toHaveTextContent('**11 (toàn hệ thống)**');
+  });
+
+  it('renders a single-line department statistic as a KPI card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: '**Thống kê nhân sự theo phòng HR (toàn hệ thống)** - Số nhân viên phù hợp: 1',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Phòng HR có bao nhiêu nhân viên');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', {
+      name: 'Thống kê nhân sự theo phòng HR (toàn hệ thống)',
+    });
+    expect(card).toHaveTextContent('Số nhân viên phù hợp');
+    expect(card).toHaveTextContent('1');
+    expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(1);
+  });
+
   it('renders employee lookup details inside a structured result card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({

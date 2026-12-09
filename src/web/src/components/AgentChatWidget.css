@@ -94,3 +94,85 @@
 .agent-result-card-table tbody th { color: #35445f; font-weight: 700; }
 .agent-result-card-table tbody td:last-child { color: #277d63; font-weight: 800; }
 .agent-result-card-table tbody tr:last-child th, .agent-result-card-table tbody tr:last-child td { border-bottom: 0; }
+
+.agent-result-card-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+}
+.agent-result-card-stat {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #e8edf6;
+  border-radius: 10px;
+  background: #fbfcff;
+}
+.agent-result-card-stat.is-primary {
+  border-color: #d7e1ff;
+  background: #f3f6ff;
+}
+.agent-result-card-stat dt {
+  color: #77849a;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.agent-result-card-stat dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin: 7px 0 0;
+  color: #34466f;
+}
+.agent-result-card-stat dd strong {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -.5px;
+}
+.agent-result-card-stat dd small {
+  color: #8995a8;
+  font-size: 9px;
+  font-weight: 600;
+}
+.agent-result-card-breakdown {
+  margin: 0 12px 12px;
+  padding: 11px 12px 5px;
+  border: 1px solid #e8edf6;
+  border-radius: 10px;
+  background: #fff;
+}
+.agent-result-card-breakdown h4 {
+  margin: 0 0 4px;
+  color: #52627d;
+  font-size: 10px;
+  font-weight: 800;
+}
+.agent-result-card-breakdown dl { margin: 0; }
+.agent-result-card-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #eff2f7;
+}
+.agent-result-card-breakdown-row:last-child { border-bottom: 0; }
+.agent-result-card-breakdown-row dt {
+  color: #77849a;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.agent-result-card-breakdown-row dd {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+  color: #34466f;
+}
+.agent-result-card-breakdown-row dd strong { font-size: 14px; font-weight: 800; }
+.agent-result-card-breakdown-row dd small { color: #8995a8; font-size: 8px; }
+

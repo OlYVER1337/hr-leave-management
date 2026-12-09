@@ -149,6 +149,7 @@ type StructuredMessage = {
   rows: Array<{ label: string; value: string }>;
   items: string[];
   notes: string[];
+  stats?: Array<{ label: string; value: string }>;
   table?: {
     ariaLabel: string;
     headers: string[];
@@ -160,12 +161,10 @@ function parseLeaveBalanceMessage(content: string): StructuredMessage | null {
   const normalized = content.replace(/\s+/g, ' ').trim();
   const balancePattern = /([^:;]+):\s*còn\s+([\d.,]+)\s+ngày\s*\(\s*được cấp\s+([\d.,]+)\s*,\s*đã dùng\s+([\d.,]+)\s*,\s*đang chờ\s+([\d.,]+)\s*\)/gi;
   const balances = Array.from(normalized.matchAll(balancePattern));
-
   if (balances.length === 0) return null;
 
   const year = normalized.match(/\bnăm\s+(20\d{2})\b/i)?.[1];
-  const title = year ? `Số dư phép năm ${year}` : 'Số dư phép';
-
+  const title = year ? 'Số dư phép năm ' + year : 'Số dư phép';
   return {
     title,
     rows: [],
@@ -176,13 +175,20 @@ function parseLeaveBalanceMessage(content: string): StructuredMessage | null {
       headers: ['Loại nghỉ', 'Được cấp', 'Đã dùng', 'Đang chờ', 'Còn lại'],
       rows: balances.map((balance) => [
         balance[1].trim(),
-        `${balance[3]} ngày`,
-        `${balance[4]} ngày`,
-        `${balance[5]} ngày`,
-        `${balance[2]} ngày`,
+        balance[3] + ' ngày',
+        balance[4] + ' ngày',
+        balance[5] + ' ngày',
+        balance[2] + ' ngày',
       ]),
     },
   };
+}
+
+function splitStatValue(value: string): { amount: string; context: string } {
+  const match = value.match(/^([\d.,]+)(.*)$/);
+  return match
+    ? { amount: match[1], context: match[2].trim() }
+    : { amount: value, context: '' };
 }
 
 function parseStructuredMessage(content: string): StructuredMessage | null {
@@ -190,57 +196,116 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   if (leaveBalance) return leaveBalance;
 
   const lines = content.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  if (lines.length < 2) return null;
+  if (lines.length === 0) return null;
 
-  const titleMatch = lines[0].match(/^\*\*(.+)\*\*$/) ?? lines[0].match(/^#{1,3}\s+(.+)$/);
-  const hasListItems = lines.some((line) => /^(?:[-*]\s+|\d+[.)]\s+)/.test(line));
-  const title = titleMatch?.[1]?.trim() ?? (hasListItems ? 'Kết quả tra cứu' : null);
+  const titleMatch = lines[0].match(/^\*\*(.+?)\*\*(?:\s*[-–—:]\s*(.+))?$/)
+    ?? lines[0].match(/^#{1,3}\s+(.+)$/);
+  const title = titleMatch?.[1]?.trim()
+    ?? (/^(?:[-*]\s+|\d+[.)]\s+)/.test(lines[0]) ? 'Kết quả tra cứu' : null);
   if (!title) return null;
-  const contentLines = titleMatch ? lines.slice(1) : lines;
 
-  const cleanText = (value: string) =>
-    value.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1').trim();
-
+  const cleanText = (value: string) => value.replace(/\*\*(.*?)\*\*/g, '$1').trim();
+  const isStatistics = /^thống kê (?:nhân sự|đơn nghỉ|nhân viên)/i.test(title);
+  const contentLines = titleMatch
+    ? [...(titleMatch[2] ? [titleMatch[2]] : []), ...lines.slice(1)]
+    : lines;
   const rows: StructuredMessage['rows'] = [];
   const items: string[] = [];
   const notes: string[] = [];
+  const stats: NonNullable<StructuredMessage['stats']> = [];
 
-  for (const line of contentLines) {
-    const itemMatch = line.match(/^(?:[-*]\s+|\d+[.)]\s+)(.+)$/);
-    if (!itemMatch) {
-      notes.push(cleanText(line));
-      continue;
+  for (let index = 0; index < contentLines.length; index += 1) {
+    const sourceLine = contentLines[index];
+    const itemMatch = sourceLine.match(/^(?:[-*]\s+|\d+[.)]\s+)(.+)$/);
+    const line = (itemMatch?.[1] ?? sourceLine).trim();
+    if (!line) continue;
+
+    if (isStatistics) {
+      const nextLine = contentLines[index + 1]?.trim();
+      const nextValueMatch = nextLine?.match(/^\*\*(.+)\*\*$/);
+      if (nextValueMatch && /^[\d]/.test(cleanText(nextValueMatch[1]))) {
+        stats.push({ label: cleanText(line), value: cleanText(nextValueMatch[1]) });
+        index += 1;
+        continue;
+      }
+
+      const inlineStat = line.match(/^(.+?)\s*[:：]\s*(.+)$/);
+      if (inlineStat) {
+        stats.push({ label: cleanText(inlineStat[1]), value: cleanText(inlineStat[2]) });
+        continue;
+      }
     }
 
-    const item = itemMatch[1].trim();
-    const separatorIndex = item.search(/[:：]/);
-    if (separatorIndex > 0) {
-      const label = cleanText(item.slice(0, separatorIndex));
-      const value = cleanText(item.slice(separatorIndex + 1));
+    const separatorIndex = line.search(/[:：]/);
+    if (itemMatch && separatorIndex > 0) {
+      const label = cleanText(line.slice(0, separatorIndex));
+      const value = cleanText(line.slice(separatorIndex + 1));
       if (label && value) {
         rows.push({ label, value });
         continue;
       }
     }
-
-    items.push(cleanText(item));
+    if (itemMatch) items.push(cleanText(line));
+    else notes.push(cleanText(line));
   }
 
+  if (stats.length > 0) return { title, rows, items, notes, stats };
   if (rows.length < 2 && items.length === 0) return null;
   return { title, rows, items, notes };
 }
 
 function AssistantMessage({ content }: { content: string }) {
   const structured = parseStructuredMessage(content);
-  if (!structured) {
-    return <div className="agent-chat-bubble">{content}</div>;
-  }
+  if (!structured) return <div className="agent-chat-bubble">{content}</div>;
+
+  const stats = structured.stats ?? [];
+  const employeeBreakdown = stats.filter((stat) => /^nhân viên có/i.test(stat.label));
+  const headlineStats = stats.filter((stat) => !/^nhân viên có/i.test(stat.label));
 
   return (
     <section className="agent-chat-bubble agent-chat-result-card" role="group" aria-label={structured.title}>
       <header className="agent-result-card-heading">
         <strong>{structured.title}</strong>
       </header>
+      {headlineStats.length > 0 && (
+        <dl className="agent-result-card-stats">
+          {headlineStats.map((stat, index) => {
+            const value = splitStatValue(stat.value);
+            return (
+              <div
+                className={'agent-result-card-stat' + (index === 0 ? ' is-primary' : '')}
+                key={stat.label + '-' + index}
+              >
+                <dt>{stat.label}</dt>
+                <dd>
+                  <strong>{value.amount}</strong>
+                  {value.context && <small>{value.context}</small>}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
+      {employeeBreakdown.length > 0 && (
+        <section className="agent-result-card-breakdown" aria-label="Nhân viên theo trạng thái">
+          <h4>Nhân viên theo trạng thái</h4>
+          <dl>
+            {employeeBreakdown.map((stat, index) => {
+              const value = splitStatValue(stat.value);
+              const label = stat.label.replace(/^Nhân viên có\s*/i, '').replace(/\s*\(không trùng\)/i, '');
+              return (
+                <div className="agent-result-card-breakdown-row" key={stat.label + '-' + index}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <strong>{value.amount}</strong>
+                    {value.context && <small>{value.context}</small>}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </section>
+      )}
       {structured.rows.length > 0 && (
         <dl className="agent-result-card-rows">
           {structured.rows.map((row, index) => (
