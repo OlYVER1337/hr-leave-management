@@ -216,14 +216,18 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
     line = line.replace(/\s*\|\s*Mã đơn nghỉ:\s*[0-9a-f-]{36}\s*(?:\|\s*)?/i, ' | ');
   }
 
-  const workingDaysMatch = line.match(/\(([\d.,]+)\s+ngày làm việc\)/i);
-  const statusMatch = line.match(/\)\s*[—–-]\s*(Đang chờ duyệt|Đã duyệt|Đã từ chối|Đã hủy)(?:\.\s*Lý do:\s*([\s\S]*))?\s*$/i);
-  if (!workingDaysMatch || !statusMatch || workingDaysMatch.index === undefined) return null;
-
-  const dateMatch = line.slice(0, workingDaysMatch.index).match(
+  const dateMatch = line.match(
     /(\d{2}\/\d{2}\/\d{4})(?:\s*(?:–|—|-|đến)\s*(\d{2}\/\d{2}\/\d{4}))?/i,
   );
-  if (!dateMatch || dateMatch.index === undefined) return null;
+  const workingDaysMatch = line.match(/\(([\d.,]+)\s+ngày làm việc\)|\|\s*([\d.,]+)\s+ngày làm việc/i);
+  if (!dateMatch || dateMatch.index === undefined || !workingDaysMatch) return null;
+
+  const statusMatch = line.match(
+    /[—–-]\s*(Đang chờ duyệt|Đã duyệt|Đã từ chối|Đã hủy)(?:\.\s*Lý do:\s*([\s\S]*))?\s*$/i,
+  ) ?? line.match(
+    /\|\s*(Đang chờ duyệt|Đã duyệt|Đã từ chối|Đã hủy)(?:\s*\|\s*(?:Lý do:\s*)?([\s\S]*))?\s*$/i,
+  );
+  if (!statusMatch) return null;
 
   const leaveType = line
     .slice(0, dateMatch.index)
@@ -232,12 +236,14 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
     .trim();
   if (!leaveType) return null;
 
-  const period = dateMatch[2] ? `${dateMatch[1]} – ${dateMatch[2]}` : dateMatch[1];
+  const period = dateMatch[2]
+    ? dateMatch[1] + ' – ' + dateMatch[2]
+    : dateMatch[1];
   return {
     leaveType,
     requestId,
     period,
-    workingDays: workingDaysMatch[1],
+    workingDays: workingDaysMatch[1] ?? workingDaysMatch[2],
     status: statusMatch[1],
     reason: statusMatch[2]?.trim() || 'Không có ghi chú',
   };
@@ -245,8 +251,8 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
 
 function parseLeaveRequestsMessage(lines: string[]): StructuredMessage | null {
   const headingIndex = lines.findIndex((line) => {
-    const heading = line.match(/^\*\*(.+?)\*\*/)?.[1] ?? '';
-    return /(?:các )?đơn nghỉ/i.test(heading);
+    const heading = line.match(/^\*\*(.+?)\*\*/)?.[1]?.trim() ?? '';
+    return /^(?:(?:các|danh sách)\s+)?(?:\d+\s+)?đơn nghỉ\b/i.test(heading);
   });
   if (headingIndex < 0) return null;
 
