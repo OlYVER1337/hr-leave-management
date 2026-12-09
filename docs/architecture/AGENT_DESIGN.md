@@ -39,7 +39,7 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 |---|---|
 | React Web | Nút chat nổi, transcript, thẻ kết quả, thẻ đề xuất và nút xác nhận/hủy/đối soát. Lưu Agent token trong component memory; gọi Agent qua `/agent-api`. |
 | AgentService.Api | Xác thực Agent JWT, kiểm tra session hiện hành, quản lý Agent Loop, gọi Gemini, MCP client, execute action và rate limit chat. |
-| MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 18 tool nghiệp vụ. |
+| MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 17 tool nghiệp vụ. |
 | MCP client | Lấy tool list và gọi tools; chuyển tiếp Authorization của request hiện tại. |
 | Gemini | Hiểu ngôn ngữ tự nhiên, lựa chọn tool và soạn câu trả lời tiếng Việt. Không thực hiện ghi dữ liệu trực tiếp. |
 | HR Service | Phát/thu hồi Agent session; lưu PendingAgentActions; kiểm tra grants, người dùng, session, expiry, xác nhận và claim thực thi. |
@@ -57,11 +57,10 @@ Web/Nginx proxy `/agent-api/*` tới Agent Service. Agent gọi HR và Leave qua
 
 ## 4. Danh mục MCP tools hiện tại
 
-Agent hiện công bố **18 tool**. Backend tiếp tục áp dụng permission/scope trên các API đích; danh sách tool không phải danh sách quyền được cấp cho mọi tài khoản.
+Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/scope trên các API đích; danh sách tool không phải danh sách quyền được cấp cho mọi tài khoản.
 
 | Nhóm | Tool | Công dụng và giới hạn chính |
 |---|---|---|
-| Ngày và lịch | `get_today` | Lấy ngày/thứ hiện tại theo UTC+07 để hiểu ngày tương đối. |
 | Ngày và lịch | `get_hr_holidays` | Đọc ngày lễ HR đã cấu hình trong khoảng tối đa 366 ngày. |
 | Ngày và lịch | `check_working_day_calendar` | Tra cứu lịch HR cho một ngày/khoảng ngày cụ thể, kể cả ngày quá khứ; trả ngày làm việc, ngày không làm việc và đơn nghỉ trùng thuộc scope được phép. |
 | Ngày và lịch | `check_my_leave_window` | Kiểm tra khoảng nghỉ dự kiến của caller; nhận ngày bắt đầu cùng đúng một trong workingDays hoặc endDate; khoảng nghỉ phải bắt đầu từ hôm nay trở đi. |
@@ -216,7 +215,7 @@ Trong Compose, Agent Service expose host port 8083 và Nginx proxy `/agent-api/*
 
 | Nhóm | Nội dung cần xác minh |
 |---|---|
-| Agent Service | 18 tools được công bố; kiểm tra từng tool gọi đúng API và scope; request validation; Agent session hiện hành; rate limit; lỗi Gemini/MCP; MaxIterations. |
+| Agent Service | 17 tools được công bố; kiểm tra từng tool gọi đúng API và scope; request validation; Agent session hiện hành; rate limit; lỗi Gemini/MCP; MaxIterations. |
 | Read queries | Số dư SICK/ANNUAL; status=no_data; profile/employee summary Team vs All; lọc đơn; phân biệt tên trùng; detail/history; inbox và leave summary. |
 | Action create | Suy luận SICK, giữ ANNUAL khi người dùng nêu rõ, mơ hồ thì hỏi; validate lịch/số dư/overlap; confirm button-only; idempotency. |
 | Action cancel | Chỉ đơn Pending của caller; không hủy trước confirm; trạng thái và balance/history cập nhật đúng. |
