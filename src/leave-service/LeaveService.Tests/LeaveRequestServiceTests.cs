@@ -1446,7 +1446,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 null,
                 null,
                 LeaveRequestStatus.Cancelled))
-            .ReturnsAsync((Pending: 0, Approved: 0, Rejected: 0, Cancelled: 3, Total: 1));
+            .ReturnsAsync((Pending: 0, Approved: 0, Rejected: 0, Cancelled: 1, Total: 1));
 
         var service = new LeaveRequestService(
             repository.Object,
