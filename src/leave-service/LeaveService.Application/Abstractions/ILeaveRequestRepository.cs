@@ -141,6 +141,11 @@ public interface ILeaveRequestRepository
         int year,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<LeaveBalanceUsage>> ListBalanceUsageAsync(
+        Guid employeeId,
+        int year,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<LeaveBalance>> SynchronizeBalancesAsync(
         Guid employeeId,
         int year,
