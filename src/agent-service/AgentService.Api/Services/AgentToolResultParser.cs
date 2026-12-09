@@ -666,16 +666,16 @@ internal static class AgentToolResultParser
 
                 var leaveType = ReadString(item, "leaveType");
                 var requestId = ReadString(item, "id", string.Empty);
-                var requestIdLabel = string.IsNullOrWhiteSpace(requestId)
-                    ? string.Empty
-                    : $" — Mã đơn: {requestId}";
+                var requestLabel = string.IsNullOrWhiteSpace(requestId)
+                    ? $"{leaveType}: {period}"
+                    : $"{leaveType} | Mã đơn: {requestId} | {period}";
                 var reason = ReadString(item, "reason", "Không có ghi chú");
                 if (reason.Length > 120)
                     reason = string.Concat(reason.AsSpan(0, 117), "...");
                 var period = startDate == endDate
                     ? FormatCalendarDate(startDate)
                     : $"{FormatCalendarDate(startDate)} – {FormatCalendarDate(endDate)}";
-                lines.Add($"{++index}. {leaveType}{requestIdLabel}: {period} ({FormatBalance(workingDays)} ngày làm việc) — {statusLabel}. Lý do: {reason}");
+                lines.Add($"{++index}. {requestLabel} ({FormatBalance(workingDays)} ngày làm việc) — {statusLabel}. Lý do: {reason}");
             }
 
             var mayHaveMore = TryGetPropertyIgnoreCase(root, "mayHaveMore", out var moreElement) &&
