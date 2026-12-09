@@ -2254,15 +2254,17 @@ public sealed class AgentChatLoopTests
     [Fact]
     public async Task RunAsync_UsesFirstToolResultToInvokeAnotherToolOnNextIteration()
     {
-        var todayCalls = 0;
+        var requestCalls = 0;
         var detailCalls = 0;
-        var today = AIFunctionFactory.Create(
-            () =>
+        var requests = AIFunctionFactory.Create(
+            (string? status, int limit) =>
             {
-                todayCalls++;
-                return """{"status":"ok","date":"2026-12-08","weekday":"Thứ ba"}""";
+                requestCalls++;
+                Assert.Equal("Pending", status);
+                Assert.Equal(1, limit);
+                return """{"status":"ok","count":1,"requests":[{"leaveRequestId":"request-001"}]}""";
             },
-            "get_leave_request_details");
+            "get_my_leave_requests");
         var details = AIFunctionFactory.Create(
             (string leaveRequestId) =>
             {
@@ -2285,9 +2287,9 @@ public sealed class AgentChatLoopTests
                 if (inferenceCount == 1)
                 {
                     return Task.FromResult(new ChatResponse(CreateToolCall(
-                        "today-call",
-                        "get_leave_request_details",
-                        new Dictionary<string, object?>())));
+                        "requests-call",
+                        "get_my_leave_requests",
+                        new Dictionary<string, object?> { ["status"] = "Pending", ["limit"] = 1 })));
                 }
 
                 if (inferenceCount == 2)
@@ -2296,7 +2298,7 @@ public sealed class AgentChatLoopTests
                         .SelectMany(message => message.Contents)
                         .OfType<FunctionResultContent>()
                         .ToArray();
-                    Assert.Contains(priorToolResults, result => result.CallId == "today-call");
+                    Assert.Contains(priorToolResults, result => result.CallId == "requests-call");
 
                     return Task.FromResult(new ChatResponse(CreateToolCall(
                         "details-call",
@@ -2310,16 +2312,16 @@ public sealed class AgentChatLoopTests
 
         var loop = CreateLoop(
             chatClient.Object,
-            new FakeMcpSessionFactory(today, details),
+            new FakeMcpSessionFactory(requests, details),
             new AgentHostOptions());
 
         var result = await loop.RunAsync(
-            new AgentChatRequest([new AgentChatMessage("user", "Kiểm tra ngày hiện tại và chi tiết đơn nghỉ đang chờ duyệt.")]),
+            new AgentChatRequest([new AgentChatMessage("user", "Xem chi tiết đơn nghỉ đang chờ duyệt mới nhất của tôi.")]),
             "Bearer agent-token",
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Equal(1, todayCalls);
+        Assert.Equal(1, requestCalls);
         Assert.Equal(1, detailCalls);
         Assert.Equal(3, inferenceCount);
     }
