@@ -15,4 +15,15 @@ public sealed class AgentPromptBuilderTests
         Assert.Contains("truyền year đúng năm người dùng nêu", prompt, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Không dùng get_leave_policies để trả lời số dư cá nhân", prompt, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void BuildSystemPrompt_UsesCompleteStatusMetricsAndKeepsFilteredEmployeeSearchCompact()
+    {
+        var prompt = new AgentPromptBuilder(TimeProvider.System).BuildSystemPrompt();
+
+        Assert.Contains("requestStatusCounts", prompt, StringComparison.Ordinal);
+        Assert.Contains("employeeStatusCounts", prompt, StringComparison.Ordinal);
+        Assert.Contains("Chỉ trình bày hồ sơ khi người dùng yêu cầu thông tin nhân viên", prompt, StringComparison.Ordinal);
+        Assert.Contains("Chỉ trình bày đúng returnedCount", prompt, StringComparison.Ordinal);
+    }
 }
