@@ -1,6 +1,6 @@
 # Tài liệu bàn giao hệ thống HR Leave Management
 
-*Cập nhật: 07/12/2026*
+*Cập nhật: 09/12/2026*
 
 Tài liệu dành cho người tiếp nhận source, dựng môi trường, kiểm thử, demo và kiểm tra giới hạn trước khi nghiệm thu. Nội dung tách biệt **tính năng đã có**, **bằng chứng đã chạy** và **việc chưa được xác minh**.
 
@@ -10,7 +10,7 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
 | Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
-| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — source HEAD `3b4bb50258e59125d84f264c4630f2435158e44a` trước các commit cập nhật tài liệu; không coi đây là bằng chứng Agent đã merge vào master. |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — HEAD **`9233fbba0038f803236b2d3168acf710c3246d71`** (09/12/2026); chưa merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
@@ -411,7 +411,7 @@ Bảng đầy đủ các lượt arrival-rate ngày 26/11 (cả lượt hợp l�
 - Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27). Chỉ HR có `roles.manage:All` ở API mode mới thấy thao tác; chỉ nhân viên active có phân loại Manager mới đủ điều kiện. UI chỉ cấp/thu hồi role Manager với đúng 7 grant allowlist: `employees.read:Self`, `employees.read:Team`, `leaves.read:Self`, `leaves.read:Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Không cấp HR, Auditor hoặc Scope All; không tự cấp; không gán chồng role đặc quyền. Nhân viên mới nhận baseline Employee trong transaction tạo hồ sơ; profile Manager không tự có quyền RBAC Manager. Thu hồi bị chặn khi còn direct reports; khi hợp lệ, UserRole và `Employee.Role` được cập nhật trong cùng transaction và ghi audit. Người dùng đã nghiệm thu runtime các luồng này trên HR Bench. CRUD Role/Permission catalog vẫn chưa có.
 - Leave request lưu policy version và quota snapshot theo yearly allocation. Policy được chọn theo ngày tạo đơn ở business timezone UTC+07; request cũ giữ snapshot đã tạo.
 - Balance dùng PolicyDays, Used và Pending; Entitled được suy ra để tránh số dư âm khi quota giảm. Chưa có bulk reconciliation cho toàn bộ nhân viên.
-- AI Agent trên nhánh `fix/agent-leave-conversation-flow` hỗ trợ tra cứu số dư, lịch HR, khoảng nghỉ trùng, danh sách đơn cá nhân, chuẩn bị tạo đơn và chuẩn bị hủy đơn. Luồng hủy dùng `propose_cancel_leave_request`, chỉ cho đơn của chính nhân viên ở trạng thái Pending; yêu cầu `leaves.cancel:Self`, xác minh lại chủ sở hữu/trạng thái khi tạo đề xuất và khi thực thi. Người dùng phải bấm nút **Xác nhận hủy đơn**; tin nhắn xác nhận trong chat không tự thực thi. Timeout được ghi nhận `OutcomeUnknown` và lần thử lại đọc trạng thái đơn trước khi gửi lại yêu cầu. Chưa hỗ trợ sửa đơn; thay đổi này chưa được nghiệm thu runtime và không được xem là đã triển khai production.
+- AI Agent trên nhánh `fix/agent-leave-conversation-flow` hỗ trợ 17 MCP tools: tra cứu số dư cá nhân, đơn nghỉ, chi tiết/lịch sử, thống kê đơn và nhân viên, hồ sơ nhân viên, inbox phê duyệt, ngày lễ/lịch HR và chính sách. Agent có bốn luồng ghi: đề xuất tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất và duyệt/từ chối một đơn đã xác định. Mọi luồng ghi tạo `PendingAgentAction`; chỉ nút xác nhận trên thẻ mới thực thi. Agent dùng Agent JWT audience `agent`; HR/Leave kiểm tra grants/scope hiện hành và trạng thái nghiệp vụ. Agent không có database riêng. `get_today` đã bị loại bỏ; ngày hiện tại/ngày mai/ngày mốt/tuần hiện tại được chèn vào system prompt theo UTC+07. `check_my_leave_window` chỉ dùng cho yêu cầu kiểm tra khoảng nghỉ độc lập, không phải bước bắt buộc trước khi tạo đề xuất. Danh sách đơn không hiển thị UUID; ID chỉ được giữ nội bộ để chaining tool. Chưa hỗ trợ sửa đơn và chưa có bằng chứng production deployment.
 - Access JWT xác thực stateless; thay đổi/revoke UserRole không thu hồi tức thời access token đã phát, token cũ còn hiệu lực đến expiry. Refresh token có thể bị thu hồi.
 - Readiness/liveness đã được tách qua PR #26: HR kiểm tra SQL; Leave kiểm tra SQL + HR; Redis là cache tùy chọn. HR HttpClient hiện vẫn chưa có circuit breaker/retry.
 - Chưa có bằng chứng kiểm thử triển khai từ clean environment, TLS, secret manager, backup/restore và rollback rehearsal.
@@ -421,13 +421,20 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 
 ## Agent Service — trạng thái code hiện tại trên nhánh feature
 
+- **Source HEAD:** `9233fbba0038f803236b2d3168acf710c3246d71`; đây là source trên feature branch, chưa merge vào master.
 - Agent host chạy trong container riêng, cổng local `8083`; stack `hrbench` expose `18083`. Web gọi qua Nginx `/agent-api`.
-- Agent dùng Gemini (`GEMINI_API_KEY`, mặc định model `gemini-3.1-flash-lite`) và MCP HTTP Stateless. Danh sách hiện tại có 18 tool cho số dư, đơn nghỉ, hồ sơ/summary nhân viên, lịch, ngày lễ, chính sách, inbox và các đề xuất thao tác.
-- HR_DB lưu `AgentSessions` và `PendingAgentActions`; Agent không có database riêng. Leave_DB vẫn sở hữu LeaveRequest, balances, allocations và history.
-- Agent JWT có audience `agent`, claim `token_use=agent`, `sid` và grants hiện hành. Backend HR/Leave tiếp tục kiểm tra permission/scope. Không suy ra quyền từ nhãn Role.
+- Agent dùng Gemini (`GEMINI_API_KEY`, mặc định model `gemini-3.1-flash-lite`) qua `IChatClient`, MCP HTTP Stateless; hiện công bố **17 tools**. Không còn tool `get_today`: thời gian UTC+07 được chèn vào system prompt.
+- Nhóm tool gồm ngày lễ/lịch HR; lịch nghỉ cá nhân và kiểm tra khoảng nghỉ; chính sách/số dư; tìm hồ sơ và thống kê nhân sự; tra cứu đơn cá nhân/nhân viên khác, chi tiết/lịch sử, summary; inbox phê duyệt; bốn tool đề xuất create/cancel/approve/decision.
+- `search_employee_leave_requests` mặc định trả tối đa 10, giới hạn 20; có nhánh `recent=true` cho yêu cầu đơn gần đây/mới nhất. `get_my_leave_requests` mặc định 10, tối đa 20. `get_leave_request_summary` trả cả số đơn và số nhân viên duy nhất theo trạng thái.
+- `check_my_leave_window` dành cho yêu cầu kiểm tra khoảng nghỉ độc lập; `propose_create_leave_request` tự kiểm tra điều kiện nghiệp vụ nên không cần gọi `check_my_leave_window` trước.
+- Danh sách đơn không hiển thị UUID. ID vẫn được giữ nội bộ giữa các tool để đọc chi tiết hoặc chuẩn bị thao tác.
+- HR_DB lưu `AgentSessions` và `PendingAgentActions`; Agent không có database riêng. Leave_DB vẫn sở hữu LeaveRequests, balances, allocations và history.
+- Agent JWT có audience `agent`, claim `token_use=agent`, `sid` và grants hiện hành. Middleware kiểm tra session với HR; backend HR/Leave tiếp tục kiểm tra permission/scope và trạng thái. Không suy ra quyền từ nhãn Role.
 - Widget không hoạt động trong Demo mode. API mode hiển thị khung chat; balance có bảng số liệu, kết quả tra cứu dùng result card, thao tác dùng pending-action card.
-- Tạo/hủy/duyệt/từ chối không thực thi từ câu chat. Người dùng phải bấm nút trên thẻ; kết quả không xác định được đối soát bằng cùng action ID.
-- Giới hạn chat hiện là token bucket 12 request ban đầu, bổ sung 12 request/phút theo employee ID trên từng process; không phải quota phân tán giữa replicas.
+- Tạo/hủy/duyệt/từ chối không thực thi từ câu chat. Người dùng phải bấm nút trên thẻ; kết quả không xác định được đối soát bằng chính action hiện tại, không tạo đề xuất mới.
+- Giới hạn orchestration mặc định là 8 vòng suy luận và 8 tool calls; chat nhận 1–20 message, tối đa 2.000 ký tự/message. Chat rate limit là token bucket 12 request ban đầu, bổ sung 12 request/phút theo employee ID trên từng process; không phải quota phân tán giữa replicas.
+
+**Bằng chứng kiểm thử:** Agent Service đạt **281/281**, 0 failed/0 skipped, build 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lượt chạy này, code được cập nhật để ẩn UUID và bổ sung regression test; HEAD hiện tại chưa có kết quả test/build mới.
 
 
 
