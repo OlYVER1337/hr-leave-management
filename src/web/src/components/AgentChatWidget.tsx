@@ -144,6 +144,15 @@ function formatExpiry(value: string): string {
   });
 }
 
+type LeaveRequestView = {
+  leaveType: string;
+  requestId: string | null;
+  period: string;
+  workingDays: string;
+  status: string;
+  reason: string;
+};
+
 type StructuredMessage = {
   title: string;
   rows: Array<{ label: string; value: string }>;
@@ -154,6 +163,12 @@ type StructuredMessage = {
     ariaLabel: string;
     headers: string[];
     rows: string[][];
+  };
+  leaveRequests?: {
+    title: string;
+    returnedCount: number;
+    totalCount: number;
+    items: LeaveRequestView[];
   };
 };
 
@@ -191,12 +206,100 @@ function splitStatValue(value: string): { amount: string; context: string } {
     : { amount: value, context: '' };
 }
 
+function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
+  const itemMatch = sourceLine.match(/^(?:\d+[.)]|[-*])\s+(.+)$/);
+  if (!itemMatch) return null;
+
+  let line = itemMatch[1].trim();
+  const requestId = line.match(/Mã đơn nghỉ:\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/i)?.[1] ?? null;
+  if (requestId) {
+    line = line.replace(/\s*\|\s*Mã đơn nghỉ:\s*[0-9a-f-]{36}\s*(?:\|\s*)?/i, ' | ');
+  }
+
+  const workingDaysMatch = line.match(/\(([\d.,]+)\s+ngày làm việc\)/i);
+  const statusMatch = line.match(/\)\s*[—–-]\s*(Đang chờ duyệt|Đã duyệt|Đã từ chối|Đã hủy)(?:\.\s*Lý do:\s*([\s\S]*))?\s*$/i);
+  if (!workingDaysMatch || !statusMatch || workingDaysMatch.index === undefined) return null;
+
+  const dateMatch = line.slice(0, workingDaysMatch.index).match(
+    /(\d{2}\/\d{2}\/\d{4})(?:\s*(?:–|—|-|đến)\s*(\d{2}\/\d{2}\/\d{4}))?/i,
+  );
+  if (!dateMatch || dateMatch.index === undefined) return null;
+
+  const leaveType = line
+    .slice(0, dateMatch.index)
+    .replace(/^\s*Đơn\s+\d+\s*:\s*/i, '')
+    .replace(/\s*(?:\||:|\(|từ)\s*$/i, '')
+    .trim();
+  if (!leaveType) return null;
+
+  const period = dateMatch[2] ? \`${dateMatch[1]} – ${dateMatch[2]}\` : dateMatch[1];
+  return {
+    leaveType,
+    requestId,
+    period,
+    workingDays: workingDaysMatch[1],
+    status: statusMatch[1],
+    reason: statusMatch[2]?.trim() || 'Không có ghi chú',
+  };
+}
+
+function parseLeaveRequestsMessage(lines: string[]): StructuredMessage | null {
+  const headingIndex = lines.findIndex((line) => {
+    const heading = line.match(/^\*\*(.+?)\*\*/)?.[1] ?? '';
+    return /(?:các )?đơn nghỉ/i.test(heading);
+  });
+  if (headingIndex < 0) return null;
+
+  const headingMatch = lines[headingIndex].match(/^\*\*(.+?)\*\*(?:\s*\((\d+)\s*\/\s*(\d+)\))?/);
+  if (!headingMatch) return null;
+
+  const requestTitle = headingMatch[1].trim();
+  const items: LeaveRequestView[] = [];
+  const notes: string[] = [];
+  for (const line of lines.slice(headingIndex + 1)) {
+    if (/^\*\*.+\*\*/.test(line)) break;
+    const request = parseLeaveRequestLine(line);
+    if (request) {
+      items.push(request);
+    } else if (line.trim() && !/^\d+[.)]\s+/.test(line)) {
+      notes.push(line.replace(/^[-*]\s+/, '').trim());
+    }
+  }
+
+  const returnedCount = Number(headingMatch[2] ?? items.length);
+  const totalCount = Number(headingMatch[3] ?? returnedCount);
+  if (items.length === 0 && returnedCount > 0) return null;
+
+  const precedingLines = lines.slice(0, headingIndex);
+  const profileTitle = precedingLines[0]?.match(/^\*\*(.+?)\*\*$/)?.[1]?.trim();
+  const profileRows = precedingLines.slice(profileTitle ? 1 : 0).flatMap((line) => {
+    const row = line.match(/^[-*]\s+([^:：]+)\s*[:：]\s*(.*)$/);
+    return row ? [{ label: row[1].trim(), value: row[2].trim() }] : [];
+  });
+
+  return {
+    title: profileTitle || requestTitle,
+    rows: profileRows,
+    items: [],
+    notes,
+    leaveRequests: {
+      title: requestTitle,
+      returnedCount,
+      totalCount: Math.max(returnedCount, totalCount),
+      items,
+    },
+  };
+}
+
 function parseStructuredMessage(content: string): StructuredMessage | null {
   const leaveBalance = parseLeaveBalanceMessage(content);
   if (leaveBalance) return leaveBalance;
 
   const lines = content.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length === 0) return null;
+
+  const leaveRequests = parseLeaveRequestsMessage(lines);
+  if (leaveRequests) return leaveRequests;
 
   const titleMatch = lines[0].match(/^\*\*(.+?)\*\*(?:\s*[-–—:]\s*(.+))?$/)
     ?? lines[0].match(/^#{1,3}\s+(.+)$/);
@@ -258,6 +361,16 @@ function normalizeEscapedMarkdown(content: string): string {
   return content.replace(/\\([*_])/g, '$1');
 }
 
+function getLeaveStatusClass(status: string): string {
+  switch (status) {
+    case 'Đang chờ duyệt': return 'is-pending';
+    case 'Đã duyệt': return 'is-approved';
+    case 'Đã từ chối': return 'is-rejected';
+    case 'Đã hủy': return 'is-cancelled';
+    default: return '';
+  }
+}
+
 function AssistantMessage({ content }: { content: string }) {
   const displayContent = normalizeEscapedMarkdown(content);
   const structured = parseStructuredMessage(displayContent);
@@ -270,11 +383,22 @@ function AssistantMessage({ content }: { content: string }) {
   const headlineStats = stats.filter((stat) =>
     !/^nhân viên có/i.test(stat.label) &&
     !/^đơn\s+/i.test(stat.label));
+  const totalOrders = Number(headlineStats.find((stat) => /^tổng số đơn$/i.test(stat.label))
+    ?.value.match(/^[\d.,]+/)?.[0]?.replace(',', '.') ?? 0);
+  const departmentRows = /số lượng nhân viên theo phòng ban/i.test(structured.title)
+    ? structured.rows
+    : [];
+  const profileRows = departmentRows.length > 0 ? [] : structured.rows;
 
   return (
     <section className="agent-chat-bubble agent-chat-result-card" role="group" aria-label={structured.title}>
       <header className="agent-result-card-heading">
         <strong>{structured.title}</strong>
+        {structured.leaveRequests && (
+          <span className="agent-result-card-count">
+            {structured.leaveRequests.returnedCount}/{structured.leaveRequests.totalCount} đơn
+          </span>
+        )}
       </header>
       {headlineStats.length > 0 && (
         <dl className="agent-result-card-stats">
@@ -302,13 +426,22 @@ function AssistantMessage({ content }: { content: string }) {
             {orderBreakdown.map((stat, index) => {
               const value = splitStatValue(stat.value);
               const label = stat.label.replace(/^Đơn\s*/i, '');
+              const amount = Number(value.amount.replace(',', '.')) || 0;
+              const ratio = totalOrders > 0 ? Math.min(100, (amount / totalOrders) * 100) : 0;
               return (
-                <div className="agent-result-card-breakdown-row" key={stat.label + '-' + index}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <strong>{value.amount}</strong>
-                    {value.context && <small>{value.context}</small>}
-                  </dd>
+                <div className="agent-result-card-breakdown-row is-with-bar" key={stat.label + '-' + index}>
+                  <div className="agent-result-card-breakdown-line">
+                    <dt>{label}</dt>
+                    <dd>
+                      <strong>{value.amount}</strong>
+                      {value.context && <small>{value.context}</small>}
+                    </dd>
+                  </div>
+                  {totalOrders > 0 && (
+                    <div className="agent-result-card-progress" aria-hidden="true">
+                      <span style={{ width: ratio + '%' }} />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -335,15 +468,65 @@ function AssistantMessage({ content }: { content: string }) {
           </dl>
         </section>
       )}
-      {structured.rows.length > 0 && (
+      {profileRows.length > 0 && (
         <dl className="agent-result-card-rows">
-          {structured.rows.map((row, index) => (
+          {profileRows.map((row, index) => (
             <div className="agent-result-card-row" key={row.label + '-' + index}>
               <dt>{row.label}</dt>
               <dd>{row.value}</dd>
             </div>
           ))}
         </dl>
+      )}
+      {departmentRows.length > 0 && (
+        <section className="agent-result-departments" aria-label="Nhân viên theo phòng ban">
+          {departmentRows.map((row, index) => {
+            const value = splitStatValue(row.value);
+            return (
+              <div className="agent-result-department" key={row.label + '-' + index}>
+                <strong>{value.amount}</strong>
+                <span>{row.label}</span>
+                {value.context && <small>{value.context}</small>}
+              </div>
+            );
+          })}
+        </section>
+      )}
+      {structured.leaveRequests && (
+        <section className="agent-result-requests" aria-label={structured.leaveRequests.title}>
+          {structured.leaveRequests.title !== structured.title && (
+            <div className="agent-result-requests-heading">
+              <h4>{structured.leaveRequests.title}</h4>
+            </div>
+          )}
+          {structured.leaveRequests.items.length > 0 ? (
+            <ol className="agent-result-request-list">
+              {structured.leaveRequests.items.map((request, index) => (
+                <li className="agent-result-request" key={request.requestId ?? \`${request.period}-${index}\`}>
+                  <div className="agent-result-request-top">
+                    <strong>{index + 1}. {request.leaveType}</strong>
+                    <span className={'agent-result-status ' + getLeaveStatusClass(request.status)}>
+                      {request.status}
+                    </span>
+                  </div>
+                  <div className="agent-result-request-meta">
+                    <span>{request.period}</span>
+                    <span>{request.workingDays} ngày làm việc</span>
+                  </div>
+                  {request.requestId && (
+                    <div className="agent-result-request-id">
+                      <span>Mã đơn nghỉ</span>
+                      <code>{request.requestId}</code>
+                    </div>
+                  )}
+                  <p><span>Lý do:</span> {request.reason}</p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="agent-result-requests-empty">Không tìm thấy đơn nghỉ phù hợp.</p>
+          )}
+        </section>
       )}
       {structured.table && (
         <div className="agent-result-card-table-wrap">
