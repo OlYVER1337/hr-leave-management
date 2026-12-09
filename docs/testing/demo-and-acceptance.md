@@ -475,7 +475,7 @@ Người dùng sẽ thực hiện lượt chạy trên clone mới và database 
 
 ### 7.12. Agent Service và Agent chat widget — 09/12/2026
 
-Agent hiện được triển khai trên nhánh `fix/agent-leave-conversation-flow`, HEAD `9233fbba0038f803236b2d3168acf710c3246d71`; chưa merge vào `master`. Chi tiết implementation xem [Agent design](../architecture/AGENT_DESIGN.md). MCP công bố **17 tools**. Agent hỗ trợ tra cứu HR/Leave theo quyền hiện hành và bốn nhóm thao tác ghi (tạo, hủy, duyệt đơn mới nhất, duyệt/từ chối đơn được chỉ định) thông qua PendingAgentAction. Agent không có database riêng.
+Code Agent được đối chiếu tại revision `9233fbba0038f803236b2d3168acf710c3246d71` trên nhánh `fix/agent-leave-conversation-flow`; các commit tài liệu được tạo sau đó, chưa merge vào `master`. Chi tiết implementation xem [Agent design](../architecture/AGENT_DESIGN.md). MCP công bố **17 tools**. Agent hỗ trợ tra cứu HR/Leave theo quyền hiện hành và bốn nhóm thao tác ghi (tạo, hủy, duyệt đơn mới nhất, duyệt/từ chối đơn được chỉ định) thông qua PendingAgentAction. Agent không có database riêng.
 
 **Kết quả kiểm thử gần nhất do người dùng cung cấp:**
 
