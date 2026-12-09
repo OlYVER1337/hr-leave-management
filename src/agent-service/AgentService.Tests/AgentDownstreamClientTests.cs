@@ -217,7 +217,7 @@ public sealed class AgentDownstreamClientTests
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
             request.RequestUri!.AbsolutePath == "/api/v1/leave-requests/summary"
-                ? JsonResponse("""{"pending":2,"approved":5,"total":11,"pendingEmployeeCount":1,"approvedEmployeeCount":4,"rejectedEmployeeCount":2,"cancelledEmployeeCount":3,"totalEmployeeCount":8}""")
+                ? JsonResponse("""{"pending":2,"approved":5,"total":11,"pendingEmployeeCount":1,"approvedEmployeeCount":4,"rejectedEmployeeCount":2,"cancelledEmployeeCount":3,"totalEmployeeCount":8,"rejected":6,"cancelled":7}""")
                 : JsonResponse("{}", HttpStatusCode.NotFound)));
         using var httpClient = CreateHttpClient(handler);
         var service = CreateService(
@@ -232,6 +232,8 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal(11, root.GetProperty("total").GetInt32());
         Assert.Equal(2, root.GetProperty("pending").GetInt32());
         Assert.Equal(5, root.GetProperty("approved").GetInt32());
+        Assert.Equal(6, root.GetProperty("rejected").GetInt32());
+        Assert.Equal(7, root.GetProperty("cancelled").GetInt32());
         Assert.Equal(1, root.GetProperty("pendingEmployeeCount").GetInt32());
         Assert.Equal(4, root.GetProperty("approvedEmployeeCount").GetInt32());
         Assert.Equal(2, root.GetProperty("rejectedEmployeeCount").GetInt32());
