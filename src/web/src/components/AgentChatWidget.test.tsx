@@ -237,6 +237,92 @@ describe('AgentChatWidget', () => {
     expect(card).toHaveTextContent('Đang chờ duyệt');
   });
 
+  it('renders filtered leave requests as separate cards with IDs, dates and status badges', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Các đơn nghỉ theo bộ lọc** (2/2)',
+        '1. Nghỉ ốm | Mã đơn nghỉ: 65a2a04a-680c-459d-93b1-86b483b20b24 | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
+        '2. Nghỉ ốm | Mã đơn nghỉ: a33ea372-8418-46af-bc42-6f4573d5257f | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Liệt kê đơn nghỉ');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Các đơn nghỉ theo bộ lọc' });
+    const requestCards = within(card).getAllByRole('listitem');
+    expect(requestCards).toHaveLength(2);
+    expect(requestCards[0]).toHaveTextContent('65a2a04a-680c-459d-93b1-86b483b20b24');
+    expect(requestCards[1]).toHaveTextContent('a33ea372-8418-46af-bc42-6f4573d5257f');
+    expect(requestCards[0]).toHaveTextContent('Đã từ chối');
+    expect(requestCards[1]).toHaveTextContent('03/12/2026 – 10/12/2026');
+    expect(requestCards[0]).toHaveTextContent('6 ngày làm việc');
+    expect(requestCards[0]).toHaveTextContent('Lý do: bị ốm');
+    expect(within(card).getByText('2/2 đơn')).toBeInTheDocument();
+  });
+
+  it('keeps employee profile and recent leave requests in one structured card', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Thông tin nhân viên**',
+        '- Họ tên: Nguyen Van A',
+        '- Mã nhân viên: Manager001',
+        '- Email: examble@gmail.com',
+        '- Vai trò: Manager',
+        '- Phòng ban: Demo',
+        '- Trạng thái: Đang hoạt động',
+        '**Đơn nghỉ gần đây** (2/7)',
+        '1. Nghỉ phép năm | Mã đơn nghỉ: ab7b31f1-027c-43cb-8c1e-64f071e38625 | 28/12/2026 – 29/12/2026 (2 ngày làm việc) — Đang chờ duyệt. Lý do: về quê',
+        '2. Nghỉ ốm | Mã đơn nghỉ: fc5f2a1e-92f8-4113-8089-8b5c243ed86e | 07/12/2026 – 10/12/2026 (4 ngày làm việc) — Đã hủy. Lý do: Nghỉ ốm',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Tra cứu hồ sơ và đơn nghỉ');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Thông tin nhân viên' });
+    expect(card).toHaveTextContent('Manager001');
+    expect(card).toHaveTextContent('Nguyen Van A');
+    expect(card).toHaveTextContent('Đơn nghỉ gần đây');
+    expect(within(card).getAllByRole('listitem')).toHaveLength(2);
+    expect(card).toHaveTextContent('Đang chờ duyệt');
+    expect(card).toHaveTextContent('Đã hủy');
+  });
+
+  it('renders department counts as compact metric tiles', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: [
+        '**Số lượng nhân viên theo phòng ban (toàn hệ thống)**',
+        '- Demo: 3 nhân viên',
+        '- HR: 1 nhân viên',
+      ].join('\\n'),
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Thống kê theo phòng ban');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', {
+      name: 'Số lượng nhân viên theo phòng ban (toàn hệ thống)',
+    });
+    expect(card.querySelectorAll('.agent-result-department')).toHaveLength(2);
+    expect(card).toHaveTextContent('Demo');
+    expect(card).toHaveTextContent('3');
+    expect(card).toHaveTextContent('HR');
+    expect(card).toHaveTextContent('1');
+  });
+
   it('renders leave request details and history in a structured card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
