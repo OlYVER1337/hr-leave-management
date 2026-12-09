@@ -177,8 +177,8 @@ public sealed class AgentChatLoopTests
         Assert.Contains("**Các đơn nghỉ theo bộ lọc** (2/2)", result.Text);
         Assert.Contains("Đã từ chối", result.Text);
         Assert.Contains("Đã hủy", result.Text);
-        Assert.Contains("Mã đơn: 65a2a04a-680c-459d-93b1-86b483b20b24", result.Text);
-        Assert.Contains("Mã đơn: a33ea372-8418-46af-bc42-6f4573d5257f", result.Text);
+        Assert.Contains("Mã đơn nghỉ: 65a2a04a-680c-459d-93b1-86b483b20b24", result.Text);
+        Assert.Contains("Mã đơn nghỉ: a33ea372-8418-46af-bc42-6f4573d5257f", result.Text);
         Assert.Equal(2, result.Text.Split('\n').Count(line => line.Contains("Mã đơn:", StringComparison.Ordinal)));
         Assert.Equal(2, result.Text.Split('\n').Count(line => line.StartsWith("1.") || line.StartsWith("2.")));
         Assert.DoesNotContain("Thông tin nhân viên", result.Text);
