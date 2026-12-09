@@ -44,7 +44,7 @@ public interface ILeaveRequestRepository
         IReadOnlyCollection<Guid> teamEmployeeIds,
         CancellationToken cancellationToken = default);
 
-    Task<(int Pending, int Approved, int Total)> GetSummaryAsync(
+    Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetSummaryAsync(
         Guid employeeId,
         LeaveAccess access,
         IReadOnlyCollection<Guid> teamEmployeeIds,
