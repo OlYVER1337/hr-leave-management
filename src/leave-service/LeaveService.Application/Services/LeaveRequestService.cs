@@ -428,7 +428,9 @@ public sealed class LeaveRequestService(
             access.CanRead ? employeeCounts.Approved : null,
             access.CanRead ? employeeCounts.Rejected : null,
             access.CanRead ? employeeCounts.Cancelled : null,
-            access.CanRead || access.CanDecide ? employeeCounts.Total : null);
+            access.CanRead || access.CanDecide ? employeeCounts.Total : null,
+            access.CanRead ? counts.Rejected : null,
+            access.CanRead ? counts.Cancelled : null);
     }
 
     public async Task<IReadOnlyList<LeaveCalendarItemResponse>> GetCalendarAsync(
