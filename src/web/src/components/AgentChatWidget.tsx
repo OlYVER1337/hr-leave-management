@@ -232,7 +232,7 @@ function parseLeaveRequestLine(sourceLine: string): LeaveRequestView | null {
     .trim();
   if (!leaveType) return null;
 
-  const period = dateMatch[2] ? \`${dateMatch[1]} – ${dateMatch[2]}\` : dateMatch[1];
+  const period = dateMatch[2] ? `${dateMatch[1]} – ${dateMatch[2]}` : dateMatch[1];
   return {
     leaveType,
     requestId,
@@ -502,7 +502,7 @@ function AssistantMessage({ content }: { content: string }) {
           {structured.leaveRequests.items.length > 0 ? (
             <ol className="agent-result-request-list">
               {structured.leaveRequests.items.map((request, index) => (
-                <li className="agent-result-request" key={request.requestId ?? \`${request.period}-${index}\`}>
+                <li className="agent-result-request" key={request.requestId ?? `${request.period}-${index}`}>
                   <div className="agent-result-request-top">
                     <strong>{index + 1}. {request.leaveType}</strong>
                     <span className={'agent-result-status ' + getLeaveStatusClass(request.status)}>
