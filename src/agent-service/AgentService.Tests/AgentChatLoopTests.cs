@@ -22,9 +22,6 @@ public sealed class AgentChatLoopTests
         var balance = AIFunctionFactory.Create(
             (int? year) => """{"status":"no_data","year":2026}""",
             "get_my_balances");
-        var today = AIFunctionFactory.Create(
-            () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
-            "get_today");
         var calendar = AIFunctionFactory.Create(
             (string startDate, string endDate) =>
                 """{"status":"ok","workingDays":1,"overlapping":[]}""",
@@ -50,7 +47,6 @@ public sealed class AgentChatLoopTests
                 Assert.Equal(0f, options.Temperature);
                 Assert.Contains(tools, tool => tool.Name == "propose_create_leave_request");
                 Assert.Contains(tools, tool => tool.Name == "get_my_balances");
-                Assert.Contains(tools, tool => tool.Name == "get_today");
                 Assert.Contains(tools, tool => tool.Name == "check_working_day_calendar");
                 Assert.Contains(tools, tool => tool.Name == "check_my_leave_window");
                 Assert.Contains(tools, tool => tool.Name == "get_my_leave_requests");
@@ -60,7 +56,7 @@ public sealed class AgentChatLoopTests
                 return Task.FromResult(new ChatResponse(
                     new ChatMessage(ChatRole.Assistant, "Xin chào.")));
             });
-        var factory = new FakeMcpSessionFactory(proposal, balance, today, calendar, window, myRequests, cancelProposal);
+        var factory = new FakeMcpSessionFactory(proposal, balance, calendar, window, myRequests, cancelProposal);
         var loop = CreateLoop(chatClient.Object, factory, new AgentHostOptions());
 
         var result = await loop.RunAsync(
@@ -912,7 +908,7 @@ public sealed class AgentChatLoopTests
         IReadOnlyList<ChatMessage>? secondTurnMessages = null;
         var todayTool = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
-            "get_today");
+            "get_leave_request_details");
         var chatClient = new Mock<IChatClient>();
         var responseCount = 0;
         chatClient
@@ -927,7 +923,7 @@ public sealed class AgentChatLoopTests
                 {
                     return Task.FromResult(new ChatResponse(CreateToolCall(
                         "balance-call",
-                        "get_today",
+                        "get_leave_request_details",
                         new Dictionary<string, object?>())));
                 }
 
@@ -1493,10 +1489,10 @@ public sealed class AgentChatLoopTests
     {
         var todayTool = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-02","weekday":"Thứ tư"}""",
-            "get_today");
+            "get_leave_request_details");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
             "leave-type-call",
-            "get_today",
+            "get_leave_request_details",
             new Dictionary<string, object?>())));
         var loop = CreateLoop(
             chatClient.Object,
@@ -1716,7 +1712,7 @@ public sealed class AgentChatLoopTests
 
                 return (object)"""{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""";
             },
-            "get_today");
+            "get_leave_request_details");
 
         var modelCalls = 0;
         var chatClient = new Mock<IChatClient>();
@@ -1731,7 +1727,7 @@ public sealed class AgentChatLoopTests
                 return Task.FromResult(modelCalls == 1
                     ? new ChatResponse(CreateToolCall(
                         "today-call",
-                        "get_today",
+                        "get_leave_request_details",
                         new Dictionary<string, object?>()))
                     : new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hôm nay là thứ năm.")));
             });
@@ -1858,7 +1854,7 @@ public sealed class AgentChatLoopTests
         var responseCount = 0;
         var todayTool = AIFunctionFactory.Create(
             () => """{"status":"ok","date":"2026-12-03","weekday":"Thứ năm"}""",
-            "get_today");
+            "get_leave_request_details");
         var chatClient = new Mock<IChatClient>();
         chatClient
             .Setup(client => client.GetResponseAsync(
@@ -1875,7 +1871,7 @@ public sealed class AgentChatLoopTests
                 return Task.FromResult(responseCount == 1
                     ? new ChatResponse(CreateToolCall(
                         "today-call",
-                        "get_today",
+                        "get_leave_request_details",
                         new Dictionary<string, object?>()))
                     : new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hôm nay là thứ năm.")));
             });
@@ -1907,7 +1903,7 @@ public sealed class AgentChatLoopTests
                 toolInvocationCount++;
                 return "unexpected tool invocation";
             },
-            "get_today");
+            "get_leave_request_details");
         var chatClient = CreateChatClient(new ChatResponse(
             new ChatMessage(ChatRole.Assistant, modelReply)));
         var sessionFactory = new FakeMcpSessionFactory(tool);
@@ -2266,7 +2262,7 @@ public sealed class AgentChatLoopTests
                 todayCalls++;
                 return """{"status":"ok","date":"2026-12-08","weekday":"Thứ ba"}""";
             },
-            "get_today");
+            "get_leave_request_details");
         var details = AIFunctionFactory.Create(
             (string leaveRequestId) =>
             {
@@ -2290,7 +2286,7 @@ public sealed class AgentChatLoopTests
                 {
                     return Task.FromResult(new ChatResponse(CreateToolCall(
                         "today-call",
-                        "get_today",
+                        "get_leave_request_details",
                         new Dictionary<string, object?>())));
                 }
 
@@ -2338,7 +2334,7 @@ public sealed class AgentChatLoopTests
                 todayCalls++;
                 return """{"status":"ok","date":"2026-12-08","weekday":"Thứ ba"}""";
             },
-            "get_today");
+            "get_leave_request_details");
 
         var inferenceCount = 0;
         var chatClient = new Mock<IChatClient>();
@@ -2354,7 +2350,7 @@ public sealed class AgentChatLoopTests
                 {
                     1 or 2 => Task.FromResult(new ChatResponse(CreateToolCall(
                         $"today-call-{inferenceCount}",
-                        "get_today",
+                        "get_leave_request_details",
                         new Dictionary<string, object?>()))),
                     _ => Task.FromResult(new ChatResponse(
                         new ChatMessage(ChatRole.Assistant, "Hôm nay là ngày 08/12/2026.")))
