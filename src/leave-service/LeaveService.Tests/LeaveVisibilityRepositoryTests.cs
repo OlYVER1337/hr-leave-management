@@ -506,7 +506,11 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
             .GetSummaryAsync(actor, readSelfButDecideTeam, [teamMember]);
 
         // Pending comes only from Team decision scope; Approved and Total come only from Self read scope.
-        Assert.Equal((Pending: 1, Approved: 1, Total: 2), summary);
+        Assert.Equal(1, summary.Pending);
+        Assert.Equal(1, summary.Approved);
+        Assert.Equal(0, summary.Rejected);
+        Assert.Equal(0, summary.Cancelled);
+        Assert.Equal(2, summary.Total);
 
         var employeeCounts = await new LeaveRequestRepository(summaryContext)
             .GetEmployeeCountsAsync(actor, readSelfButDecideTeam, [teamMember]);
@@ -590,9 +594,21 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         var rejectedSummary = await queryRepository.GetSummaryAsync(
             actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Rejected);
 
-        Assert.Equal((Pending: 0, Approved: 1, Total: 1), approvedSummary);
-        Assert.Equal((Pending: 0, Approved: 0, Total: 1), cancelledSummary);
-        Assert.Equal((Pending: 0, Approved: 0, Total: 1), rejectedSummary);
+        Assert.Equal(0, approvedSummary.Pending);
+        Assert.Equal(1, approvedSummary.Approved);
+        Assert.Equal(0, approvedSummary.Rejected);
+        Assert.Equal(0, approvedSummary.Cancelled);
+        Assert.Equal(1, approvedSummary.Total);
+        Assert.Equal(0, cancelledSummary.Pending);
+        Assert.Equal(0, cancelledSummary.Approved);
+        Assert.Equal(0, cancelledSummary.Rejected);
+        Assert.Equal(1, cancelledSummary.Cancelled);
+        Assert.Equal(1, cancelledSummary.Total);
+        Assert.Equal(0, rejectedSummary.Pending);
+        Assert.Equal(0, rejectedSummary.Approved);
+        Assert.Equal(1, rejectedSummary.Rejected);
+        Assert.Equal(0, rejectedSummary.Cancelled);
+        Assert.Equal(1, rejectedSummary.Total);
         Assert.NotNull(pending);
     }
 
