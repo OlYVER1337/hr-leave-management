@@ -348,6 +348,45 @@ public sealed class LeaveBalanceServiceTests
         hrClient.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task GetMineWithMissingPoliciesAsync_ReconcilesUsageFromApprovedAndPendingRequests()
+    {
+        var employeeId = Guid.NewGuid();
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetLeaveCatalogAsync(
+                2026, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrLeaveCatalog(
+                [
+                    new HrLeaveType(1, "ANNUAL", "Annual", true, true, true),
+                    new HrLeaveType(2, "SICK", "Sick", true, true, true)
+                ],
+                [
+                    new HrLeavePolicy(11, 1, "ANNUAL", "Annual", 2026, 12m, new DateOnly(2026, 1, 1)),
+                    new HrLeavePolicy(12, 2, "SICK", "Sick", 2026, 10m, new DateOnly(2026, 1, 1))
+                ]));
+        repository.Setup(item => item.ListBalancesAsync(
+                employeeId, 2026, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalance>)[]);
+        repository.Setup(item => item.ListBalanceUsageAsync(
+                employeeId, 2026, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalanceUsage>)
+            [
+                new LeaveBalanceUsage(1, Used: 7m, Pending: 2m),
+                new LeaveBalanceUsage(2, Used: 0m, Pending: 2m)
+            ]);
+        var service = new LeaveBalanceService(repository.Object, hrClient.Object, TimeProvider.System);
+
+        var result = await service.GetMineWithMissingPoliciesAsync(employeeId, 2026, "Bearer token");
+
+        Assert.Contains(result.Balances,
+            item => item.LeaveTypeId == 1 &&
+                    item.Used == 7m && item.Pending == 2m && item.Available == 3m);
+        Assert.Contains(result.Balances,
+            item => item.LeaveTypeId == 2 &&
+                    item.Used == 0m && item.Pending == 2m && item.Available == 8m);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
