@@ -8,7 +8,6 @@ internal static class AgentResponseProtector
 {
     private static readonly string[] InternalToolNames =
     [
-        "get_today",
         "get_my_balances",
         "check_working_day_calendar",
         "check_my_leave_window",
@@ -200,22 +199,10 @@ internal static class AgentResponseProtector
 
             var candidateOffset = token.IndexOf(candidate, StringComparison.Ordinal);
             var candidateIndex = candidateOffset < 0 ? tokenIndex : tokenIndex + candidateOffset;
-            if (!IsExplicitLeaveRequestId(text, candidateIndex))
-                return true;
+            return true;
         }
 
         return false;
-    }
-
-    private static bool IsExplicitLeaveRequestId(string text, int identifierIndex)
-    {
-        const string label = "Mã đơn nghỉ:";
-        var lineStart = text.LastIndexOf('\n', identifierIndex);
-        var prefix = text[(lineStart + 1)..identifierIndex];
-        var labelIndex = prefix.LastIndexOf(label, StringComparison.OrdinalIgnoreCase);
-
-        return labelIndex >= 0 &&
-               string.IsNullOrWhiteSpace(prefix[(labelIndex + label.Length)..]);
     }
 
     private static bool ContainsInternalIdentifier(string text)
