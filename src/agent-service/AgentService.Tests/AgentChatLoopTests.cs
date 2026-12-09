@@ -174,7 +174,7 @@ public sealed class AgentChatLoopTests
             CancellationToken.None);
 
         Assert.Equal("completed", result.Status);
-        Assert.Contains("Các đơn nghỉ theo bộ lọc (2/2)", result.Text);
+        Assert.Contains("**Các đơn nghỉ theo bộ lọc** (2/2)", result.Text);
         Assert.Contains("Đã từ chối", result.Text);
         Assert.Contains("Đã hủy", result.Text);
         Assert.Equal(2, result.Text.Split('\n').Count(line => line.StartsWith("1.") || line.StartsWith("2.")));
