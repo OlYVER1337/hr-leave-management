@@ -399,7 +399,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         return query.Where(item => false);
     }
 
-    public async Task<(int Pending, int Approved, int Total)> GetSummaryAsync(
+    public async Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetSummaryAsync(
         Guid employeeId,
         LeaveAccess access,
         IReadOnlyCollection<Guid> teamEmployeeIds,
@@ -438,6 +438,16 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
                     (canReadAll ||
                      (canReadSelf && item.EmployeeId == employeeId) ||
                      (canReadTeam && teamIds.Contains(item.EmployeeId)))),
+                Rejected = group.Count(item =>
+                    item.Status == LeaveRequestStatus.Rejected &&
+                    (canReadAll ||
+                     (canReadSelf && item.EmployeeId == employeeId) ||
+                     (canReadTeam && teamIds.Contains(item.EmployeeId)))),
+                Cancelled = group.Count(item =>
+                    item.Status == LeaveRequestStatus.Cancelled &&
+                    (canReadAll ||
+                     (canReadSelf && item.EmployeeId == employeeId) ||
+                     (canReadTeam && teamIds.Contains(item.EmployeeId)))),
                 Total = group.Count(item =>
                     canReadAll ||
                     (canReadSelf && item.EmployeeId == employeeId) ||
@@ -446,8 +456,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .SingleOrDefaultAsync(cancellationToken);
 
         return result is null
-            ? (0, 0, 0)
-            : (result.Pending, result.Approved, result.Total);
+            ? (0, 0, 0, 0, 0)
+            : (result.Pending, result.Approved, result.Rejected, result.Cancelled, result.Total);
     }
 
     public async Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetEmployeeCountsAsync(
