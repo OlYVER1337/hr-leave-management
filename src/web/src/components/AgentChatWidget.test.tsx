@@ -285,7 +285,7 @@ describe('AgentChatWidget', () => {
       text: [
         '**Đơn nghỉ đã hủy của Manager001**',
         '- Đơn 1: Nghỉ ốm (07/12/2026 – 10/12/2026, 4 ngày làm việc) — Đã hủy. Lý do: Nghỉ ốm',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
