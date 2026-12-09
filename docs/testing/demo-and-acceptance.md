@@ -473,38 +473,44 @@ Leave Service regression sau thay đổi Calendar đạt **140/140**, 0 failed/0
 Người dùng sẽ thực hiện lượt chạy trên clone mới và database mới. Chưa có output chứng minh clean deployment hoặc end-to-end flow sau PR #29. Thực hiện checklist chi tiết tại [Handoff, Mục 16](../HANDOFF.md#16-clean-environment-deployment-và-end-to-end-sign-off--đang-chờ-thực-hiện). Chỉ đánh dấu đạt khi đã xác nhận Compose, migrations/seed, health/readiness, frontend API mode, Swagger/OpenAPI và luồng HR → Employee → Manager → Employee trên cùng lần chạy.
 
 
-### 7.12. Agent Service và Agent chat widget — 07/12/2026
+### 7.12. Agent Service và Agent chat widget — 09/12/2026
 
-Agent được triển khai trên nhánh `fix/agent-leave-conversation-flow`; chi tiết code hiện tại ở [Agent design](../architecture/AGENT_DESIGN.md). Phạm vi gồm 18 MCP tools, đọc/tra cứu HR và Leave theo quyền hiện hành, cùng đề xuất tạo/hủy/duyệt/từ chối đơn bằng PendingAgentAction. Agent không có database riêng.
+Agent hiện được triển khai trên nhánh `fix/agent-leave-conversation-flow`, HEAD `9233fbba0038f803236b2d3168acf710c3246d71`; chưa merge vào `master`. Chi tiết implementation xem [Agent design](../architecture/AGENT_DESIGN.md). MCP công bố **17 tools**. Agent hỗ trợ tra cứu HR/Leave theo quyền hiện hành và bốn nhóm thao tác ghi (tạo, hủy, duyệt đơn mới nhất, duyệt/từ chối đơn được chỉ định) thông qua PendingAgentAction. Agent không có database riêng.
 
-**Bằng chứng người dùng cung cấp tại revision `94fd383`:**
+**Kết quả kiểm thử gần nhất do người dùng cung cấp:**
 
-| Suite | Kết quả |
-|---|---:|
-| Agent Service | 208 passed, 0 failed |
-| Web | 130 passed, 0 failed |
-| Web production build | Thành công |
-| Docker rebuild Agent/Web | Agent/HR/Leave/SQL healthy; Web started |
+| Suite | Kết quả | Revision |
+|---|---:|---|
+| Agent Service | 281/281 passed, 0 failed, 0 skipped; build 12,2 giây | `2b48e0485238a3073e30d1071dba33129e98c865` |
 
-Đây là kết quả tại `94fd383`, không đại diện cho HEAD mới hơn. Sau revision đó, giao diện Agent tiếp tục thay đổi (panel size, structured balance table và CSS/test tương ứng); chưa có output kiểm thử mới trên source HEAD `3b4bb50`. Không dùng số liệu cũ để kết luận toàn bộ code hiện tại đã pass.
+Đây là lượt chạy sau khi loại tool ngày `get_today`, nhưng **trước** thay đổi ẩn UUID trong danh sách đơn và regression test đi kèm. Vì vậy, kết quả 281/281 không chứng minh HEAD `9233fbba` đã pass. Cần chạy lại Agent Service suite trên HEAD hiện tại trước khi đánh dấu hoàn tất. Web suite 130/130 được ghi nhận ở revision cũ hơn và không đại diện cho Web HEAD hiện tại.
+
+**Bằng chứng kiểm tra thủ công do người dùng cung cấp ngày 09/12/2026** (không kèm image/container SHA nên không gắn với một binary cụ thể):
+
+- Thống kê nhân sự toàn hệ thống: 4 nhân viên, 4 đang hoạt động, 0 ngừng hoạt động, 1 quản lý đang hoạt động.
+- Thống kê theo phòng ban: Demo 3, HR 1; lọc nhân viên HR đang hoạt động trả 1.
+- Thống kê đơn nghỉ tháng 12/2026: 16 đơn; Pending 3, Approved 4, Rejected 2, Cancelled 7; số nhân viên có ít nhất một đơn là 3.
+- Tìm `Manager001`: 7/7 đơn, gồm Pending, Approved, Rejected và Cancelled. Truy vấn tên trùng yêu cầu chọn mã nhân viên; sau khi chọn Manager001, trả 3 đơn Approved.
+- Thống kê từ 14/12 đến 20/12/2026: 5 đơn, 2 nhân viên.
+- Số dư cá nhân năm 2026: ANNUAL còn 9 ngày, SICK còn 8 ngày; chính sách 2027 trả ANNUAL 12 ngày/năm, SICK 10 ngày/năm.
+- Chào hỏi hoạt động; câu hỏi ngoài nghiệp vụ như phép tính đơn giản bị từ chối.
+
+**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Đã thêm regression test cho formatter và bảo vệ UUID. Cần chạy lại test và xác minh runtime sau khi rebuild Agent; chưa có bằng chứng runtime cho bản ẩn UUID.
 
 **Kiểm thử lại trên branch hiện tại:**
 
 ```powershell
+git pull --ff-only
 dotnet test src\agent-service\AgentService.slnx
 ```
 
-```powershell
-docker run --rm -v "${PWD}\src\web:/app" -w /app --tmpfs /app/node_modules:exec node:20-alpine sh -lc "npm ci && npm test -- --run && npm run build"
-```
-
-Sau khi tests/build thành công, rebuild đúng services:
+**Rebuild Agent sau khi test đạt:**
 
 ```powershell
-docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build agent-service web
+docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build agent-service
 ```
 
-Kiểm thử thủ công trên Web/API mode: tra cứu số dư (bảng có 5 cột), truy vấn nhiều đơn/chi tiết/history, tạo đơn, hủy đơn Pending và duyệt/từ chối đơn. Với mọi thao tác ghi, xác nhận bằng nút trên thẻ; thử chat text “xác nhận” để bảo đảm không thực thi. Khi timeout, kiểm tra nút đối soát lại cùng action ID.
+Sau rebuild, lặp lại các kịch bản thống kê nhân sự/phòng ban, thống kê đơn theo bốn trạng thái, truy vấn tên trùng, liệt kê đơn Manager001 và xác nhận rằng danh sách không hiển thị UUID. Với thao tác ghi, chỉ nút trên thẻ mới được thực thi; chat text “xác nhận” không được phép chạy action.
 
 
 
