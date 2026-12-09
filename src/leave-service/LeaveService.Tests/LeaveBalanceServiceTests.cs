@@ -31,9 +31,18 @@ public sealed class LeaveBalanceServiceTests
                 LeaveTypeId = 1,
                 Year = 2027,
                 PolicyDays = 12m,
-                Used = 2m,
-                Pending = 3m
+                // Legacy denormalized counters may be stale; request allocations are authoritative.
+                Used = 0m,
+                Pending = 0m
             }]);
+        repository.Setup(item => item.ListBalanceUsageAsync(
+                employeeId,
+                2027,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalanceUsage>)
+            [
+                new LeaveBalanceUsage(1, Used: 2m, Pending: 3m)
+            ]);
         var service = new LeaveBalanceService(repository.Object, hrClient.Object, TimeProvider.System);
 
         var result = await service.GetMineWithMissingPoliciesAsync(employeeId, 2027, "Bearer token");
@@ -41,6 +50,10 @@ public sealed class LeaveBalanceServiceTests
         Assert.Equal(new LeaveBalanceResponse(1, 2027, 15m, 2m, 3m, 10m, 15m), Assert.Single(result.Balances));
         Assert.Empty(result.MissingPolicyLeaveTypes);
         repository.Verify(item => item.ListBalancesAsync(
+            employeeId,
+            2027,
+            It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.ListBalanceUsageAsync(
             employeeId,
             2027,
             It.IsAny<CancellationToken>()), Times.Once);
