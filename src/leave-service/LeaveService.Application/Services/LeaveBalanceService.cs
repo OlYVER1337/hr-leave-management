@@ -35,7 +35,9 @@ public sealed class LeaveBalanceService(
         var catalog = await hrClient.GetLeaveCatalogAsync(year, authorization, cancellationToken);
         var selection = SelectEffectivePolicies(catalog, year);
         var balances = await repository.ListBalancesAsync(employeeId, year, cancellationToken);
+        var usage = await repository.ListBalanceUsageAsync(employeeId, year, cancellationToken);
         var balancesByType = balances.ToDictionary(item => item.LeaveTypeId);
+        var usageByType = usage.ToDictionary(item => item.LeaveTypeId);
         var activeTypeIds = selection.ActiveDeductingTypes
             .Select(item => item.Id)
             .ToHashSet();
@@ -50,8 +52,12 @@ public sealed class LeaveBalanceService(
 
             var policyDays = ValidatePolicyDays(leaveType.Code, year, policy.DaysPerYear);
             balancesByType.TryGetValue(leaveType.Id, out var balance);
-            var used = balance?.Used ?? 0m;
-            var pending = balance?.Pending ?? 0m;
+            usageByType.TryGetValue(leaveType.Id, out var requestUsage);
+            // Leave requests are the source of truth for consumption/reservations.
+            // This also repairs reads when historical/test data created requests without
+            // updating the denormalized LeaveBalances counters.
+            var used = requestUsage?.Used ?? 0m;
+            var pending = requestUsage?.Pending ?? 0m;
             var entitled = Math.Max(policyDays, used + pending);
             responses.Add(new LeaveBalanceResponse(
                 leaveType.Id,
