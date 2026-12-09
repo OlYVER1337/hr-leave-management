@@ -205,7 +205,7 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   if (!title) return null;
 
   const cleanText = (value: string) => value.replace(/\*\*(.*?)\*\*/g, '$1').trim();
-  const isStatistics = /^thống kê (?:nhân sự|đơn nghỉ|nhân viên)/i.test(title);
+  const isStatistics = /^thống kê (?:nhân sự|đơn nghỉ|nhân viên|quản lý)/i.test(title);
   const contentLines = titleMatch
     ? [...(titleMatch[2] ? [titleMatch[2]] : []), ...lines.slice(1)]
     : lines;
