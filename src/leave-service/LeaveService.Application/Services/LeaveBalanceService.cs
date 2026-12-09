@@ -35,7 +35,7 @@ public sealed class LeaveBalanceService(
         var catalog = await hrClient.GetLeaveCatalogAsync(year, authorization, cancellationToken);
         var selection = SelectEffectivePolicies(catalog, year);
         var balances = await repository.ListBalancesAsync(employeeId, year, cancellationToken);
-        var usage = await repository.ListBalanceUsageAsync(employeeId, year, cancellationToken);
+        var usage = await repository.ListBalanceUsageAsync(employeeId, year, cancellationToken) ?? [];
         var balancesByType = balances.ToDictionary(item => item.LeaveTypeId);
         var usageByType = usage.ToDictionary(item => item.LeaveTypeId);
         var activeTypeIds = selection.ActiveDeductingTypes
