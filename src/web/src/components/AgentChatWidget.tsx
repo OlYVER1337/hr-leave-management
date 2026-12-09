@@ -254,13 +254,22 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
   return { title, rows, items, notes };
 }
 
+function normalizeEscapedMarkdown(content: string): string {
+  return content.replace(/\\([*_])/g, '$1');
+}
+
 function AssistantMessage({ content }: { content: string }) {
-  const structured = parseStructuredMessage(content);
-  if (!structured) return <div className="agent-chat-bubble">{content}</div>;
+  const displayContent = normalizeEscapedMarkdown(content);
+  const structured = parseStructuredMessage(displayContent);
+  if (!structured) return <div className="agent-chat-bubble">{displayContent}</div>;
 
   const stats = structured.stats ?? [];
   const employeeBreakdown = stats.filter((stat) => /^nhân viên có/i.test(stat.label));
-  const headlineStats = stats.filter((stat) => !/^nhân viên có/i.test(stat.label));
+  const orderBreakdown = stats.filter((stat) =>
+    /^đơn\s+/i.test(stat.label) && !/^tổng số đơn$/i.test(stat.label));
+  const headlineStats = stats.filter((stat) =>
+    !/^nhân viên có/i.test(stat.label) &&
+    !/^đơn\s+/i.test(stat.label));
 
   return (
     <section className="agent-chat-bubble agent-chat-result-card" role="group" aria-label={structured.title}>
@@ -285,6 +294,26 @@ function AssistantMessage({ content }: { content: string }) {
             );
           })}
         </dl>
+      )}
+      {orderBreakdown.length > 0 && (
+        <section className="agent-result-card-breakdown" aria-label="Đơn theo trạng thái">
+          <h4>Đơn theo trạng thái</h4>
+          <dl>
+            {orderBreakdown.map((stat, index) => {
+              const value = splitStatValue(stat.value);
+              const label = stat.label.replace(/^Đơn\s*/i, '');
+              return (
+                <div className="agent-result-card-breakdown-row" key={stat.label + '-' + index}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <strong>{value.amount}</strong>
+                    {value.context && <small>{value.context}</small>}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </section>
       )}
       {employeeBreakdown.length > 0 && (
         <section className="agent-result-card-breakdown" aria-label="Nhân viên theo trạng thái">
