@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — implementation hiện tại
 
-**Nguồn đối chiếu:** source trên nhánh `fix/agent-leave-conversation-flow`, HEAD `9233fbba0038f803236b2d3168acf710c3246d71` (09/12/2026). Tài liệu mô tả implementation trên nhánh này; Agent chưa được merge vào `master` và chưa có bằng chứng triển khai production.
+**Nguồn đối chiếu:** mã Agent trên nhánh `fix/agent-leave-conversation-flow`, code revision `9233fbba0038f803236b2d3168acf710c3246d71` (09/12/2026). Các commit tài liệu được tạo sau code revision này; SHA trên không phải HEAD tài liệu hiện tại. Agent chưa được merge vào `master` và chưa có bằng chứng triển khai production.
 
 **Trạng thái kiểm thử gần nhất do người dùng cung cấp:** Agent Service **281/281 passed**, 0 failed, 0 skipped; build thành công trong 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lần chạy này, code tiếp tục được sửa để ẩn UUID đơn nghỉ khỏi phản hồi và bổ sung regression test; HEAD `9233fbba0038f803236b2d3168acf710c3246d71` chưa có kết quả test/build xác nhận. Suite hiện dự kiến tăng thêm một test so với lượt 281; không xem kết quả cũ là bằng chứng pass cho HEAD mới.
 
@@ -12,7 +12,7 @@
 
 Agent hỗ trợ người dùng thao tác bằng tiếng Việt tự nhiên qua khung chat nổi trên Web:
 
-- Tra cứu số dư phép của người đăng nhập; kết quả có số được cấp, đã dùng, đang chờ và còn lại theo từng loại nghỉ.
+- Tra cứu số dư phép của chính người đang đăng nhập; kết quả có số được cấp, đã dùng, đang chờ và còn lại theo từng loại nghỉ.
 - Tra cứu đơn nghỉ cá nhân, lịch nghỉ cá nhân, chi tiết đơn và lịch sử xử lý.
 - Tra cứu đơn nghỉ của nhân viên khác, hồ sơ nhân viên, thống kê nhân sự, inbox phê duyệt và tổng hợp đơn nghỉ khi permission/scope cho phép.
 - Tra cứu lịch ngày lễ HR và các phiên bản chính sách nghỉ.
@@ -205,7 +205,7 @@ Trong Compose, Agent Service expose host port 8083 và Nginx proxy `/agent-api/*
 ## 12. Giao diện Agent
 
 - Khung chat được mở từ nút nổi trong AppShell; giao diện chỉ hoạt động khi frontend ở API mode. Demo mode hiển thị thông báo Agent chưa được bật.
-- Kích thước desktop tối đa 520 px rộng và 780 px cao; ở màn hình nhỏ khung chat chuyển sang fixed layout theo chiều rộng viewport.
+- Kích thước desktop tối đa 620 px rộng và 820 px cao; CSS còn giới hạn theo viewport (rộng trừ 40 px, cao trừ 116 px). Ở màn hình rộng không quá 600 px, panel chuyển sang fixed layout, rộng trừ 20 px và cao tối đa 760 px, vẫn phụ thuộc chiều cao viewport.
 - Câu trả lời có tiêu đề, các trường dữ liệu và danh sách; các kết quả tra cứu có cấu trúc được đặt trong result card. Danh sách đơn phải tách từng đơn; chi tiết và lịch sử phải dễ phân biệt.
 - Thẻ thao tác dùng chung bố cục có viền, hiển thị loại thao tác và dữ liệu để kiểm tra trước khi confirm. Nút xác nhận/hủy bị khóa khi action đang xử lý.
 - Khi execute chưa xác định kết quả, thẻ có thể hiển thị nút đối soát lại; không yêu cầu người dùng tạo một đề xuất mới.
