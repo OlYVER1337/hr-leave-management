@@ -90,7 +90,7 @@ Dành cho lần chạy đầu trên máy local. Docker Compose mặc định bui
 | Frontend | React, TypeScript, Vite, Axios | Giao diện quản trị và gửi HTTP request đến API |
 | Backend HR | ASP.NET Core / .NET 10 | Đăng nhập, JWT, nhân viên, phòng ban và danh mục nhân sự |
 | Backend nghỉ phép | ASP.NET Core / .NET 10 | Đơn nghỉ phép, phê duyệt, số dư và lịch sử nghỉ phép |
-| Backend Agent | ASP.NET Core / .NET 10, Model Context Protocol, Google GenAI | Hội thoại AI, 18 tool HR/Leave, đề xuất thao tác có xác nhận |
+| Backend Agent | ASP.NET Core / .NET 10, Model Context Protocol, Google GenAI | Hội thoại AI, 17 tool HR/Leave, đề xuất thao tác có xác nhận |
 | ORM | Entity Framework Core | Truy vấn và lưu dữ liệu SQL Server |
 | Database | Microsoft SQL Server 2022 | Lưu dữ liệu nghiệp vụ chính |
 | Cache | Redis 7 | Cache dữ liệu danh mục để giảm truy vấn lặp lại |
