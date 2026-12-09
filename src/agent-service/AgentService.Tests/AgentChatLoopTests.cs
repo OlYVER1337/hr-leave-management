@@ -118,6 +118,73 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
+    public async Task RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile()
+    {
+        var search = AIFunctionFactory.Create(
+            (string employeeQuery, string? status, string? leaveTypeCode,
+                string? fromDate, string? toDate, int limit, bool recent) =>
+            {
+                Assert.Equal("Manager001", employeeQuery);
+                Assert.Null(status);
+                Assert.Null(leaveTypeCode);
+                Assert.Equal("2026-12-01", fromDate);
+                Assert.Equal("2026-12-31", toDate);
+                Assert.Equal(20, limit);
+                Assert.False(recent);
+
+                return """
+                {
+                  "status":"ok",
+                  "filters":{"status":null,"leaveType":null,"from":"2026-12-01","to":"2026-12-31","recent":false},
+                  "returnedCount":2,
+                  "totalCount":2,
+                  "limit":20,
+                  "mayHaveMore":false,
+                  "requests":[
+                    {"id":"b85d825a-1b59-49b7-a480-640f0fd1cf01","leaveType":"Nghỉ ốm","startDate":"2026-12-03","endDate":"2026-12-10","workingDays":6,"reason":"Bị ốm","status":"Rejected"},
+                    {"id":"176a9f9e-9b85-4a2c-848e-c9dad9d1d75c","leaveType":"Nghỉ ốm","startDate":"2026-12-03","endDate":"2026-12-10","workingDays":6,"reason":"Bị ốm","status":"Cancelled"}
+                  ]
+                }
+                """;
+            },
+            "search_employee_leave_requests");
+        var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
+            "filtered-employee-leave-search",
+            "search_employee_leave_requests",
+            new Dictionary<string, object?>
+            {
+                ["employeeQuery"] = "Manager001",
+                ["status"] = null,
+                ["leaveTypeCode"] = null,
+                ["fromDate"] = "2026-12-01",
+                ["toDate"] = "2026-12-31",
+                ["limit"] = 20,
+                ["recent"] = false
+            })));
+        var loop = CreateLoop(
+            chatClient.Object,
+            new FakeMcpSessionFactory(search),
+            new AgentHostOptions());
+
+        var result = await loop.RunAsync(
+            new AgentChatRequest([new AgentChatMessage(
+                "user",
+                "Liệt kê tất cả đơn nghỉ của Manager001 trong tháng 12/2026, bao gồm cả đơn đã hủy và bị từ chối.")]),
+            "Bearer agent-token",
+            CancellationToken.None);
+
+        Assert.Equal("completed", result.Status);
+        Assert.Contains("Các đơn nghỉ theo bộ lọc (2/2)", result.Text);
+        Assert.Contains("Đã từ chối", result.Text);
+        Assert.Contains("Đã hủy", result.Text);
+        Assert.Equal(2, result.Text.Split('\n').Count(line => line.StartsWith("1.") || line.StartsWith("2.")));
+        Assert.DoesNotContain("Thông tin nhân viên", result.Text);
+        Assert.DoesNotContain("Mã nhân viên", result.Text);
+        Assert.Single(chatClient.Invocations);
+        Assert.Null(result.PendingAction);
+    }
+
+    [Fact]
     public async Task RunAsync_ReturnsDecisionConfirmationCardForLatestApprovalTool()
     {
         const string actionId = "a1e1a4b2-d319-4adf-8abc-bd61d196fddb";
