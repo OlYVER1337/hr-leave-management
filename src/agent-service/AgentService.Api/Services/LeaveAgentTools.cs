@@ -7,10 +7,6 @@ namespace AgentService.Api.Services;
 [McpServerToolType]
 public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 {
-    [McpServerTool(Name = "get_today")]
-    [Description("Lấy ngày hiện tại và thứ trong tuần theo múi giờ Việt Nam (UTC+07). Dùng khi cần hiểu các cụm ngày tương đối như hôm nay, ngày mai, ngày mốt.")]
-    public string GetToday() => downstreamClient.GetToday();
-
     [McpServerTool(Name = "get_hr_holidays")]
     [Description(
         "Tra cứu các ngày lễ đã được HR cấu hình trong một khoảng ngày tối đa 366 ngày. " +
@@ -199,14 +195,15 @@ public sealed class LeaveAgentTools(AgentDownstreamClient downstreamClient)
 
     [McpServerTool(Name = "check_my_leave_window")]
     [Description(
-        "Kiểm tra khoảng nghỉ của chính nhân viên đang đăng nhập trước khi chuẩn bị đề xuất. " +
+        "Kiểm tra độc lập một khoảng nghỉ dự kiến của chính nhân viên đang đăng nhập khi người dùng muốn xem ngày làm việc, ngày quay lại hoặc đơn bị trùng. " +
+        "Không cần gọi công cụ này trước khi tạo đề xuất nghỉ vì công cụ đề xuất đã tự kiểm tra các điều kiện nghiệp vụ. " +
         "Bắt buộc truyền startDate và chọn đúng một trong workingDays (khi người dùng chỉ nêu thời lượng, ví dụ 'nghỉ 2 ngày') hoặc endDate (khi người dùng nêu ngày kết thúc). " +
         "Nếu người dùng nói 'từ ngày X đến ngày Y', phải giữ nguyên X là startDate và Y là endDate; tuyệt đối không đổi thành workingDays hoặc tự kéo dài qua cuối tuần. " +
         "Leave Service tính ngày kết thúc theo ngày làm việc và ngày lễ HR nếu nhận workingDays; nếu nhận endDate thì kiểm tra nguyên khoảng ngày lịch đã nêu, kể cả cuối tuần/ngày lễ. " +
         "Trả về endDate đã chuẩn hóa, số ngày làm việc theo từng năm, ngày làm việc quay lại và các đơn đang chờ/đã duyệt bị trùng. " +
         "Công cụ chỉ đọc dữ liệu, không tạo hoặc thay đổi đơn nghỉ.")]
     public Task<string> CheckMyLeaveWindow(
-        [Description("Một ngày ISO yyyy-MM-dd duy nhất; Agent phải chuẩn hóa ngày tự nhiên dựa trên get_today trước khi gọi tool.")] string startDate,
+        [Description("Một ngày ISO yyyy-MM-dd duy nhất; Agent chuẩn hóa ngày tự nhiên dựa trên ngày hiện tại được cung cấp trong hướng dẫn hệ thống.")] string startDate,
         [Description("Số ngày nghỉ tính theo ngày làm việc; chỉ truyền khi người dùng nêu thời lượng (ví dụ nghỉ 2 ngày) thay vì ngày kết thúc.")] int? workingDays = null,
         [Description("Một ngày ISO yyyy-MM-dd duy nhất. Chỉ truyền khi người dùng nêu ngày kết thúc; không truyền khi dùng workingDays.")] string? endDate = null,
         CancellationToken cancellationToken = default) =>
