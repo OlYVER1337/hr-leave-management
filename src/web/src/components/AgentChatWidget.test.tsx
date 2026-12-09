@@ -251,7 +251,7 @@ describe('AgentChatWidget', () => {
         '5. Nghỉ phép năm | Mã đơn nghỉ: 001fea35-096d-4087-874d-658448a9456e | 20/12/2026 – 24/12/2026 (4 ngày làm việc) — Đã duyệt. Lý do: tôi bận việc cá nhân',
         '6. Nghỉ ốm | Mã đơn nghỉ: 65a2a04a-680c-459d-93b1-86b483b20b24 | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
         '7. Nghỉ ốm | Mã đơn nghỉ: a33ea372-8418-46af-bc42-6f4573d5257f | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
