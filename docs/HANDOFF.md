@@ -10,7 +10,7 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
 | Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
-| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — HEAD **`9233fbba0038f803236b2d3168acf710c3246d71`** (09/12/2026); chưa merge vào master. |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — code revision **`9233fbba0038f803236b2d3168acf710c3246d71`** (09/12/2026); các commit tài liệu sau đó không đổi source Agent; chưa merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
@@ -421,7 +421,7 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 
 ## Agent Service — trạng thái code hiện tại trên nhánh feature
 
-- **Source HEAD:** `9233fbba0038f803236b2d3168acf710c3246d71`; đây là source trên feature branch, chưa merge vào master.
+- **Agent code revision:** `9233fbba0038f803236b2d3168acf710c3246d71`; đây là source trên feature branch, chưa merge vào master. HEAD của branch đã tiến thêm các commit cập nhật tài liệu.
 - Agent host chạy trong container riêng, cổng local `8083`; stack `hrbench` expose `18083`. Web gọi qua Nginx `/agent-api`.
 - Agent dùng Gemini (`GEMINI_API_KEY`, mặc định model `gemini-3.1-flash-lite`) qua `IChatClient`, MCP HTTP Stateless; hiện công bố **17 tools**. Không còn tool `get_today`: thời gian UTC+07 được chèn vào system prompt.
 - Nhóm tool gồm ngày lễ/lịch HR; lịch nghỉ cá nhân và kiểm tra khoảng nghỉ; chính sách/số dư; tìm hồ sơ và thống kê nhân sự; tra cứu đơn cá nhân/nhân viên khác, chi tiết/lịch sử, summary; inbox phê duyệt; bốn tool đề xuất create/cancel/approve/decision.
