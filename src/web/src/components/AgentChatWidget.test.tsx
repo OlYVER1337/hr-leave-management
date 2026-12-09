@@ -214,7 +214,7 @@ describe('AgentChatWidget', () => {
     expect(card.querySelectorAll('dd')).toHaveLength(6);
   });
 
-  it('renders multiple leave requests as separate rows in a result card', async () => {
+  it('renders multiple leave requests as separate cards in a result card', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
       status: 'completed',
@@ -231,11 +231,15 @@ describe('AgentChatWidget', () => {
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
     const card = await screen.findByRole('group', { name: 'Các đơn nghỉ của Nguyễn Văn A' });
-    expect(card.querySelectorAll('dd')).toHaveLength(2);
-    expect(card).toHaveTextContent('Nghỉ phép năm');
-    expect(card).toHaveTextContent('Nghỉ ốm');
-    expect(card).toHaveTextContent('Đã duyệt');
-    expect(card).toHaveTextContent('Đang chờ duyệt');
+    const requests = within(card).getAllByRole('listitem');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toHaveTextContent('Nghỉ phép năm');
+    expect(requests[0]).toHaveTextContent('03/12/2026 – 04/12/2026');
+    expect(requests[0]).toHaveTextContent('2 ngày làm việc');
+    expect(requests[0]).toHaveTextContent('Đã duyệt');
+    expect(requests[1]).toHaveTextContent('Nghỉ ốm');
+    expect(requests[1]).toHaveTextContent('08/12/2026 – 09/12/2026');
+    expect(requests[1]).toHaveTextContent('Đang chờ duyệt');
   });
 
   it('renders all filtered leave requests as separate visual cards with IDs and status badges', async () => {
