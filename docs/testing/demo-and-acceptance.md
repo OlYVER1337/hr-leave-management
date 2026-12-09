@@ -483,7 +483,7 @@ Code Agent được đối chiếu tại revision `9233fbba0038f803236b2d3168acf
 |---|---:|---|
 | Agent Service | 281/281 passed, 0 failed, 0 skipped; build 12,2 giây | `2b48e0485238a3073e30d1071dba33129e98c865` |
 
-Đây là lượt chạy sau khi loại tool ngày `get_today`, nhưng **trước** thay đổi ẩn UUID trong danh sách đơn và regression test đi kèm. Vì vậy, kết quả 281/281 không chứng minh HEAD `9233fbba` đã pass. Cần chạy lại Agent Service suite trên HEAD hiện tại trước khi đánh dấu hoàn tất. Web suite 130/130 được ghi nhận ở revision cũ hơn và không đại diện cho Web HEAD hiện tại.
+Đây là lượt chạy sau khi loại tool ngày `get_today`, nhưng **trước** thay đổi ẩn UUID trong danh sách đơn và regression test đi kèm. Vì vậy, kết quả 281/281 không chứng minh code revision `9233fbba` đã pass. Cần chạy lại Agent Service suite trên branch hiện tại trước khi đánh dấu hoàn tất. Web suite 130/130 được ghi nhận ở revision cũ hơn và không đại diện cho Web HEAD hiện tại.
 
 **Bằng chứng kiểm tra thủ công do người dùng cung cấp ngày 09/12/2026** (không kèm image/container SHA nên không gắn với một binary cụ thể):
 
