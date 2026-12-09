@@ -153,9 +153,8 @@ public sealed class AgentChatLoop(
                 return new AgentChatResponse("completed", AgentResponseProtector.Protect(response.Text));
             }
 
-            for (var callIndex = 0; callIndex < functionCalls.Length; callIndex++)
+            foreach (var call in functionCalls)
             {
-                var call = functionCalls[callIndex];
                 var normalizedArguments = call.Arguments is null
                     ? null
                     : AgentToolArgumentNormalizer.Normalize(
@@ -507,7 +506,6 @@ public sealed class AgentChatLoop(
 
     private static bool IsReadOnlyTool(string toolName) =>
         toolName is
-            "get_today" or
             "get_my_balances" or
             "get_employee_summary" or
             "get_leave_request_summary" or
