@@ -151,7 +151,7 @@ Agent chỉ hoạt động ở **Chế độ API thật**. Khi `VITE_DEMO_MODE=t
 
 Mở nút chat nổi **Trợ lý nhân sự** ở góc dưới màn hình. Agent dùng permission/scope hiện hành của tài khoản, không tự cấp quyền. Các chức năng hiện có gồm:
 
-- Tra cứu số dư theo năm; hiển thị số được cấp, đã dùng, đang chờ và còn lại cho từng loại nghỉ có quota. SICK có thể có quota theo HR; UNPAID không có quota.
+- Tra cứu số dư theo năm của chính tài khoản đang đăng nhập; hiển thị số được cấp, đã dùng, đang chờ và còn lại cho từng loại nghỉ có quota. SICK có thể có quota theo HR; UNPAID không có quota.
 - Tra cứu đơn của bản thân, lọc trạng thái, xem chi tiết và lịch sử xử lý. UUID/mã nội bộ không hiển thị trong danh sách trả lời.
 - Tra cứu hồ sơ/đơn nghỉ của nhân viên khác, thống kê nhân sự và tổng hợp đơn nghỉ khi scope cho phép. Nếu tên trùng, cần chọn đúng mã nhân viên.
 - Tra cứu inbox phê duyệt, lịch nghỉ cá nhân, ngày lễ HR và các phiên bản chính sách nghỉ.
@@ -159,7 +159,7 @@ Mở nút chat nổi **Trợ lý nhân sự** ở góc dưới màn hình. Agent
 
 **Xác nhận thao tác:** Agent không ghi dữ liệu ngay khi nhận câu lệnh. Người dùng kiểm tra thẻ đề xuất rồi bấm nút xác nhận trên chính thẻ. Gõ “xác nhận” trong ô chat không thực thi thao tác. Nếu kết quả thực thi chưa xác định, dùng nút đối soát lại trên thẻ hiện tại; không tạo đề xuất mới.
 
-**Phạm vi truy cập:** tra cứu hồ sơ/thống kê nhân viên khác cần `employees.read` scope Team/All; tra cứu đơn nghỉ dùng `leaves.read`; duyệt/từ chối cần `leaves.decide` Team/All. Nhãn HR/Manager/Employee không tự quyết định quyền Agent.
+**Phạm vi truy cập:** tra cứu hồ sơ/thống kê nhân viên khác cần `employees.read` scope Team/All. Tra cứu đơn của chính mình cần `leaves.read` Self/All; tra cứu đơn của nhân viên khác cần cả `employees.read` Team/All để tìm nhân viên và `leaves.read` Team/All phù hợp để đọc đơn. Duyệt/từ chối cần `leaves.decide` Team/All. Nhãn HR/Manager/Employee không tự quyết định quyền Agent.
 
 
 
