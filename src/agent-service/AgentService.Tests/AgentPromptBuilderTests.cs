@@ -14,6 +14,8 @@ public sealed class AgentPromptBuilderTests
         Assert.Contains("get_my_balances", prompt, StringComparison.Ordinal);
         Assert.Contains("truyền year đúng năm người dùng nêu", prompt, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Không dùng get_leave_policies để trả lời số dư cá nhân", prompt, StringComparison.Ordinal);
+        Assert.Contains("employeeId của JWT đang đăng nhập", prompt, StringComparison.Ordinal);
+        Assert.Contains("không phải nhân viên vừa được tìm kiếm", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
