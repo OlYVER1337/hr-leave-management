@@ -1395,7 +1395,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 It.IsAny<CancellationToken>(),
                 from,
                 to))
-            .ReturnsAsync((Pending: 2, Approved: 5, Total: 11));
+            .ReturnsAsync((Pending: 2, Approved: 5, Rejected: 2, Cancelled: 3, Total: 11));
         repository.Setup(item => item.GetEmployeeCountsAsync(
                 actorId,
                 access,
@@ -1413,7 +1413,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         var result = await service.GetSummaryAsync(
             actorId, "Bearer actor", access, CancellationToken.None, from, to);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11, 2, 4, 1, 3, 8), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11, 2, 4, 1, 3, 8, 2, 3), result);
         repository.Verify(item => item.GetSummaryAsync(
             actorId,
             access,
@@ -1437,7 +1437,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 null,
                 null,
                 LeaveRequestStatus.Cancelled))
-            .ReturnsAsync((Pending: 0, Approved: 0, Total: 3));
+            .ReturnsAsync((Pending: 0, Approved: 0, Rejected: 0, Cancelled: 3, Total: 3));
         repository.Setup(item => item.GetEmployeeCountsAsync(
                 actorId,
                 access,
@@ -1457,7 +1457,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
             actorId, "Bearer actor", access, CancellationToken.None,
             statusText: "Cancelled");
 
-        Assert.Equal(new LeaveRequestSummaryResponse(0, 0, 3, 0, 0, 0, 1, 1), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(0, 0, 3, 0, 0, 0, 1, 1, 0, 3), result);
         repository.Verify(item => item.GetSummaryAsync(
             actorId,
             access,
@@ -1501,7 +1501,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 access,
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamMemberId)),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Pending: 2, Approved: 0, Total: 0));
+            .ReturnsAsync((Pending: 2, Approved: 0, Rejected: 0, Cancelled: 0, Total: 0));
         repository.Setup(item => item.GetEmployeeCountsAsync(
                 actorId,
                 access,
@@ -1521,7 +1521,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
 
         var result = await service.GetSummaryAsync(actorId, "Bearer manager", access);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(2, null, null, 2, null, null, null, 2), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(2, null, null, 2, null, null, null, 2, null, null), result);
         hrClient.Verify(item => item.GetTeamEmployeeIdsAsync(
             actorId, "Bearer manager", It.IsAny<CancellationToken>()), Times.Once);
         repository.Verify(item => item.GetSummaryAsync(
@@ -1567,7 +1567,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
 
         var result = await service.GetSummaryAsync(actorId, "Bearer manager", access);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11, 2, 5, 1, 2, 9), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11, 2, 5, 1, 2, 9, 1, 2), result);
         hrClient.Verify(item => item.GetTeamEmployeeIdsAsync(
             actorId, "Bearer manager", It.IsAny<CancellationToken>()), Times.Once);
         repository.Verify(item => item.GetSummaryAsync(
@@ -1589,7 +1589,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 access,
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Pending: 3, Approved: 7, Total: 15));
+            .ReturnsAsync((Pending: 3, Approved: 7, Rejected: 4, Cancelled: 5, Total: 15));
         repository.Setup(item => item.GetEmployeeCountsAsync(
                 actorId,
                 access,
@@ -1605,7 +1605,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
 
         var result = await service.GetSummaryAsync(actorId, "Bearer hr", access);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(3, 7, 15, 3, 7, 2, 3, 12), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(3, 7, 15, 3, 7, 2, 3, 12, 4, 5), result);
         hrClient.VerifyNoOtherCalls();
     }
 
