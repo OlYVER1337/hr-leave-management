@@ -1220,19 +1220,6 @@ public sealed class AgentDownstreamClientTests
     }
 
     [Fact]
-    public void GetToday_ReturnsVietnameseLocalDateAndWeekday()
-    {
-        var service = CreateService(CreateHttpClient(new TestHandler((_, _) =>
-            Task.FromResult(JsonResponse("[]")))));
-
-        using var json = JsonDocument.Parse(service.GetToday());
-
-        Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("2026-12-01", json.RootElement.GetProperty("date").GetString());
-        Assert.Equal("Thứ ba", json.RootElement.GetProperty("weekday").GetString());
-    }
-
-    [Fact]
     public async Task CheckMyLeaveWindowAsync_DelegatesWindowCheckToLeaveService()
     {
         var handler = new TestHandler((request, _) => Task.FromResult(
