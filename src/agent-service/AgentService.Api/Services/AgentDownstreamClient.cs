@@ -173,7 +173,9 @@ public sealed class AgentDownstreamClient(
             approvedEmployeeCount = summary.ApprovedEmployeeCount,
             rejectedEmployeeCount = summary.RejectedEmployeeCount,
             cancelledEmployeeCount = summary.CancelledEmployeeCount,
-            totalEmployeeCount = summary.TotalEmployeeCount
+            totalEmployeeCount = summary.TotalEmployeeCount,
+            rejected = summary.Rejected,
+            cancelled = summary.Cancelled
         }, AgentHttpRequest.JsonOptions);
     }
 
@@ -1885,7 +1887,9 @@ public sealed class AgentDownstreamClient(
         int? ApprovedEmployeeCount,
         int? RejectedEmployeeCount,
         int? CancelledEmployeeCount,
-        int? TotalEmployeeCount);
+        int? TotalEmployeeCount,
+        int? Rejected = null,
+        int? Cancelled = null);
 
     private sealed record AgentLeaveBalance(
         int LeaveTypeId,
