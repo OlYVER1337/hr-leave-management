@@ -981,6 +981,29 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<LeaveBalanceUsage>> ListBalanceUsageAsync(
+        Guid employeeId,
+        int year,
+        CancellationToken cancellationToken = default)
+    {
+        return await (
+            from allocation in context.LeaveRequestYearAllocations.AsNoTracking()
+            join request in context.LeaveRequests.AsNoTracking()
+                on allocation.LeaveRequestId equals request.Id
+            where request.EmployeeId == employeeId &&
+                  allocation.Year == year &&
+                  (request.Status == LeaveRequestStatus.Pending ||
+                   request.Status == LeaveRequestStatus.Approved)
+            group new { allocation, request } by request.LeaveTypeId into grouped
+            select new LeaveBalanceUsage(
+                grouped.Key,
+                grouped.Sum(item => item.request.Status == LeaveRequestStatus.Approved
+                    ? item.allocation.Days : 0m),
+                grouped.Sum(item => item.request.Status == LeaveRequestStatus.Pending
+                    ? item.allocation.Days : 0m)))
+            .ToArrayAsync(cancellationToken);
+    }
+
     public Task<IReadOnlyList<LeaveBalance>> SynchronizeBalancesAsync(
         Guid employeeId,
         int year,
