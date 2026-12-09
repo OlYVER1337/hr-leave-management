@@ -63,7 +63,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 |---|---|---|
 | Ngày và lịch | `get_hr_holidays` | Đọc ngày lễ HR đã cấu hình trong khoảng tối đa 366 ngày. |
 | Ngày và lịch | `check_working_day_calendar` | Tra cứu lịch HR cho một ngày/khoảng ngày cụ thể, kể cả ngày quá khứ; trả ngày làm việc, ngày không làm việc và đơn nghỉ trùng thuộc scope được phép. |
-| Ngày và lịch | `check_my_leave_window` | Kiểm tra độc lập khoảng nghỉ tương lai của caller; chọn workingDays hoặc endDate. Chỉ dùng khi người dùng muốn xem lịch/ngày quay lại/đơn trùng; không phải bước bắt buộc trước khi tạo đề xuất. |
+| Ngày và lịch | `check_my_leave_window` | Kiểm tra độc lập khoảng nghỉ từ hôm nay trở đi của caller; chọn workingDays hoặc endDate. Chỉ dùng khi người dùng muốn xem lịch/ngày quay lại/đơn trùng; không phải bước bắt buộc trước khi tạo đề xuất. |
 | Ngày và lịch | `get_my_leave_calendar` | Tra cứu lịch nghỉ của chính caller, tối đa 62 ngày. |
 | Chính sách và số dư | `get_leave_policies` | Tra cứu các phiên bản chính sách HR theo năm; bỏ trống year để dùng năm hiện tại. |
 | Chính sách và số dư | `get_my_balances` | Tra cứu số dư của caller; bỏ trống year để dùng năm hiện tại. `status=no_data` nghĩa là chưa có dữ liệu, không phải số dư bằng 0. |
