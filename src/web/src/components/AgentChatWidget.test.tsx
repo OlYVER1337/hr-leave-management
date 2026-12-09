@@ -109,6 +109,10 @@ describe('AgentChatWidget', () => {
         '**1 (toàn hệ thống)**',
         'Đơn đã duyệt',
         '**4 (toàn hệ thống)**',
+        'Đơn bị từ chối',
+        '**2 (toàn hệ thống)**',
+        'Đơn đã hủy',
+        '**3 (toàn hệ thống)**',
         'Nhân viên có ít nhất một đơn nghỉ (không trùng)',
         '**3 (toàn hệ thống)**',
         'Nhân viên có đơn đang chờ duyệt (không trùng)',
@@ -130,11 +134,15 @@ describe('AgentChatWidget', () => {
     const card = await screen.findByRole('group', {
       name: 'Thống kê đơn nghỉ từ 09/12/2026 đến 20/12/2026',
     });
-    expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(3);
-    expect(card.querySelectorAll('.agent-result-card-breakdown-row')).toHaveLength(5);
+    expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(1);
+    expect(card.querySelectorAll('[aria-label="Đơn theo trạng thái"] .agent-result-card-breakdown-row')).toHaveLength(4);
+    expect(card.querySelectorAll('[aria-label="Nhân viên theo trạng thái"] .agent-result-card-breakdown-row')).toHaveLength(5);
     expect(card).toHaveTextContent('Tổng số đơn');
     expect(card).toHaveTextContent('11');
     expect(card).toHaveTextContent('Đơn đang chờ duyệt');
+    expect(card).toHaveTextContent('Đã hủy');
+    expect(card).toHaveTextContent('bị từ chối');
+    expect(card).toHaveTextContent('Đơn theo trạng thái');
     expect(card).toHaveTextContent('Nhân viên theo trạng thái');
     expect(card).toHaveTextContent('bị từ chối');
     expect(card).not.toHaveTextContent('**11 (toàn hệ thống)**');
@@ -156,6 +164,24 @@ describe('AgentChatWidget', () => {
       name: 'Thống kê nhân sự theo phòng HR (toàn hệ thống)',
     });
     expect(card).toHaveTextContent('Số nhân viên phù hợp');
+    expect(card).toHaveTextContent('1');
+    expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(1);
+  });
+
+  it('normalizes escaped Markdown before rendering one-line manager statistics', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: '\\*\\*Thống kê quản lý đang hoạt động\\*\\* - Quản lý đang hoạt động: 1',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Có bao nhiêu Manager đang hoạt động?');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    const card = await screen.findByRole('group', { name: 'Thống kê quản lý đang hoạt động' });
+    expect(card).toHaveTextContent('Quản lý đang hoạt động');
     expect(card).toHaveTextContent('1');
     expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(1);
   });
