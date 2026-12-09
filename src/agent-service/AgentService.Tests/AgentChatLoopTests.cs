@@ -2518,7 +2518,9 @@ public sealed class AgentChatLoopTests
                     statusFilter = status,
                     total = expectedCount,
                     pending = 0,
-                    approved = requestedStatus == "Approved" ? expectedCount : 0
+                    approved = requestedStatus == "Approved" ? expectedCount : 0,
+                    rejected = requestedStatus == "Rejected" ? expectedCount : 0,
+                    cancelled = requestedStatus == "Cancelled" ? expectedCount : 0
                 });
             },
             "get_leave_request_summary");
