@@ -36,6 +36,7 @@ public sealed class AgentToolResultParserTests
         Assert.DoesNotContain(requestId, text);
         Assert.DoesNotContain("Mã đơn nghỉ", text);
     }
+
     [Fact]
     public void TryFormatLeaveRequestSummaryResult_ShowsAllFourRequestStatuses()
     {
