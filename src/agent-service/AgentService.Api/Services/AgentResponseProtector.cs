@@ -197,8 +197,6 @@ internal static class AgentResponseProtector
             if (!Guid.TryParse(candidate, out _))
                 continue;
 
-            var candidateOffset = token.IndexOf(candidate, StringComparison.Ordinal);
-            var candidateIndex = candidateOffset < 0 ? tokenIndex : tokenIndex + candidateOffset;
             return true;
         }
 
