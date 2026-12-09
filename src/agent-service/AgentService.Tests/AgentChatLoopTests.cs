@@ -141,8 +141,8 @@ public sealed class AgentChatLoopTests
                   "limit":20,
                   "mayHaveMore":false,
                   "requests":[
-                    {"id":"b85d825a-1b59-49b7-a480-640f0fd1cf01","leaveType":"Nghỉ ốm","startDate":"2026-12-03","endDate":"2026-12-10","workingDays":6,"reason":"Bị ốm","status":"Rejected"},
-                    {"id":"176a9f9e-9b85-4a2c-848e-c9dad9d1d75c","leaveType":"Nghỉ ốm","startDate":"2026-12-03","endDate":"2026-12-10","workingDays":6,"reason":"Bị ốm","status":"Cancelled"}
+                    {"id":"65a2a04a-680c-459d-93b1-86b483b20b24","leaveType":"Nghỉ ốm","startDate":"2026-12-03","endDate":"2026-12-10","workingDays":6,"reason":"Bị ốm","status":"Rejected"},
+                    {"id":"a33ea372-8418-46af-bc42-6f4573d5257f","leaveType":"Nghỉ ốm","startDate":"2026-12-03","endDate":"2026-12-10","workingDays":6,"reason":"Bị ốm","status":"Cancelled"}
                   ]
                 }
                 """;
@@ -177,6 +177,9 @@ public sealed class AgentChatLoopTests
         Assert.Contains("**Các đơn nghỉ theo bộ lọc** (2/2)", result.Text);
         Assert.Contains("Đã từ chối", result.Text);
         Assert.Contains("Đã hủy", result.Text);
+        Assert.Contains("Mã đơn: 65a2a04a-680c-459d-93b1-86b483b20b24", result.Text);
+        Assert.Contains("Mã đơn: a33ea372-8418-46af-bc42-6f4573d5257f", result.Text);
+        Assert.Equal(2, result.Text.Split('\n').Count(line => line.Contains("Mã đơn:", StringComparison.Ordinal)));
         Assert.Equal(2, result.Text.Split('\n').Count(line => line.StartsWith("1.") || line.StartsWith("2.")));
         Assert.DoesNotContain("Thông tin nhân viên", result.Text);
         Assert.DoesNotContain("Mã nhân viên", result.Text);
