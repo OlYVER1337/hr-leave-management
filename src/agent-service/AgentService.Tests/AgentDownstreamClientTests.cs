@@ -234,6 +234,24 @@ public sealed class AgentDownstreamClientTests
         Assert.Equal(5, root.GetProperty("approved").GetInt32());
         Assert.Equal(6, root.GetProperty("rejected").GetInt32());
         Assert.Equal(7, root.GetProperty("cancelled").GetInt32());
+
+        var requestStatusCounts = root.GetProperty("requestStatusCounts");
+        Assert.Equal(4, requestStatusCounts.GetArrayLength());
+        Assert.Equal(new[] { "Pending", "Approved", "Rejected", "Cancelled" },
+            requestStatusCounts.EnumerateArray()
+                .Select(item => item.GetProperty("status").GetString()).ToArray());
+        Assert.Equal(new[] { "đang chờ duyệt", "đã duyệt", "đã từ chối", "đã hủy" },
+            requestStatusCounts.EnumerateArray()
+                .Select(item => item.GetProperty("label").GetString()).ToArray());
+        Assert.Equal(new[] { 2, 5, 6, 7 },
+            requestStatusCounts.EnumerateArray()
+                .Select(item => item.GetProperty("count").GetInt32()).ToArray());
+
+        var employeeStatusCounts = root.GetProperty("employeeStatusCounts");
+        Assert.Equal(4, employeeStatusCounts.GetArrayLength());
+        Assert.Equal(new[] { 1, 4, 2, 3 },
+            employeeStatusCounts.EnumerateArray()
+                .Select(item => item.GetProperty("count").GetInt32()).ToArray());
         Assert.Equal(1, root.GetProperty("pendingEmployeeCount").GetInt32());
         Assert.Equal(4, root.GetProperty("approvedEmployeeCount").GetInt32());
         Assert.Equal(2, root.GetProperty("rejectedEmployeeCount").GetInt32());
@@ -349,8 +367,7 @@ public sealed class AgentDownstreamClientTests
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
-        Assert.Equal("Nguyễn Văn B", root.GetProperty("employee").GetProperty("fullName").GetString());
-        Assert.Equal("Employee001", root.GetProperty("employee").GetProperty("code").GetString());
+        Assert.False(root.TryGetProperty("employee", out _));
         Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
         Assert.Equal(8, root.GetProperty("totalCount").GetInt32());
         Assert.True(root.GetProperty("mayHaveMore").GetBoolean());
@@ -393,6 +410,7 @@ public sealed class AgentDownstreamClientTests
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.False(root.TryGetProperty("employee", out _));
         Assert.Equal(37, root.GetProperty("totalCount").GetInt32());
         Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
         Assert.True(root.GetProperty("mayHaveMore").GetBoolean());
@@ -522,7 +540,7 @@ public sealed class AgentDownstreamClientTests
 
         using var json = JsonDocument.Parse(result);
         Assert.Equal("ok", json.RootElement.GetProperty("status").GetString());
-        Assert.Equal("Nguyen Van B", json.RootElement.GetProperty("employee").GetProperty("fullName").GetString());
+        Assert.False(json.RootElement.TryGetProperty("employee", out _));
         Assert.Equal(4, handler.RequestedPathAndQueries.Count);
         Assert.Contains(handler.RequestedPathAndQueries,
             value => value.Contains("search=Nguyen%20Van%20B", StringComparison.Ordinal));
