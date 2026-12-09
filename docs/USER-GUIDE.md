@@ -152,7 +152,7 @@ Agent chỉ hoạt động ở **Chế độ API thật**. Khi `VITE_DEMO_MODE=t
 Mở nút chat nổi **Trợ lý nhân sự** ở góc dưới màn hình. Agent dùng permission/scope hiện hành của tài khoản, không tự cấp quyền. Các chức năng hiện có gồm:
 
 - Tra cứu số dư theo năm; hiển thị số được cấp, đã dùng, đang chờ và còn lại cho từng loại nghỉ có quota. SICK có thể có quota theo HR; UNPAID không có quota.
-- Tra cứu đơn của bản thân, lọc trạng thái, xem chi tiết và lịch sử xử lý.
+- Tra cứu đơn của bản thân, lọc trạng thái, xem chi tiết và lịch sử xử lý. UUID/mã nội bộ không hiển thị trong danh sách trả lời.
 - Tra cứu hồ sơ/đơn nghỉ của nhân viên khác, thống kê nhân sự và tổng hợp đơn nghỉ khi scope cho phép. Nếu tên trùng, cần chọn đúng mã nhân viên.
 - Tra cứu inbox phê duyệt, lịch nghỉ cá nhân, ngày lễ HR và các phiên bản chính sách nghỉ.
 - Chuẩn bị đề xuất tạo đơn, hủy đơn Pending của bản thân hoặc duyệt/từ chối đơn Pending trong phạm vi được giao.
