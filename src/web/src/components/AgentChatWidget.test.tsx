@@ -140,7 +140,7 @@ describe('AgentChatWidget', () => {
     expect(card).toHaveTextContent('Tổng số đơn');
     expect(card).toHaveTextContent('11');
     expect(card).toHaveTextContent('Đơn đang chờ duyệt');
-    expect(card).toHaveTextContent('Đã hủy');
+    expect(card).toHaveTextContent('đã hủy');
     expect(card).toHaveTextContent('bị từ chối');
     expect(card).toHaveTextContent('Đơn theo trạng thái');
     expect(card).toHaveTextContent('Nhân viên theo trạng thái');
