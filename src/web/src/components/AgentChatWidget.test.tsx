@@ -245,7 +245,7 @@ describe('AgentChatWidget', () => {
         '**Các đơn nghỉ theo bộ lọc** (2/2)',
         '1. Nghỉ ốm | Mã đơn nghỉ: 65a2a04a-680c-459d-93b1-86b483b20b24 | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
         '2. Nghỉ ốm | Mã đơn nghỉ: a33ea372-8418-46af-bc42-6f4573d5257f | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
@@ -280,7 +280,7 @@ describe('AgentChatWidget', () => {
         '**Đơn nghỉ gần đây** (2/7)',
         '1. Nghỉ phép năm | Mã đơn nghỉ: ab7b31f1-027c-43cb-8c1e-64f071e38625 | 28/12/2026 – 29/12/2026 (2 ngày làm việc) — Đang chờ duyệt. Lý do: về quê',
         '2. Nghỉ ốm | Mã đơn nghỉ: fc5f2a1e-92f8-4113-8089-8b5c243ed86e | 07/12/2026 – 10/12/2026 (4 ngày làm việc) — Đã hủy. Lý do: Nghỉ ốm',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
@@ -305,7 +305,7 @@ describe('AgentChatWidget', () => {
         '**Số lượng nhân viên theo phòng ban (toàn hệ thống)**',
         '- Demo: 3 nhân viên',
         '- HR: 1 nhân viên',
-      ].join('\\n'),
+      ].join('\n'),
     });
 
     render(<AgentChatWidget />);
