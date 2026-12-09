@@ -1547,7 +1547,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 access,
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamMemberId)),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Pending: 2, Approved: 5, Total: 11));
+            .ReturnsAsync((Pending: 2, Approved: 5, Rejected: 1, Cancelled: 2, Total: 11));
         repository.Setup(item => item.GetEmployeeCountsAsync(
                 actorId,
                 access,
