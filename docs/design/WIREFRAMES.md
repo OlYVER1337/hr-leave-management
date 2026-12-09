@@ -503,7 +503,7 @@ Widget xuất hiện dưới dạng nút nổi ở góc dưới màn hình trong
     │ [Tin nhắn cho trợ lý...]               [Gửi]  │
     └───────────────────────────────────────────────┘
 
-- Desktop: panel tối đa 520 × 780 px; mobile: fixed panel rộng theo viewport, max-height 760 px.
+- Desktop: panel tối đa 620 × 820 px; CSS giới hạn theo viewport. Mobile (≤600 px): fixed panel rộng viewport trừ 20 px, cao tối đa 760 px.
 - Result card hiển thị tiêu đề, các trường, danh sách đơn và lịch sử. Balance table có Loại nghỉ, Được cấp, Đã dùng, Đang chờ, Còn lại; cho cuộn ngang trên mobile.
 - Pending action card hiển thị dữ liệu được chuẩn bị, thời hạn và nút xác nhận/bỏ đề xuất. Khi kết quả execution chưa rõ, hiển thị thao tác đối soát lại trên cùng thẻ.
 - Enter gửi; Shift+Enter xuống dòng; message tối đa 2.000 ký tự.
