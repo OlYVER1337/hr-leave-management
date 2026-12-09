@@ -280,7 +280,7 @@ Response cần xác nhận thao tác:
       }
     }
 
-Các actionType hiện có: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION`. Web cần hiển thị thông tin đề xuất và chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; không dùng message chat làm xác nhận.
+Có bốn tool đề xuất nhưng ánh xạ vào ba `actionType`: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION` (duyệt đơn mới nhất và duyệt/từ chối đơn cụ thể cùng dùng `LEAVE_DECISION`). Web cần hiển thị thông tin đề xuất và chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; không dùng message chat làm xác nhận.
 
 ### Execute
 
