@@ -15,19 +15,6 @@ public sealed class AgentDownstreamClient(
     TimeProvider timeProvider,
     ILogger<AgentDownstreamClient> logger)
 {
-    public string GetToday()
-    {
-        var today = VietnameseDateContext.Today(timeProvider);
-        var weekday = VietnameseDateContext.GetWeekday(today, capitalize: true);
-
-        return JsonSerializer.Serialize(new
-        {
-            status = "ok",
-            date = today,
-            weekday
-        }, AgentHttpRequest.JsonOptions);
-    }
-
     public Task<string> CheckMyLeaveWindowAsync(
         string startDateText,
         int? workingDays,
