@@ -672,17 +672,13 @@ internal static class AgentToolResultParser
                     return false;
 
                 var leaveType = ReadString(item, "leaveType");
-                var requestId = ReadString(item, "id", string.Empty);
                 var reason = ReadString(item, "reason", "Không có ghi chú");
                 if (reason.Length > 120)
                     reason = string.Concat(reason.AsSpan(0, 117), "...");
                 var period = startDate == endDate
                     ? FormatCalendarDate(startDate)
                     : $"{FormatCalendarDate(startDate)} – {FormatCalendarDate(endDate)}";
-                var requestLabel = string.IsNullOrWhiteSpace(requestId)
-                    ? $"{leaveType}: {period}"
-                    : $"{leaveType} | Mã đơn nghỉ: {requestId} | {period}";
-                lines.Add($"{++index}. {requestLabel} ({FormatBalance(workingDays)} ngày làm việc) — {statusLabel}. Lý do: {reason}");
+                lines.Add($"{++index}. {leaveType}: {period} ({FormatBalance(workingDays)} ngày làm việc) — {statusLabel}. Lý do: {reason}");
             }
 
             var mayHaveMore = TryGetPropertyIgnoreCase(root, "mayHaveMore", out var moreElement) &&
