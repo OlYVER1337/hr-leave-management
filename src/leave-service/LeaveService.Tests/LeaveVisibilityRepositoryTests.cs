@@ -2,6 +2,7 @@ using LeaveService.Application.Common;
 using LeaveService.Application.Dtos;
 using LeaveService.Domain.Entities;
 using LeaveService.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace LeaveService.Tests;
@@ -648,4 +649,47 @@ public async Task DateRange_IncludesOverlapIncludingBoundaries_ExcludesOutside()
     Assert.DoesNotContain(beforeWindow.Id, matched);
     Assert.DoesNotContain(afterWindow.Id, matched);
 }
+
+    private async Task SetStatusAsync(Guid requestId, LeaveRequestStatus status)
+    {
+        await using var context = _fixture.CreateContext();
+        var request = await context.LeaveRequests.FindAsync(requestId);
+        Assert.NotNull(request);
+        request!.Status = status;
+        await context.SaveChangesAsync();
+    }
+
+    [LeaveSqlFact]
+    public async Task GetSummaryAsync_CountsFourRequestStatusesWithinReadAndDecisionScopes()
+    {
+        var actorId = Guid.NewGuid();
+        var teamEmployeeIds = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        var outsideEmployeeId = Guid.NewGuid();
+        var start = new DateOnly(2030, 8, 1);
+
+        var pending = await CreateAsync(teamEmployeeIds[0], null, start, start);
+        var approved = await CreateAsync(teamEmployeeIds[1], null, start.AddDays(1), start.AddDays(1));
+        var rejected = await CreateAsync(teamEmployeeIds[2], null, start.AddDays(2), start.AddDays(2));
+        var cancelled = await CreateAsync(teamEmployeeIds[3], null, start.AddDays(3), start.AddDays(3));
+        var outsideCancelled = await CreateAsync(
+            outsideEmployeeId, null, start.AddDays(4), start.AddDays(4));
+
+        await SetStatusAsync(approved.Id, LeaveRequestStatus.Approved);
+        await SetStatusAsync(rejected.Id, LeaveRequestStatus.Rejected);
+        await SetStatusAsync(cancelled.Id, LeaveRequestStatus.Cancelled);
+        await SetStatusAsync(outsideCancelled.Id, LeaveRequestStatus.Cancelled);
+
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Team"]),
+            new LeavePermissionGrant("leaves.decide", ["Team"])
+        ]);
+        await using var queryContext = _fixture.CreateContext();
+        var result = await new LeaveRequestRepository(queryContext).GetSummaryAsync(
+            actorId, access, teamEmployeeIds);
+
+        Assert.Equal((1, 1, 1, 1, 4), (
+            result.Pending, result.Approved, result.Rejected, result.Cancelled, result.Total));
+    }
+
+
 }
