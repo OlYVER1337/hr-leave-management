@@ -567,14 +567,16 @@ internal static class AgentToolResultParser
             if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
                 status.ValueKind != JsonValueKind.String ||
                 !string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase) ||
-                !TryGetPropertyIgnoreCase(root, "employee", out var employee) ||
-                employee.ValueKind != JsonValueKind.Object ||
                 !TryGetPropertyIgnoreCase(root, "requests", out var requests) ||
                 requests.ValueKind != JsonValueKind.Array ||
                 !TryGetPropertyIgnoreCase(root, "returnedCount", out var returnedElement) ||
                 !returnedElement.TryGetInt32(out var returnedCount) ||
                 returnedCount < 0 ||
                 returnedCount != requests.GetArrayLength())
+                return false;
+
+            var hasEmployee = TryGetPropertyIgnoreCase(root, "employee", out var employee);
+            if (hasEmployee && employee.ValueKind != JsonValueKind.Object)
                 return false;
 
             static string ReadString(JsonElement item, string name, string fallback = "Chưa có dữ liệu") =>
@@ -584,49 +586,59 @@ internal static class AgentToolResultParser
                     ? value.GetString()!.Trim()
                     : fallback;
 
-            var employeeName = ReadString(employee, "fullName");
-            var employeeCode = ReadString(employee, "code");
-            var employeeEmail = ReadString(employee, "email");
-            var employeeRole = ReadString(employee, "role");
-            var department = ReadString(employee, "departmentName");
-            var manager = ReadString(employee, "managerName");
-            var hireDate = ReadString(employee, "hireDate");
-            if (DateOnly.TryParseExact(
-                    hireDate,
-                    "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var parsedHireDate))
-                hireDate = FormatCalendarDate(parsedHireDate);
-
-            var isActive = TryGetPropertyIgnoreCase(employee, "isActive", out var activeElement) &&
-                           activeElement.ValueKind is JsonValueKind.True or JsonValueKind.False &&
-                           activeElement.GetBoolean();
-            var lines = new List<string>
+            var lines = new List<string>();
+            if (hasEmployee)
             {
-                "**Thông tin nhân viên**",
-                $"- Họ tên: {employeeName}",
-                $"- Mã nhân viên: {employeeCode}",
-                $"- Email: {employeeEmail}",
-                $"- Vai trò: {employeeRole}",
-                $"- Phòng ban: {department}",
-                $"- Quản lý trực tiếp: {manager}",
-                $"- Ngày vào làm: {hireDate}",
-                $"- Trạng thái: {(isActive ? "Đang hoạt động" : "Ngừng hoạt động")}"
-            };
+                var employeeName = ReadString(employee, "fullName");
+                var employeeCode = ReadString(employee, "code");
+                var employeeEmail = ReadString(employee, "email");
+                var employeeRole = ReadString(employee, "role");
+                var department = ReadString(employee, "departmentName");
+                var manager = ReadString(employee, "managerName");
+                var hireDate = ReadString(employee, "hireDate");
+                if (DateOnly.TryParseExact(
+                        hireDate,
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var parsedHireDate))
+                    hireDate = FormatCalendarDate(parsedHireDate);
+
+                var isActive = TryGetPropertyIgnoreCase(employee, "isActive", out var activeElement) &&
+                               activeElement.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+                               activeElement.GetBoolean();
+
+                lines.Add("**Thông tin nhân viên**");
+                lines.Add($"- Họ tên: {employeeName}");
+                lines.Add($"- Mã nhân viên: {employeeCode}");
+                lines.Add($"- Email: {employeeEmail}");
+                lines.Add($"- Vai trò: {employeeRole}");
+                lines.Add($"- Phòng ban: {department}");
+                lines.Add($"- Quản lý trực tiếp: {manager}");
+                lines.Add($"- Ngày vào làm: {hireDate}");
+                lines.Add($"- Trạng thái: {(isActive ? "Đang hoạt động" : "Ngừng hoạt động")}");
+            }
 
             var totalCount = TryGetPropertyIgnoreCase(root, "totalCount", out var totalElement) &&
                              totalElement.TryGetInt32(out var parsedTotal) &&
                              parsedTotal >= returnedCount
                 ? parsedTotal
                 : returnedCount;
-            lines.Add(string.Empty);
-            lines.Add($"**Đơn nghỉ gần đây** ({returnedCount}/{totalCount})");
+            var recent = TryGetPropertyIgnoreCase(root, "filters", out var filters) &&
+                         filters.ValueKind == JsonValueKind.Object &&
+                         TryGetPropertyIgnoreCase(filters, "recent", out var recentElement) &&
+                         recentElement.ValueKind == JsonValueKind.True;
+
+            if (lines.Count > 0)
+                lines.Add(string.Empty);
+            lines.Add(recent
+                ? $"**Đơn nghỉ gần đây** ({returnedCount}/{totalCount})"
+                : $"**Các đơn nghỉ theo bộ lọc** ({returnedCount}/{totalCount})");
 
             if (returnedCount == 0)
             {
                 lines.Add("- Không tìm thấy đơn nghỉ phù hợp.");
-                responseText = string.Join("\n", lines);
+                responseText = string.Join("\\n", lines);
                 return true;
             }
 
@@ -665,9 +677,14 @@ internal static class AgentToolResultParser
             var mayHaveMore = TryGetPropertyIgnoreCase(root, "mayHaveMore", out var moreElement) &&
                               moreElement.ValueKind == JsonValueKind.True;
             if (mayHaveMore)
-                lines.Add($"- Còn {Math.Max(0, totalCount - returnedCount)} đơn khác; danh sách giới hạn ở {returnedCount} đơn gần đây nhất.");
+            {
+                var remainingCount = Math.Max(0, totalCount - returnedCount);
+                lines.Add(recent
+                    ? $"- Còn {remainingCount} đơn khác; danh sách giới hạn ở {returnedCount} đơn gần đây nhất."
+                    : $"- Còn {remainingCount} đơn phù hợp khác; kết quả hiện tại giới hạn ở {returnedCount} đơn.");
+            }
 
-            responseText = string.Join("\n", lines);
+            responseText = string.Join("\\n", lines);
             return true;
         }
         catch (JsonException)
