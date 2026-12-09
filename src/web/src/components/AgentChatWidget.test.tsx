@@ -136,6 +136,7 @@ describe('AgentChatWidget', () => {
     });
     expect(card.querySelectorAll('.agent-result-card-stat')).toHaveLength(1);
     expect(card.querySelectorAll('[aria-label="Đơn theo trạng thái"] .agent-result-card-breakdown-row')).toHaveLength(4);
+    expect(card.querySelectorAll('.agent-result-card-progress')).toHaveLength(4);
     expect(card.querySelectorAll('[aria-label="Nhân viên theo trạng thái"] .agent-result-card-breakdown-row')).toHaveLength(5);
     expect(card).toHaveTextContent('Tổng số đơn');
     expect(card).toHaveTextContent('11');
@@ -237,32 +238,44 @@ describe('AgentChatWidget', () => {
     expect(card).toHaveTextContent('Đang chờ duyệt');
   });
 
-  it('renders filtered leave requests as separate cards with IDs, dates and status badges', async () => {
+  it('renders all filtered leave requests as separate visual cards with IDs and status badges', async () => {
     const user = userEvent.setup();
     mocks.sendAgentChat.mockResolvedValue({
       status: 'completed',
       text: [
-        '**Các đơn nghỉ theo bộ lọc** (2/2)',
-        '1. Nghỉ ốm | Mã đơn nghỉ: 65a2a04a-680c-459d-93b1-86b483b20b24 | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
-        '2. Nghỉ ốm | Mã đơn nghỉ: a33ea372-8418-46af-bc42-6f4573d5257f | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
-      ].join('\n'),
+        '**Các đơn nghỉ theo bộ lọc** (7/7)',
+        '1. Nghỉ phép năm | Mã đơn nghỉ: ab7b31f1-027c-43cb-8c1e-64f071e38625 | 28/12/2026 – 29/12/2026 (2 ngày làm việc) — Đang chờ duyệt. Lý do: về quê',
+        '2. Nghỉ không lương | Mã đơn nghỉ: 0861484e-3666-4f67-a8cd-f1a33905cb92 | 11/12/2026 – 15/12/2026 (3 ngày làm việc) — Đã duyệt. Lý do: Việc cá nhân',
+        '3. Nghỉ phép năm | Mã đơn nghỉ: bc41dc12-fa80-47bc-a115-a2445da9a2c5 | 08/12/2026 – 10/12/2026 (3 ngày làm việc) — Đã duyệt. Lý do: tôi có việc cá nhân',
+        '4. Nghỉ ốm | Mã đơn nghỉ: fc5f2a1e-92f8-4113-8089-8b5c243ed86e | 07/12/2026 – 10/12/2026 (4 ngày làm việc) — Đã hủy. Lý do: Nghỉ ốm',
+        '5. Nghỉ phép năm | Mã đơn nghỉ: 001fea35-096d-4087-874d-658448a9456e | 20/12/2026 – 24/12/2026 (4 ngày làm việc) — Đã duyệt. Lý do: tôi bận việc cá nhân',
+        '6. Nghỉ ốm | Mã đơn nghỉ: 65a2a04a-680c-459d-93b1-86b483b20b24 | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
+        '7. Nghỉ ốm | Mã đơn nghỉ: a33ea372-8418-46af-bc42-6f4573d5257f | 03/12/2026 – 10/12/2026 (6 ngày làm việc) — Đã từ chối. Lý do: bị ốm',
+      ].join('\\n'),
     });
 
     render(<AgentChatWidget />);
     await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
-    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Liệt kê đơn nghỉ');
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Liệt kê tất cả đơn nghỉ');
     await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
 
     const card = await screen.findByRole('group', { name: 'Các đơn nghỉ theo bộ lọc' });
     const requestCards = within(card).getAllByRole('listitem');
-    expect(requestCards).toHaveLength(2);
-    expect(requestCards[0]).toHaveTextContent('65a2a04a-680c-459d-93b1-86b483b20b24');
-    expect(requestCards[1]).toHaveTextContent('a33ea372-8418-46af-bc42-6f4573d5257f');
-    expect(requestCards[0]).toHaveTextContent('Đã từ chối');
-    expect(requestCards[1]).toHaveTextContent('03/12/2026 – 10/12/2026');
-    expect(requestCards[0]).toHaveTextContent('6 ngày làm việc');
-    expect(requestCards[0]).toHaveTextContent('Lý do: bị ốm');
-    expect(within(card).getByText('2/2 đơn')).toBeInTheDocument();
+    expect(requestCards).toHaveLength(7);
+    expect(requestCards[5]).toHaveTextContent('65a2a04a-680c-459d-93b1-86b483b20b24');
+    expect(requestCards[6]).toHaveTextContent('a33ea372-8418-46af-bc42-6f4573d5257f');
+    expect(requestCards[0]).toHaveTextContent('Đang chờ duyệt');
+    expect(requestCards[3]).toHaveTextContent('Đã hủy');
+    expect(requestCards[5]).toHaveTextContent('Đã từ chối');
+    expect(requestCards[6]).toHaveTextContent('Đã từ chối');
+    expect(requestCards[5]).toHaveTextContent('03/12/2026 – 10/12/2026');
+    expect(requestCards[5]).toHaveTextContent('6 ngày làm việc');
+    expect(requestCards[5]).toHaveTextContent('Lý do: bị ốm');
+    expect(requestCards[0].querySelector('.agent-result-status')).toHaveClass('is-pending');
+    expect(requestCards[1].querySelector('.agent-result-status')).toHaveClass('is-approved');
+    expect(requestCards[3].querySelector('.agent-result-status')).toHaveClass('is-cancelled');
+    expect(requestCards[5].querySelector('.agent-result-status')).toHaveClass('is-rejected');
+    expect(within(card).getByText('7/7 đơn')).toBeInTheDocument();
   });
 
   it('keeps employee profile and recent leave requests in one structured card', async () => {
