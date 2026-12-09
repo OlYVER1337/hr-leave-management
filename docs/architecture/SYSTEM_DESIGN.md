@@ -32,7 +32,7 @@ Mermaid là source chỉnh sửa. PNG/SVG chỉ được coi là bản xuất đ
 
 Leave_DB lưu HR IDs như scalar references; không có cross-database foreign keys. Leave Service không dùng EF context hoặc connection tới HR_DB. Employee, Manager, leave type, policy và holiday data được lấy qua HR REST API.
 
-Agent Service không đọc/ghi SQL trực tiếp. HR_DB sở hữu AgentSessions và PendingAgentActions; Leave_DB tiếp tục sở hữu số dư, đơn nghỉ, allocations và history. Agent dùng Gemini qua Google.GenAI/Microsoft.Extensions.AI và host MCP server HTTP Stateless tại /mcp. Chi tiết 18 tools và quy trình xác nhận xem AGENT_DESIGN.md.
+Agent Service không đọc/ghi SQL trực tiếp. HR_DB sở hữu AgentSessions và PendingAgentActions; Leave_DB tiếp tục sở hữu số dư, đơn nghỉ, allocations và history. Agent dùng Gemini qua Google.GenAI/Microsoft.Extensions.AI và host MCP server HTTP Stateless tại /mcp. Chi tiết 17 MCP tools hiện tại và quy trình xác nhận xem AGENT_DESIGN.md.
 
 ## 3. Dynamic Authorization V1
 
