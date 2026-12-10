@@ -35,22 +35,24 @@ builder.Services.AddLeaveInfrastructure(builder.Configuration);
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
+    .AddPolicyScheme(JwtBearerDefaults.AuthenticationScheme, "HR or agent JWT", options =>
+        options.ForwardDefaultSelector = AgentTokenAuthentication.SelectScheme)
+    .AddJwtBearer(AgentTokenAuthentication.HumanScheme, options =>
     {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = issuer,
-            ValidateAudience = true,
-            ValidAudience = audience,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
-            ValidateLifetime = true,
-            RoleClaimType = ClaimTypes.Role,
-            ClockSkew = TimeSpan.Zero
-        };
+        ConfigureJwt(options, issuer, audience, signingKey);
+    })
+    .AddJwtBearer(AgentTokenAuthentication.AgentScheme, options =>
+    {
+        ConfigureJwt(options, issuer, "agent", signingKey);
     });
 builder.Services.AddLeavePermissionAuthorization();
+builder.Services.AddHttpClient("AgentSessionValidation", client =>
+{
+    var hrServiceUrl = builder.Configuration["Services:Hr"]
+        ?? throw new InvalidOperationException("Configuration 'Services:Hr' is required.");
+    client.BaseAddress = new Uri(hrServiceUrl);
+    client.Timeout = TimeSpan.FromSeconds(3);
+});
 
 var app = builder.Build();
 
@@ -63,6 +65,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.UseMiddleware<HrCallMetricsMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
+app.UseMiddleware<AgentAudienceGateMiddleware>();
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
@@ -82,3 +85,23 @@ app.MapServiceHealthEndpoints();
 app.MapControllers();
 
 app.Run();
+
+static void ConfigureJwt(
+    JwtBearerOptions options,
+    string issuer,
+    string audience,
+    string signingKey)
+{
+    options.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidIssuer = issuer,
+        ValidateAudience = true,
+        ValidAudience = audience,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
+        ValidateLifetime = true,
+        RoleClaimType = ClaimTypes.Role,
+        ClockSkew = TimeSpan.Zero
+    };
+}

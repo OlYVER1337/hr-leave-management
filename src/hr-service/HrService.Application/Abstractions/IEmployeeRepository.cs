@@ -19,6 +19,15 @@ public interface IEmployeeRepository
         bool includeAll,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<EmployeeDepartmentCountReadModel>> GetVisibleDepartmentSummaryAsync(
+        Guid actorId,
+        bool includeSelf,
+        bool includeTeam,
+        bool includeAll,
+        Role? role,
+        bool? isActive,
+        CancellationToken cancellationToken = default);
+
     Task<(IReadOnlyList<EmployeeReadModel> Items, int TotalCount)> ListVisiblePageAsync(
         Guid actorId,
         bool includeSelf,
@@ -79,3 +88,5 @@ public sealed record EmployeeReadModel(
     string DepartmentName,
     Guid? ManagerId,
     string? ManagerName);
+
+public sealed record EmployeeDepartmentCountReadModel(string DepartmentName, int EmployeeCount);

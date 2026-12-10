@@ -149,6 +149,39 @@ public sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeReposit
             groups.Where(group => group.IsActive).Sum(group => group.ManagerCount));
     }
 
+    public async Task<IReadOnlyList<EmployeeDepartmentCountReadModel>> GetVisibleDepartmentSummaryAsync(
+        Guid actorId,
+        bool includeSelf,
+        bool includeTeam,
+        bool includeAll,
+        Role? role,
+        bool? isActive,
+        CancellationToken cancellationToken = default)
+    {
+        var visibleEmployeeScope = BuildVisibleQuery(actorId, includeSelf, includeTeam, includeAll);
+        var visibleEmployees = visibleEmployeeScope;
+        if (role.HasValue)
+            visibleEmployees = visibleEmployees.Where(employee => employee.Role == role.Value);
+        if (isActive.HasValue)
+            visibleEmployees = visibleEmployees.Where(employee => employee.IsActive == isActive.Value);
+
+        // All scope can see every configured department, including zero-count departments.
+        // Team/Self scopes only reveal departments that contain employees in the caller's scope.
+        var departments = dbContext.Departments.AsNoTracking();
+        if (!includeAll)
+        {
+            departments = departments.Where(department =>
+                visibleEmployeeScope.Any(employee => employee.DepartmentId == department.Id));
+        }
+
+        return await departments
+            .OrderBy(department => department.Name)
+            .Select(department => new EmployeeDepartmentCountReadModel(
+                department.Name,
+                visibleEmployees.Count(employee => employee.DepartmentId == department.Id)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<EmployeeReadModel>> ListVisibleByIdsAsync(
         Guid actorId,
         bool includeSelf,

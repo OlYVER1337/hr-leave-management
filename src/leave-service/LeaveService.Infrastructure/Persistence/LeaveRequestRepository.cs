@@ -20,17 +20,34 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             IsolationLevel.Serializable,
             cancellationToken);
 
-        var overlaps = await context.LeaveRequests.AnyAsync(
-            item => item.EmployeeId == request.EmployeeId &&
-                    (item.Status == LeaveRequestStatus.Pending ||
-                     item.Status == LeaveRequestStatus.Approved) &&
-                    item.StartDate <= request.EndDate &&
-                    item.EndDate >= request.StartDate,
-            cancellationToken);
-        if (overlaps)
+        if (request.ClientRequestId.HasValue)
         {
-            throw new LeaveConflictException("The requested dates overlap another pending or approved leave request.");
+            var existing = await context.LeaveRequests
+                .AsNoTracking()
+                .Include(item => item.YearAllocations)
+                .SingleOrDefaultAsync(
+                    item => item.EmployeeId == request.EmployeeId &&
+                            item.ClientRequestId == request.ClientRequestId,
+                    cancellationToken);
+            if (existing is not null)
+            {
+                if (existing.LeaveTypeId != request.LeaveTypeId ||
+                    existing.StartDate != request.StartDate ||
+                    existing.EndDate != request.EndDate ||
+                    !string.Equals(existing.Reason, request.Reason, StringComparison.Ordinal))
+                {
+                    throw new LeaveConflictException(
+                        "Idempotency key was already used for a different leave request.");
+                }
+
+                var existingWithBalances = await WithBalancesAsync([existing], cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return existingWithBalances.Single();
+            }
         }
+
+        await EnsureNoOverlapAsync(
+            request.EmployeeId, request.StartDate, request.EndDate, cancellationToken);
 
         // A retry re-adds the same entity graph; make sure allocations are not duplicated.
         request.YearAllocations.Clear();
@@ -61,12 +78,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
                 balance.PolicyDays = allocation.Entitled;
             }
 
-            var available = balance.Entitled - balance.Used - balance.Pending;
-            if (allocation.Days > available)
-            {
-                throw new LeaveConflictException(
-                    $"Insufficient leave balance for {allocation.Year}. Available: {available:0.0}; requested: {allocation.Days:0.0}.");
-            }
+            EnsureSufficientBalance(balance.Available, allocation);
 
             balance.Pending += allocation.Days;
             balances.Add(balance);
@@ -101,6 +113,77 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             () => CreateOnceAsync(request, allocations, history, cancellationToken),
             "Leave request conflicts with another concurrent update; retry the request.",
             cancellationToken);
+
+    public Task ValidateCreateAsync(
+        Guid employeeId,
+        int leaveTypeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        IReadOnlyList<AnnualLeaveAllocation> allocations,
+        CancellationToken cancellationToken = default) =>
+        ExecuteWithRetryAsync(async () =>
+        {
+            await ValidateCreateOnceAsync(
+                employeeId, leaveTypeId, startDate, endDate, allocations, cancellationToken);
+            return true;
+        }, "Leave request changed concurrently; retry validation.", cancellationToken);
+
+    private async Task ValidateCreateOnceAsync(
+        Guid employeeId,
+        int leaveTypeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        IReadOnlyList<AnnualLeaveAllocation> allocations,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+        await EnsureNoOverlapAsync(employeeId, startDate, endDate, cancellationToken);
+
+        foreach (var allocation in allocations)
+        {
+            var balance = await context.LeaveBalances.AsNoTracking().SingleOrDefaultAsync(
+                item => item.EmployeeId == employeeId &&
+                        item.LeaveTypeId == leaveTypeId &&
+                        item.Year == allocation.Year,
+                cancellationToken)
+                ?? new LeaveBalance
+                {
+                    EmployeeId = employeeId,
+                    LeaveTypeId = leaveTypeId,
+                    Year = allocation.Year
+                };
+
+            balance.PolicyDays = allocation.Entitled;
+            EnsureSufficientBalance(balance.Available, allocation);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task EnsureNoOverlapAsync(
+        Guid employeeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken cancellationToken)
+    {
+        var overlaps = await context.LeaveRequests.AnyAsync(
+            item => item.EmployeeId == employeeId &&
+                    (item.Status == LeaveRequestStatus.Pending ||
+                     item.Status == LeaveRequestStatus.Approved) &&
+                    item.StartDate <= endDate &&
+                    item.EndDate >= startDate,
+            cancellationToken);
+        if (overlaps)
+            throw new LeaveRequestOverlapException(
+                "The requested dates overlap another pending or approved leave request.");
+    }
+
+    private static void EnsureSufficientBalance(decimal available, AnnualLeaveAllocation allocation)
+    {
+        if (allocation.Days > available)
+            throw new LeaveInsufficientBalanceException(allocation.Year, available, allocation.Days);
+    }
 
     public Task<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)> TransitionAsync(
         Guid requestId,
@@ -316,11 +399,14 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         return query.Where(item => false);
     }
 
-    public async Task<(int Pending, int Approved, int Total)> GetSummaryAsync(
+    public async Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetSummaryAsync(
         Guid employeeId,
         LeaveAccess access,
         IReadOnlyCollection<Guid> teamEmployeeIds,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null)
     {
         var teamIds = teamEmployeeIds.Distinct().ToArray();
         var canReadAll = access.CanReadAll;
@@ -329,8 +415,18 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
         var canDecideAll = access.CanDecideAll;
         var canDecideTeam = access.CanDecideTeam && teamIds.Length > 0;
 
-        var result = await context.LeaveRequests
-            .AsNoTracking()
+        // A leave request belongs to a date range when its leave interval overlaps
+        // the requested interval. Apply this predicate in SQL before aggregating.
+        var query = context.LeaveRequests.AsNoTracking();
+        if (from.HasValue)
+            query = query.Where(item => item.EndDate >= from.Value);
+        if (to.HasValue)
+            query = query.Where(item => item.StartDate <= to.Value);
+
+        if (status.HasValue)
+            query = query.Where(item => item.Status == status.Value);
+
+        var result = await query
             .GroupBy(_ => 1)
             .Select(group => new
             {
@@ -342,6 +438,16 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
                     (canReadAll ||
                      (canReadSelf && item.EmployeeId == employeeId) ||
                      (canReadTeam && teamIds.Contains(item.EmployeeId)))),
+                Rejected = group.Count(item =>
+                    item.Status == LeaveRequestStatus.Rejected &&
+                    (canReadAll ||
+                     (canReadSelf && item.EmployeeId == employeeId) ||
+                     (canReadTeam && teamIds.Contains(item.EmployeeId)))),
+                Cancelled = group.Count(item =>
+                    item.Status == LeaveRequestStatus.Cancelled &&
+                    (canReadAll ||
+                     (canReadSelf && item.EmployeeId == employeeId) ||
+                     (canReadTeam && teamIds.Contains(item.EmployeeId)))),
                 Total = group.Count(item =>
                     canReadAll ||
                     (canReadSelf && item.EmployeeId == employeeId) ||
@@ -350,8 +456,84 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .SingleOrDefaultAsync(cancellationToken);
 
         return result is null
-            ? (0, 0, 0)
-            : (result.Pending, result.Approved, result.Total);
+            ? (0, 0, 0, 0, 0)
+            : (result.Pending, result.Approved, result.Rejected, result.Cancelled, result.Total);
+    }
+
+    public async Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetEmployeeCountsAsync(
+        Guid employeeId,
+        LeaveAccess access,
+        IReadOnlyCollection<Guid> teamEmployeeIds,
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null)
+    {
+        var teamIds = teamEmployeeIds.Distinct().ToArray();
+        var canReadAll = access.CanReadAll;
+        var canReadSelf = access.CanReadSelf;
+        var canReadTeam = access.CanReadTeam && teamIds.Length > 0;
+        var canDecideAll = access.CanDecideAll;
+        var canDecideTeam = access.CanDecideTeam && teamIds.Length > 0;
+
+        var query = context.LeaveRequests.AsNoTracking();
+        if (from.HasValue)
+            query = query.Where(item => item.EndDate >= from.Value);
+        if (to.HasValue)
+            query = query.Where(item => item.StartDate <= to.Value);
+        if (status.HasValue)
+            query = query.Where(item => item.Status == status.Value);
+
+        var result = await query
+            .GroupBy(_ => 1)
+            .Select(group => new
+            {
+                Pending = group
+                    .Where(item => item.Status == LeaveRequestStatus.Pending &&
+                        (canDecideAll || (canDecideTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Approved = group
+                    .Where(item => item.Status == LeaveRequestStatus.Approved &&
+                        (canReadAll ||
+                         (canReadSelf && item.EmployeeId == employeeId) ||
+                         (canReadTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Rejected = group
+                    .Where(item => item.Status == LeaveRequestStatus.Rejected &&
+                        (canReadAll ||
+                         (canReadSelf && item.EmployeeId == employeeId) ||
+                         (canReadTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Cancelled = group
+                    .Where(item => item.Status == LeaveRequestStatus.Cancelled &&
+                        (canReadAll ||
+                         (canReadSelf && item.EmployeeId == employeeId) ||
+                         (canReadTeam && teamIds.Contains(item.EmployeeId))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count(),
+                Total = group
+                    .Where(item =>
+                        canReadAll ||
+                        (canReadSelf && item.EmployeeId == employeeId) ||
+                        (canReadTeam && teamIds.Contains(item.EmployeeId)) ||
+                        (item.Status == LeaveRequestStatus.Pending &&
+                         (canDecideAll || (canDecideTeam && teamIds.Contains(item.EmployeeId)))))
+                    .Select(item => item.EmployeeId)
+                    .Distinct()
+                    .Count()
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return result is null
+            ? (0, 0, 0, 0, 0)
+            : (result.Pending, result.Approved, result.Rejected, result.Cancelled, result.Total);
     }
 
     public async Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
@@ -361,7 +543,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .AsNoTracking()
             .Include(item => item.YearAllocations)
             .Where(item => item.Status == LeaveRequestStatus.Pending)
-            .OrderBy(item => item.CreatedAtUtc)
+            .OrderByDescending(item => item.CreatedAtUtc)
+            .ThenBy(item => item.Id)
             .ToArrayAsync(cancellationToken);
         return await WithBalancesAsync(requests, cancellationToken);
     }
@@ -379,7 +562,9 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             string? search,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Guid? employeeIdFilter = null,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         var query = context.LeaveRequests.AsNoTracking().AsQueryable();
 
@@ -408,6 +593,18 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             {
                 query = query.Where(item => false);
             }
+        }
+
+        // Bộ lọc nhân viên luôn được áp dụng sau điều kiện Self/Team/All; không thể mở rộng scope.
+        if (employeeIdFilter.HasValue)
+            query = query.Where(item => item.EmployeeId == employeeIdFilter.Value);
+
+        if (employeeIdFilters is not null)
+        {
+            var filterIds = employeeIdFilters.Distinct().ToArray();
+            query = filterIds.Length == 0
+                ? query.Where(item => false)
+                : query.Where(item => filterIds.Contains(item.EmployeeId));
         }
 
         if (calendarOnly)
@@ -470,7 +667,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             string? search,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         var query = context.LeaveRequests
             .AsNoTracking()
@@ -482,6 +680,14 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             query = teamIds.Length == 0
                 ? query.Where(item => false)
                 : query.Where(item => teamIds.Contains(item.EmployeeId));
+        }
+
+        if (employeeIdFilters is not null)
+        {
+            var filterIds = employeeIdFilters.Distinct().ToArray();
+            query = filterIds.Length == 0
+                ? query.Where(item => false)
+                : query.Where(item => filterIds.Contains(item.EmployeeId));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -501,7 +707,7 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
 
         var requests = await query
             .Include(item => item.YearAllocations)
-            .OrderBy(item => item.CreatedAtUtc)
+            .OrderByDescending(item => item.CreatedAtUtc)
             .ThenBy(item => item.Id)
             .Skip((int)offset)
             .Take(normalizedSize)
@@ -651,7 +857,8 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .AsNoTracking()
             .Include(item => item.YearAllocations)
             .Where(item => item.Status == LeaveRequestStatus.Pending && ids.Contains(item.EmployeeId))
-            .OrderBy(item => item.CreatedAtUtc)
+            .OrderByDescending(item => item.CreatedAtUtc)
+            .ThenBy(item => item.Id)
             .ToArrayAsync(cancellationToken);
         return await WithBalancesAsync(requests, cancellationToken);
     }
@@ -772,6 +979,29 @@ public sealed class LeaveRequestRepository(LeaveDbContext context) : ILeaveReque
             .OrderBy(item => item.LeaveTypeId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<LeaveBalanceUsage>> ListBalanceUsageAsync(
+        Guid employeeId,
+        int year,
+        CancellationToken cancellationToken = default)
+    {
+        return await (
+            from allocation in context.LeaveRequestYearAllocations.AsNoTracking()
+            join request in context.LeaveRequests.AsNoTracking()
+                on allocation.LeaveRequestId equals request.Id
+            where request.EmployeeId == employeeId &&
+                  allocation.Year == year &&
+                  (request.Status == LeaveRequestStatus.Pending ||
+                   request.Status == LeaveRequestStatus.Approved)
+            group new { allocation, request } by request.LeaveTypeId into grouped
+            select new LeaveBalanceUsage(
+                grouped.Key,
+                grouped.Sum(item => item.request.Status == LeaveRequestStatus.Approved
+                    ? item.allocation.Days : 0m),
+                grouped.Sum(item => item.request.Status == LeaveRequestStatus.Pending
+                    ? item.allocation.Days : 0m)))
+            .ToArrayAsync(cancellationToken);
     }
 
     public Task<IReadOnlyList<LeaveBalance>> SynchronizeBalancesAsync(

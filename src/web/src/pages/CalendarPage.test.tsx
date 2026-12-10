@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthUser, LeaveRequest } from '../types';
@@ -68,6 +69,26 @@ describe('CalendarPage', () => {
     vi.mocked(getHolidays).mockResolvedValue([
       { id: 'holiday-1', name: 'Ngày lễ demo', date: todayIso() },
     ]);
+  });
+
+  it('filters calendar events by employee name or code and exposes sorting controls', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <CalendarPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Ngày lễ demo')).toBeInTheDocument();
+    const search = screen.getByRole('textbox', { name: 'Tìm nhân viên trong lịch nghỉ' });
+    await user.type(search, 'E001');
+    expect(screen.getAllByText('Nguyễn An').length).toBeGreaterThan(0);
+
+    await user.clear(search);
+    await user.type(search, 'không tồn tại');
+    expect(screen.queryByText('Nguyễn An')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Sắp xếp lịch nghỉ' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Thứ tự sắp xếp lịch nghỉ' })).toBeInTheDocument();
   });
 
   it('shows approved leave and holidays on the selected day', async () => {

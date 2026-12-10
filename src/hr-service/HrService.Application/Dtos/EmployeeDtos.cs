@@ -15,6 +15,12 @@ public sealed record CreateEmployeeRequest(
 
 public sealed record EmployeeSummaryResponse(int Total, int Active, int Managers);
 
+public sealed record EmployeeDepartmentCountResponse(string DepartmentName, int EmployeeCount);
+
+public sealed record EmployeeDepartmentSummaryResponse(
+    string Scope,
+    IReadOnlyList<EmployeeDepartmentCountResponse> Departments);
+
 public sealed record EmployeeOverviewResponse(
     IReadOnlyList<EmployeeResponse> Items,
     int TotalCount,

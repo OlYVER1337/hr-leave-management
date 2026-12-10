@@ -2,6 +2,7 @@ using LeaveService.Application.Abstractions;
 using LeaveService.Application.Common;
 using LeaveService.Application.Dtos;
 using LeaveService.Domain.Entities;
+using System.Text.Json;
 
 namespace LeaveService.Application.Services;
 
@@ -14,97 +15,164 @@ public sealed class LeaveRequestService(
     private const int MaximumRangeDays = 366;
     private const int MaximumCalendarRangeDays = 62;
 
-    public async Task<LeaveRequestResponse> CreateAsync(
+    public Task<LeaveRequestResponse> CreateAsync(
+        Guid employeeId,
+        string authorization,
+        CreateLeaveRequest request,
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(employeeId, authorization, request, null, cancellationToken);
+
+    public async Task<LeaveRequestValidationResponse> ValidateAsync(
         Guid employeeId,
         string authorization,
         CreateLeaveRequest request,
         CancellationToken cancellationToken = default)
     {
+        var prepared = await PrepareCreateAsync(
+            employeeId, authorization, request, null, cancellationToken);
+        await repository.ValidateCreateAsync(
+            prepared.Employee.Id, request.LeaveTypeId, request.StartDate, request.EndDate,
+            prepared.Allocations, cancellationToken);
+        return new LeaveRequestValidationResponse(prepared.TotalDays);
+    }
+
+    public async Task<LeaveRequestResponse> CreateAsync(
+        Guid employeeId,
+        string authorization,
+        CreateLeaveRequest request,
+        Guid? clientRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        var prepared = await PrepareCreateAsync(
+            employeeId, authorization, request, clientRequestId, cancellationToken);
+        var entity = new LeaveRequest
+        {
+            EmployeeId = prepared.Employee.Id,
+            ClientRequestId = clientRequestId,
+            ApproverId = prepared.Employee.ManagerId,
+            DepartmentId = prepared.Employee.DepartmentId,
+            LeaveTypeId = prepared.LeaveType.Id,
+            StartDate = request.StartDate,
+            EndDate = request.EndDate,
+            TotalDays = prepared.TotalDays,
+            Reason = request.Reason.Trim(),
+            Status = LeaveRequestStatus.Pending,
+            CreatedAtUtc = prepared.CreatedAtUtc
+        };
+        var history = new LeaveRequestHistory
+        {
+            LeaveRequestId = entity.Id,
+            ActorId = prepared.Employee.Id,
+            Action = "Created",
+            ToStatus = LeaveRequestStatus.Pending,
+            CreatedAtUtc = prepared.CreatedAtUtc
+        };
+
+        var (created, balances) = await repository.CreateAsync(
+            entity, prepared.Allocations, history, cancellationToken);
+        return ToResponse(created, balances);
+    }
+
+    private async Task<PreparedLeaveRequest> PrepareCreateAsync(
+        Guid employeeId,
+        string authorization,
+        CreateLeaveRequest request,
+        Guid? clientRequestId,
+        CancellationToken cancellationToken)
+    {
+        if (clientRequestId == Guid.Empty)
+            throw Invalid("idempotencyKey", "Idempotency key must be a non-empty GUID.");
+
         var createdAt = timeProvider.GetUtcNow();
         var createdAtBusinessDate = DateOnly.FromDateTime(createdAt.ToOffset(BusinessOffset).DateTime);
         ValidateRequest(request, createdAtBusinessDate);
-        var employee = await hrClient.GetEmployeeAsync(
-            employeeId,
-            authorization,
-            cancellationToken);
-        if (!employee.IsActive)
-        {
-            throw new LeaveConflictException("Inactive employees cannot submit leave requests.");
-        }
+        if (clientRequestId.HasValue)
+            await ValidateConfirmedAgentActionAsync(
+                clientRequestId.Value, authorization, request, cancellationToken);
 
-        var leaveType = await hrClient.GetLeaveTypeAsync(
-            request.LeaveTypeId,
-            authorization,
-            cancellationToken);
+        var employee = await hrClient.GetEmployeeAsync(employeeId, authorization, cancellationToken);
+        if (!employee.IsActive)
+            throw new LeaveConflictException("Inactive employees cannot submit leave requests.");
+
+        var leaveType = await hrClient.GetLeaveTypeAsync(request.LeaveTypeId, authorization, cancellationToken);
         if (!leaveType.IsActive)
-        {
             throw new LeaveConflictException("The selected leave type is inactive.");
-        }
 
         var holidays = await hrClient.GetHolidaysAsync(
-            request.StartDate,
-            request.EndDate,
-            authorization,
-            cancellationToken);
+            request.StartDate, request.EndDate, authorization, cancellationToken);
         var daysByYear = CalculateDaysByYear(request.StartDate, request.EndDate, holidays);
         if (daysByYear.Count == 0)
-        {
             throw Invalid("startDate", "The requested period contains no working days.");
-        }
 
         var allocations = new List<AnnualLeaveAllocation>();
         if (leaveType.DeductsBalance)
         {
-            foreach (var (year, days) in daysByYear.Where(_ => leaveType.DeductsBalance))
+            foreach (var (year, days) in daysByYear)
             {
                 var firstPolicyDate = new DateOnly(year, 1, 1);
                 var policyAsOfDate = createdAtBusinessDate > firstPolicyDate
                     ? createdAtBusinessDate
                     : firstPolicyDate;
                 var policies = await hrClient.GetLeavePoliciesAsync(
-                    year,
-                    policyAsOfDate,
-                    authorization,
-                    cancellationToken);
+                    year, policyAsOfDate, authorization, cancellationToken);
                 var policy = policies.FirstOrDefault(item => item.LeaveTypeId == leaveType.Id)
-                    ?? throw Invalid(
-                        "leaveTypeId",
-                        $"No leave policy version is effective for leave type '{leaveType.Id}' in {year} on {policyAsOfDate}.");
+                    ?? throw new LeaveNoPolicyForYearException(leaveType.Id, year, policyAsOfDate);
                 allocations.Add(new AnnualLeaveAllocation(year, days, policy.DaysPerYear, policy.Id));
             }
         }
 
-        var totalDays = daysByYear.Values.Sum();
-        var createdAtUtc = createdAt.UtcDateTime;
-        var entity = new LeaveRequest
-        {
-            EmployeeId = employee.Id,
-            ApproverId = employee.ManagerId,
-            DepartmentId = employee.DepartmentId,
-            LeaveTypeId = leaveType.Id,
-            StartDate = request.StartDate,
-            EndDate = request.EndDate,
-            TotalDays = totalDays,
-            Reason = request.Reason.Trim(),
-            Status = LeaveRequestStatus.Pending,
-            CreatedAtUtc = createdAtUtc
-        };
-        var history = new LeaveRequestHistory
-        {
-            LeaveRequestId = entity.Id,
-            ActorId = employee.Id,
-            Action = "Created",
-            ToStatus = LeaveRequestStatus.Pending,
-            CreatedAtUtc = createdAtUtc
-        };
-
-        var (created, balances) = await repository.CreateAsync(
-            entity,
-            allocations,
-            history,
-            cancellationToken);
-        return ToResponse(created, balances);
+        return new PreparedLeaveRequest(
+            employee, leaveType, allocations, daysByYear.Values.Sum(), createdAt.UtcDateTime);
     }
+
+    private sealed record PreparedLeaveRequest(
+        HrEmployeeSnapshot Employee,
+        HrLeaveType LeaveType,
+        IReadOnlyList<AnnualLeaveAllocation> Allocations,
+        decimal TotalDays,
+        DateTime CreatedAtUtc);
+
+    private async Task ValidateConfirmedAgentActionAsync(
+        Guid actionId,
+        string authorization,
+        CreateLeaveRequest request,
+        CancellationToken cancellationToken)
+    {
+        var action = await hrClient.GetConfirmedAgentActionAsync(
+            actionId,
+            authorization,
+            cancellationToken);
+        ConfirmedLeaveActionPayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<ConfirmedLeaveActionPayload>(
+                action.Payload,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        catch (JsonException exception)
+        {
+            throw new DependencyUnavailableException("HR service", exception);
+        }
+
+        if (action.Id != actionId ||
+            !string.Equals(action.ActionType, "LEAVE_CREATE", StringComparison.Ordinal) ||
+            payload is null ||
+            string.IsNullOrWhiteSpace(payload.Reason) ||
+            payload.LeaveTypeId != request.LeaveTypeId ||
+            payload.StartDate != request.StartDate ||
+            payload.EndDate != request.EndDate ||
+            !string.Equals(payload.Reason.Trim(), request.Reason.Trim(), StringComparison.Ordinal))
+        {
+            throw new LeaveForbiddenException(
+                "The leave request does not match a confirmed agent action.");
+        }
+    }
+
+    private sealed record ConfirmedLeaveActionPayload(
+        int LeaveTypeId,
+        DateOnly StartDate,
+        DateOnly EndDate,
+        string Reason);
 
     public async Task<IReadOnlyList<LeaveRequestResponse>> GetMineAsync(
         Guid employeeId,
@@ -227,13 +295,20 @@ public sealed class LeaveRequestService(
         string? search,
         string? status,
         int? leaveTypeId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? employeeIdFilter = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanRead)
             throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
         if (leaveTypeId is <= 0)
             throw Invalid("leaveTypeId", "Leave type ID must be a positive integer.");
+        if (from.HasValue && to.HasValue &&
+            (to.Value < from.Value || to.Value.DayNumber - from.Value.DayNumber + 1 > 366))
+            throw Invalid("dateRange", "Khoảng ngày lọc đơn nghỉ phải hợp lệ và không vượt quá 366 ngày.");
 
         var teamEmployeeIds = access.CanReadTeam && !access.CanReadAll
             ? await hrClient.GetTeamEmployeeIdsAsync(employeeId, authorization, cancellationToken)
@@ -244,14 +319,16 @@ public sealed class LeaveRequestService(
             access,
             teamEmployeeIds,
             calendarOnly: false,
-            from: null,
-            to: null,
+            from,
+            to,
             ParseStatusFilter(status),
             leaveTypeId,
             search,
             Math.Max(1, page),
             Math.Clamp(pageSize, 1, 100),
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilter,
+            employeeIdFilters);
 
         return new PagedLeaveRequestResponse(
             rows.Select(item => ToResponse(item.Request, item.Balances)).ToArray(),
@@ -265,7 +342,8 @@ public sealed class LeaveRequestService(
         int page,
         int pageSize,
         string? search,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<Guid>? employeeIdFilters = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanDecide)
@@ -282,7 +360,8 @@ public sealed class LeaveRequestService(
             search,
             Math.Max(1, page),
             Math.Clamp(pageSize, 1, 100),
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilters);
 
         return new PagedLeaveRequestResponse(
             rows.Select(item => ToResponse(item.Request, item.Balances)).ToArray(),
@@ -293,11 +372,28 @@ public sealed class LeaveRequestService(
         Guid employeeId,
         string authorization,
         LeaveAccess access,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        string? statusText = null)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanDecide)
             throw new LeaveForbiddenException("The caller does not have leaves.decide permission.");
+        if (from.HasValue != to.HasValue)
+            throw Invalid("dateRange", "Cần cung cấp cả ngày bắt đầu và ngày kết thúc để thống kê theo khoảng ngày.");
+        if (from.HasValue &&
+            (to!.Value < from.Value || to.Value.DayNumber - from.Value.DayNumber + 1 > 366))
+            throw Invalid("dateRange", "Khoảng ngày thống kê phải hợp lệ và không vượt quá 366 ngày.");
+
+        LeaveRequestStatus? status = null;
+        if (!string.IsNullOrWhiteSpace(statusText))
+        {
+            if (!Enum.TryParse<LeaveRequestStatus>(statusText.Trim(), ignoreCase: true, out var parsedStatus) ||
+                !Enum.IsDefined(parsedStatus))
+                throw Invalid("status", "Trạng thái phải là Pending, Approved, Rejected hoặc Cancelled.");
+            status = parsedStatus;
+        }
 
         // Read and decision scopes can differ. Read-only counters are hidden when
         // the caller has no leaves.read grant; the approval inbox still works.
@@ -311,12 +407,30 @@ public sealed class LeaveRequestService(
             employeeId,
             access,
             teamEmployeeIds,
-            cancellationToken);
+            cancellationToken,
+            from,
+            to,
+            status);
+        var employeeCounts = await repository.GetEmployeeCountsAsync(
+            employeeId,
+            access,
+            teamEmployeeIds,
+            cancellationToken,
+            from,
+            to,
+            status);
 
         return new LeaveRequestSummaryResponse(
             counts.Pending,
             access.CanRead ? counts.Approved : null,
-            access.CanRead ? counts.Total : null);
+            access.CanRead ? counts.Total : null,
+            access.CanDecide ? employeeCounts.Pending : null,
+            access.CanRead ? employeeCounts.Approved : null,
+            access.CanRead ? employeeCounts.Rejected : null,
+            access.CanRead ? employeeCounts.Cancelled : null,
+            access.CanRead || access.CanDecide ? employeeCounts.Total : null,
+            access.CanRead ? counts.Rejected : null,
+            access.CanRead ? counts.Cancelled : null);
     }
 
     public async Task<IReadOnlyList<LeaveCalendarItemResponse>> GetCalendarAsync(
@@ -360,6 +474,130 @@ public sealed class LeaveRequestService(
             from.Value,
             to.Value,
             cancellationToken);
+    }
+
+    public async Task<LeaveWindowCheckResponse> CheckWindowAsync(
+        Guid employeeId,
+        string authorization,
+        LeaveAccess access,
+        LeaveWindowCheckRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        if (!access.CanRead)
+            throw new LeaveForbiddenException("The caller does not have leaves.read permission.");
+        if (request.StartDate == default)
+            throw Invalid("startDate", "Start date is required.");
+
+        if (!request.EndDate.HasValue &&
+            request.StartDate > DateOnly.MaxValue.AddDays(-379))
+            throw Invalid("startDate", "The requested working-day window exceeds the supported date range.");
+        if (!request.AllowPastDates && request.StartDate < BusinessToday())
+            throw Invalid("startDate", "Start date must be today or later.");
+        if (request.WorkingDays.HasValue == request.EndDate.HasValue)
+            throw Invalid("dateRange", "Provide either workingDays or endDate, but not both.");
+        if (request.WorkingDays is < 1 or > MaximumRangeDays)
+            throw Invalid("workingDays", $"Working days must be between 1 and {MaximumRangeDays}.");
+
+        DateOnly endDate;
+        IReadOnlyList<HrHoliday> holidays;
+        if (request.EndDate.HasValue)
+        {
+            endDate = request.EndDate.Value;
+            ValidateWindowEndDate(request.StartDate, endDate);
+            holidays = await hrClient.GetHolidaysAsync(
+                request.StartDate, endDate.AddDays(14), authorization, cancellationToken);
+        }
+        else
+        {
+            holidays = await hrClient.GetHolidaysAsync(
+                request.StartDate, request.StartDate.AddDays(379), authorization, cancellationToken);
+            if (!TryGetEndDateByWorkingDays(
+                    request.StartDate, request.WorkingDays!.Value, holidays, out endDate))
+                throw Invalid("workingDays", "Could not find the requested working-day window within 366 calendar days.");
+            ValidateWindowEndDate(request.StartDate, endDate);
+        }
+
+        var daysByYear = CalculateDaysByYear(request.StartDate, endDate, holidays);
+
+        // Window checks are read-only: return weekend/holiday details even when
+        // the interval has zero working days. ValidateAsync/CreateAsync still
+        // reject zero-working-day requests in PrepareCreateAsync.
+        var teamEmployeeIds = access.CanReadTeam && !access.CanReadAll
+            ? await hrClient.GetTeamEmployeeIdsAsync(employeeId, authorization, cancellationToken)
+            : Array.Empty<Guid>();
+        var requests = await repository.ListCalendarAsync(
+            employeeId, access, teamEmployeeIds, request.StartDate, endDate, cancellationToken);
+
+        var holidayDates = holidays.Select(item => item.HolidayDate).ToHashSet();
+        var nonWorkingDays = Enumerable.Range(0, endDate.DayNumber - request.StartDate.DayNumber + 1)
+            .Select(offset => request.StartDate.AddDays(offset))
+            .Where(date =>
+                date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(date))
+            .Select(date => new LeaveWindowNonWorkingDayResponse(
+                date, holidayDates.Contains(date) ? "HRHoliday" : "Weekend"))
+            .ToArray();
+
+        var returnDate = endDate.AddDays(1);
+        var searchLimit = endDate.AddDays(14);
+        while (returnDate <= searchLimit &&
+               (returnDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(returnDate)))
+            returnDate = returnDate.AddDays(1);
+        if (returnDate > searchLimit)
+            throw Invalid("endDate", "Could not determine the next working day.");
+
+        var overlapping = requests
+            .OrderBy(item => item.StartDate)
+            .Select(item => new LeaveWindowOverlapResponse(
+                item.StartDate, item.EndDate, item.Status.ToString()))
+            .ToArray();
+
+        return new LeaveWindowCheckResponse(
+            request.StartDate,
+            endDate,
+            daysByYear.Values.Sum(),
+            daysByYear,
+            returnDate,
+            nonWorkingDays,
+            overlapping);
+    }
+
+    private static void ValidateWindowEndDate(DateOnly startDate, DateOnly endDate)
+    {
+        if (endDate < startDate)
+            throw Invalid("endDate", "The end date must not be earlier than the start date.");
+        if (endDate > DateOnly.MaxValue.AddDays(-14))
+            throw Invalid("endDate", "The end date is too close to the maximum supported date.");
+        if (endDate.DayNumber - startDate.DayNumber + 1 > MaximumRangeDays)
+            throw Invalid("endDate", $"A leave window cannot span more than {MaximumRangeDays} calendar days.");
+    }
+
+    private static bool TryGetEndDateByWorkingDays(
+        DateOnly startDate,
+        int requestedWorkingDays,
+        IReadOnlyList<HrHoliday> holidays,
+        out DateOnly endDate)
+    {
+        var holidayDates = holidays.Select(item => item.HolidayDate).ToHashSet();
+        var countedWorkingDays = 0;
+        for (var offset = 0; offset < MaximumRangeDays; offset++)
+        {
+            var date = startDate.AddDays(offset);
+            if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ||
+                holidayDates.Contains(date))
+                continue;
+
+            if (++countedWorkingDays == requestedWorkingDays)
+            {
+                endDate = date;
+                return true;
+            }
+        }
+
+        endDate = default;
+        return false;
     }
 
     public async Task<IReadOnlyList<LeaveRequestResponse>> GetVisibleAsync(

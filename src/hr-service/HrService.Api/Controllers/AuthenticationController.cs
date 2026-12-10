@@ -1,5 +1,6 @@
 using HrService.Application.Dtos;
 using HrService.Application.Services;
+using HrService.Api.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -46,6 +47,7 @@ public sealed class AuthenticationController(
     {
         await authenticationService.RevokeAsync(
             Request.Cookies[RefreshTokenCookieName],
+            AuthorizationClaimReader.GetEmployeeId(User),
             cancellationToken);
         ClearRefreshTokenCookie();
         return NoContent();

@@ -11,6 +11,7 @@ public sealed class EmployeeService(
     IDepartmentRepository departmentRepository,
     IPasswordHasher passwordHasher,
     IRefreshTokenRepository refreshTokenRepository,
+    IAgentRepository agentRepository,
     IUserRoleRepository userRoleRepository,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork)
@@ -58,6 +59,39 @@ public sealed class EmployeeService(
             counts.Total,
             counts.Active,
             counts.Managers);
+    }
+
+    public async Task<EmployeeDepartmentSummaryResponse> GetVisibleDepartmentSummaryAsync(
+        Guid actorId,
+        EffectiveAuthorization authorization,
+        string? role,
+        bool? isActive,
+        CancellationToken cancellationToken = default)
+    {
+        var scopes = GetEmployeeReadScopes(actorId, authorization);
+        Role? roleFilter = null;
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            if (!Enum.TryParse<Role>(role, ignoreCase: true, out var parsedRole) || !Enum.IsDefined(parsedRole))
+                throw Problems.Invalid("role", "Role must be HR, Manager, or Employee.");
+            roleFilter = parsedRole;
+        }
+
+        var rows = await employeeRepository.GetVisibleDepartmentSummaryAsync(
+            actorId,
+            scopes.IncludeSelf,
+            scopes.IncludeTeam,
+            scopes.IncludeAll,
+            roleFilter,
+            isActive,
+            cancellationToken);
+
+        var scope = scopes.IncludeAll ? "All" : scopes.IncludeTeam ? "Team" : "Self";
+        return new EmployeeDepartmentSummaryResponse(
+            scope,
+            rows.Select(item => new EmployeeDepartmentCountResponse(
+                item.DepartmentName,
+                item.EmployeeCount)).ToArray());
     }
 
     public async Task<PagedEmployeeResponse> GetVisiblePagedAsync(
@@ -270,6 +304,10 @@ public sealed class EmployeeService(
         }
 
         employee.PasswordHash = passwordHasher.Hash(employee, newPassword);
+        await agentRepository.RevokeSessionsAsync(
+            employee.Id,
+            timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
         await refreshTokenRepository.RevokeAllAsync(
             employee.Id,
             timeProvider.GetUtcNow().UtcDateTime,
@@ -319,6 +357,9 @@ public sealed class EmployeeService(
         }
 
         errors.ThrowIfAny();
+
+        if (role != Role.Employee && request.ManagerId.HasValue)
+            throw Problems.Invalid("managerId", "Chỉ hồ sơ Nhân viên mới được gán quản lý trực tiếp.");
 
         if (await employeeRepository.ExistsByEmailAsync(email!, cancellationToken: cancellationToken))
         {
@@ -449,6 +490,9 @@ public sealed class EmployeeService(
 
         errors.ThrowIfAny();
 
+        if (role != Role.Employee && request.ManagerId.HasValue)
+            throw Problems.Invalid("managerId", "Chỉ hồ sơ Nhân viên mới được gán quản lý trực tiếp.");
+
         if (await employeeRepository.ExistsByCodeAsync(code!, id, cancellationToken))
         {
             throw new ConflictException($"Employee code '{code}' is already in use.");
@@ -525,9 +569,14 @@ public sealed class EmployeeService(
         if (employee.IsActive)
         {
             employee.IsActive = false;
+            var revokedAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+            await agentRepository.RevokeSessionsAsync(
+                employee.Id,
+                revokedAtUtc,
+                cancellationToken);
             await refreshTokenRepository.RevokeAllAsync(
                 employee.Id,
-                timeProvider.GetUtcNow().UtcDateTime,
+                revokedAtUtc,
                 cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
@@ -554,6 +603,10 @@ public sealed class EmployeeService(
             ?? throw new NotFoundException($"Employee with id '{id}' was not found.");
 
         employee.PasswordHash = passwordHasher.Hash(employee, password);
+        await agentRepository.RevokeSessionsAsync(
+            employee.Id,
+            timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
         await refreshTokenRepository.RevokeAllAsync(
             employee.Id,
             timeProvider.GetUtcNow().UtcDateTime,

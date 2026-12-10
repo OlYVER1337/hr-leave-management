@@ -8,6 +8,7 @@ namespace HrService.Application.Services;
 
 public sealed class UserRoleService(
     IUserRoleRepository userRoleRepository,
+    IAgentRepository agentRepository,
     AuthorizationService authorizationService,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider)
@@ -207,6 +208,7 @@ public sealed class UserRoleService(
                     now));
 
                 await unitOfWork.SaveChangesAsync(token);
+                await agentRepository.RevokeSessionsAsync(employeeId, now, token);
                 response = ToResponse(role, assignment);
             },
             async token =>
@@ -306,6 +308,7 @@ public sealed class UserRoleService(
                     now));
 
                 await unitOfWork.SaveChangesAsync(token);
+                await agentRepository.RevokeSessionsAsync(employeeId, now, token);
             },
             async token =>
             {

@@ -9,6 +9,32 @@ public sealed record CreateLeaveRequest(
     DateOnly EndDate,
     string Reason);
 
+public sealed record LeaveRequestValidationResponse(decimal WorkingDays);
+
+public sealed record LeaveWindowCheckRequest(
+    DateOnly StartDate,
+    int? WorkingDays,
+    DateOnly? EndDate,
+    bool AllowPastDates = false);
+
+public sealed record LeaveWindowCheckResponse(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    decimal WorkingDays,
+    IReadOnlyDictionary<int, decimal> WorkingDaysByYear,
+    DateOnly ReturnDate,
+    IReadOnlyList<LeaveWindowNonWorkingDayResponse> NonWorkingDays,
+    IReadOnlyList<LeaveWindowOverlapResponse> Overlapping);
+
+public sealed record LeaveWindowNonWorkingDayResponse(DateOnly Date, string Reason);
+
+public sealed record LeaveWindowOverlapResponse(DateOnly StartDate, DateOnly EndDate, string Status);
+
+public sealed record HrConfirmedAgentAction(
+    Guid Id,
+    string ActionType,
+    string Payload);
+
 public sealed record LeaveDecisionRequest(string? Note);
 
 public sealed record LeaveDecisionCommand(string Decision, string? Note);
@@ -22,7 +48,17 @@ public sealed record LeaveRequestHistoryResponse(
     string? Note,
     DateTime CreatedAtUtc);
 
-public sealed record LeaveRequestSummaryResponse(int Pending, int? Approved, int? Total);
+public sealed record LeaveRequestSummaryResponse(
+    int Pending,
+    int? Approved,
+    int? Total,
+    int? PendingEmployeeCount = null,
+    int? ApprovedEmployeeCount = null,
+    int? RejectedEmployeeCount = null,
+    int? CancelledEmployeeCount = null,
+    int? TotalEmployeeCount = null,
+    int? Rejected = null,
+    int? Cancelled = null);
 
 public sealed record CancelLeaveRequest(string? Note);
 
@@ -104,3 +140,5 @@ public sealed record LeaveBalanceEntitlement(int LeaveTypeId, decimal Entitled, 
 public sealed record HrHoliday(int Id, DateOnly HolidayDate, string Name);
 
 public sealed record AnnualLeaveAllocation(int Year, decimal Days, decimal Entitled, int? PolicyVersionId = null);
+
+public sealed record LeaveBalanceUsage(int LeaveTypeId, decimal Used, decimal Pending);

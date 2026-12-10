@@ -20,11 +20,11 @@ backend. Khi `VITE_DEMO_MODE=true`, đăng nhập bằng các tài khoản mẫu
 Giao diện có nút chọn nhanh tài khoản ở trang đăng nhập. Dữ liệu demo được lưu
 trong trình duyệt (`localStorage`), không ghi vào SQL Server và không kiểm tra
 xác thực JWT của backend. Chỉ dùng các tài khoản này khi giao diện hiển thị
-nhãn **Chế độ dùng thử**.
+nhãn **Chế độ dùng thử**. Agent không hoạt động ở chế độ này; khung chat chỉ thông báo trợ lý chưa được bật.
 
 ### Chế độ API thật
 
-Chế độ này kết nối frontend với HR Service, Leave Service, SQL Server và Redis.
+Chế độ này kết nối frontend với HR Service, Leave Service, Agent Service, SQL Server và Redis. Cần khai báo `GEMINI_API_KEY` trong `.env`; `GEMINI_MODEL` mặc định là `gemini-3.1-flash-lite`.
 Tạo `.env` từ `.env.example`, đặt mật khẩu/khóa riêng và bật seed tài khoản HR
 cùng dữ liệu demo Manager/Employee nếu đây là database mới. Ví dụ biến cần tự
 cấu hình:
@@ -145,6 +145,24 @@ Các mục menu, route và thao tác được hiển thị theo permission/scope
 HR có thể xem và xử lý mọi đơn đang chờ; quản lý chỉ xử lý đơn được phân công.
 
 
+### Trợ lý nhân sự (Agent)
+
+Agent chỉ hoạt động ở **Chế độ API thật**. Khi `VITE_DEMO_MODE=true`, khung chat hiển thị thông báo trợ lý chưa được bật; dữ liệu demo không gọi Agent Service.
+
+Mở nút chat nổi **Trợ lý nhân sự** ở góc dưới màn hình. Agent dùng permission/scope hiện hành của tài khoản, không tự cấp quyền. Các chức năng hiện có gồm:
+
+- Tra cứu số dư theo năm của chính tài khoản đang đăng nhập; hiển thị số được cấp, đã dùng, đang chờ và còn lại cho từng loại nghỉ có quota. SICK có thể có quota theo HR; UNPAID không có quota.
+- Tra cứu đơn của bản thân, lọc trạng thái, xem chi tiết và lịch sử xử lý. UUID/mã nội bộ không hiển thị trong danh sách trả lời.
+- Tra cứu hồ sơ/đơn nghỉ của nhân viên khác, thống kê nhân sự và tổng hợp đơn nghỉ khi scope cho phép. Nếu tên trùng, cần chọn đúng mã nhân viên.
+- Tra cứu inbox phê duyệt, lịch nghỉ cá nhân, ngày lễ HR và các phiên bản chính sách nghỉ.
+- Chuẩn bị đề xuất tạo đơn, hủy đơn Pending của bản thân hoặc duyệt/từ chối đơn Pending trong phạm vi được giao.
+
+**Xác nhận thao tác:** Agent không ghi dữ liệu ngay khi nhận câu lệnh. Người dùng kiểm tra thẻ đề xuất rồi bấm nút xác nhận trên chính thẻ. Gõ “xác nhận” trong ô chat không thực thi thao tác. Nếu kết quả thực thi chưa xác định, dùng nút đối soát lại trên thẻ hiện tại; không tạo đề xuất mới.
+
+**Phạm vi truy cập:** tra cứu hồ sơ/thống kê nhân viên khác cần `employees.read` scope Team/All. Tra cứu đơn của chính mình cần `leaves.read` Self/All; tra cứu đơn của nhân viên khác cần cả `employees.read` Team/All để tìm nhân viên và `leaves.read` Team/All phù hợp để đọc đơn. Duyệt/từ chối cần `leaves.decide` Team/All. Nhãn HR/Manager/Employee không tự quyết định quyền Agent.
+
+
+
 ## Lưu ý về phân quyền hiện tại
 
 Backend sử dụng Dynamic RBAC: các thao tác API được kiểm tra theo permission và data scope trong JWT (Self, Team, All). HR là nguồn quản lý Role assignment và quan hệ quản lý hiện tại; Leave Service gọi HR để xác minh Team khi cần.
@@ -187,7 +205,8 @@ quyền.
    phê duyệt đơn.
 5. Đăng nhập Employee lần nữa, xác nhận trạng thái đơn; kiểm tra số dư nếu loại
    nghỉ có trừ hạn mức.
-6. Nếu cần minh họa quản trị, đăng nhập HR để xem nhân viên/phòng ban, chính
+6. Dùng Agent để tra cứu số dư, chi tiết đơn hoặc lịch sử xử lý theo quyền của tài khoản; thử một đề xuất tạo/hủy/duyệt và xác nhận bằng nút trên thẻ.
+7. Nếu cần minh họa quản trị, đăng nhập HR để xem nhân viên/phòng ban, chính
    sách hoặc lịch ngày lễ.
 
 Ngày demo phải là ngày làm việc trong tương lai, không phải ngày nghỉ lễ đã
@@ -199,6 +218,7 @@ luồng Manager.
 Chạy tại thư mục gốc repository. Backend cần .NET 10 SDK:
 
 ```powershell
+dotnet test src\agent-service\AgentService.slnx
 dotnet test src\hr-service\HrService.slnx
 dotnet test src\leave-service\LeaveService.slnx
 ```
@@ -235,12 +255,11 @@ dữ liệu cần giữ. Hướng dẫn và bằng chứng kiểm thử chi ti�
 
 - Mở `http://localhost:3000`, đăng nhập đúng chế độ và đúng vai trò.
 - Kiểm tra health endpoint: `http://localhost:8081/health` (HR) và
-  `http://localhost:8082/health` (Leave).
+  `http://localhost:8082/health` (Leave) và `http://localhost:8083/health/ready` (Agent).
 - Dùng Swagger UI ở `http://localhost:8081/swagger` (HR) và
   `http://localhost:8082/swagger` (Leave) khi chạy Development.
 - Nếu đăng nhập demo không gọi được backend, xác nhận web có nhãn **Chế độ dùng
   thử**; nếu cần dữ liệu thật, rebuild web với `VITE_DEMO_MODE=false`.
-- Nếu API lỗi, xem log bằng `docker compose logs --tail 100 hr-service
-  leave-service web`; kiểm tra SQL Server/Redis bằng `docker compose ps`.
+- Nếu API lỗi, xem log bằng `docker compose logs --tail 100 hr-service leave-service agent-service web`; kiểm tra SQL Server/Redis bằng `docker compose ps`.
 - Tài khoản được seed phải đăng nhập bằng mật khẩu đã cấu hình; chế độ API thật
   không sử dụng mật khẩu `Demo123!` của demo UI.

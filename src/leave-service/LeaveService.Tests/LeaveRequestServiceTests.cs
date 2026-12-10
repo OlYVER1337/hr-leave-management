@@ -10,6 +10,179 @@ namespace LeaveService.Tests;
 
 public sealed class LeaveRequestServiceTests
 {
+
+    [Fact]
+    public async Task ValidateAsync_StillRejectsLeaveRequestWithOnlyWeekendDays()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2027, 1, 2);
+        var endDate = new DateOnly(2027, 1, 3);
+        var leaveType = new HrLeaveType(3, "UNPAID", "Nghỉ không lương", false, false, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(
+                employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrEmployeeSnapshot(employeeId, "E1", "Employee", "Employee", true, 7, null));
+        hrClient.Setup(item => item.GetLeaveTypeAsync(
+                leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero)));
+
+        var exception = await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.ValidateAsync(
+                employeeId,
+                "Bearer token",
+                new CreateLeaveRequest(leaveType.Id, startDate, endDate, "Việc gia đình")));
+
+        Assert.Contains(
+            exception.Errors["startDate"],
+            message => message.Contains("no working days", StringComparison.OrdinalIgnoreCase));
+        repository.Verify(item => item.ValidateCreateAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.CreateAsync(
+            It.IsAny<LeaveRequest>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<LeaveRequestHistory>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_UsesCreateBusinessRulesWithoutCreatingRequest()
+    {
+        var employeeId = Guid.NewGuid();
+        var utcNow = new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero);
+        var startDate = new DateOnly(2026, 12, 2);
+        var endDate = new DateOnly(2026, 12, 4);
+        var employee = new HrEmployeeSnapshot(
+            employeeId, "E1", "Employee", "Employee", true, 7, null);
+        var leaveType = new HrLeaveType(3, "UNPAID", "Nghỉ không lương", false, false, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ValidateCreateAsync(
+                employeeId, leaveType.Id, startDate, endDate,
+                It.Is<IReadOnlyList<AnnualLeaveAllocation>>(allocations => allocations.Count == 0),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(
+                employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        hrClient.Setup(item => item.GetLeaveTypeAsync(
+                leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var service = new LeaveRequestService(
+            repository.Object, hrClient.Object, new FixedTimeProvider(utcNow));
+
+        var result = await service.ValidateAsync(
+            employeeId, "Bearer token",
+            new CreateLeaveRequest(leaveType.Id, startDate, endDate, "Preview only"));
+
+        Assert.Equal(3m, result.WorkingDays);
+        repository.Verify(item => item.ValidateCreateAsync(
+            employeeId, leaveType.Id, startDate, endDate,
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.CreateAsync(
+            It.IsAny<LeaveRequest>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<LeaveRequestHistory>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ReturnsSpecificErrorWhenNoEffectivePolicyExistsForYear()
+    {
+        var employeeId = Guid.NewGuid();
+        var date = new DateOnly(2027, 1, 4);
+        var leaveType = new HrLeaveType(4, "ANNUAL", "Annual leave", true, true, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrEmployeeSnapshot(employeeId, "E1", "Employee", "Employee", true, 7, null));
+        hrClient.Setup(item => item.GetLeaveTypeAsync(leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(date, date, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        hrClient.Setup(item => item.GetLeavePoliciesAsync(
+                2027, new DateOnly(2027, 1, 1), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var exception = await Assert.ThrowsAsync<LeaveNoPolicyForYearException>(() =>
+            service.ValidateAsync(
+                employeeId,
+                "Bearer token",
+                new CreateLeaveRequest(leaveType.Id, date, date, "Missing policy")));
+
+        Assert.Equal("no_policy_for_year", exception.Code);
+        Assert.Equal(422, exception.StatusCode);
+        Assert.Equal(leaveType.Id, exception.LeaveTypeId);
+        Assert.Equal(2027, exception.Year);
+        Assert.Equal(new DateOnly(2027, 1, 1), exception.AsOfDate);
+        repository.Verify(item => item.ValidateCreateAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<DateOnly>(),
+            It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_PreservesBusinessRuleCodeWhenBalanceIsInsufficient()
+    {
+        var employeeId = Guid.NewGuid();
+        var date = new DateOnly(2026, 12, 2);
+        var leaveType = new HrLeaveType(1, "ANNUAL", "Annual leave", true, true, true);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ValidateCreateAsync(
+                employeeId, leaveType.Id, date, date,
+                It.IsAny<IReadOnlyList<AnnualLeaveAllocation>>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new LeaveInsufficientBalanceException(2026, 1m, 2m));
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetEmployeeAsync(employeeId, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrEmployeeSnapshot(employeeId, "E1", "Employee", "Employee", true, 7, null));
+        hrClient.Setup(item => item.GetLeaveTypeAsync(leaveType.Id, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(leaveType);
+        hrClient.Setup(item => item.GetHolidaysAsync(date, date, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        hrClient.Setup(item => item.GetLeavePoliciesAsync(
+                2026, It.IsAny<DateOnly>(), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HrLeavePolicy(10, 1, "ANNUAL", "Annual leave", 2026, 12m, new DateOnly(2026, 1, 1))]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var exception = await Assert.ThrowsAsync<LeaveInsufficientBalanceException>(() =>
+            service.ValidateAsync(
+                employeeId,
+                "Bearer token",
+                new CreateLeaveRequest(leaveType.Id, date, date, "Insufficient balance")));
+
+        Assert.Equal("business_rule", exception.Code);
+        Assert.Equal(422, exception.StatusCode);
+    }
+
     // Mô phỏng hợp đồng HR: với năm và asOfDate, trả đúng một chính sách mỗi loại nghỉ
     // (phiên bản EffectiveFrom mới nhất nhưng không sau asOfDate, trong đúng năm).
     private static IReadOnlyList<HrLeavePolicy> EffectiveForHr(
@@ -779,6 +952,49 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         repository.VerifyNoOtherCalls();
     }
 
+    // Reject invalid search ranges before contacting HR or querying the repository.
+    [Fact]
+    public async Task GetVisiblePagedAsync_RejectsInvalidDateRangeBeforeCallingDependencies()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var service = new LeaveRequestService(repository.Object, hrClient.Object, TimeProvider.System);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["All"])
+        ]);
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() => service.GetVisiblePagedAsync(
+            Guid.NewGuid(),
+            "Bearer hr",
+            access,
+            1,
+            10,
+            null,
+            null,
+            null,
+            CancellationToken.None,
+            null,
+            new DateOnly(2026, 12, 10),
+            new DateOnly(2026, 12, 1)));
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() => service.GetVisiblePagedAsync(
+            Guid.NewGuid(),
+            "Bearer hr",
+            access,
+            1,
+            10,
+            null,
+            null,
+            null,
+            CancellationToken.None,
+            null,
+            new DateOnly(2026, 1, 1),
+            new DateOnly(2027, 1, 2)));
+
+        hrClient.VerifyNoOtherCalls();
+        repository.VerifyNoOtherCalls();
+    }
+
     // List/calendar phải xác minh read permission trước khi gọi repository.
     [Fact]
     public async Task GetVisibleAsync_RejectsMissingReadPermissionBeforeRepository()
@@ -1160,6 +1376,116 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
         hrClient.VerifyNoOtherCalls();
     }
 
+
+    [Fact]
+    public async Task GetSummaryAsync_ForwardsDateRangeToRepository()
+    {
+        var actorId = Guid.NewGuid();
+        var from = new DateOnly(2026, 12, 9);
+        var to = new DateOnly(2026, 12, 20);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["All"]),
+            new LeavePermissionGrant("leaves.decide", ["All"])
+        ]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.GetSummaryAsync(
+                actorId,
+                access,
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>(),
+                from,
+                to))
+            .ReturnsAsync((Pending: 2, Approved: 5, Rejected: 2, Cancelled: 3, Total: 11));
+        repository.Setup(item => item.GetEmployeeCountsAsync(
+                actorId,
+                access,
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>(),
+                from,
+                to))
+            .ReturnsAsync((Pending: 2, Approved: 4, Rejected: 1, Cancelled: 3, Total: 8));
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            new Mock<ILeaveHrClient>().Object,
+            TimeProvider.System);
+
+        var result = await service.GetSummaryAsync(
+            actorId, "Bearer actor", access, CancellationToken.None, from, to);
+
+        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11, 2, 4, 1, 3, 8, 2, 3), result);
+        repository.Verify(item => item.GetSummaryAsync(
+            actorId,
+            access,
+            It.IsAny<IReadOnlyCollection<Guid>>(),
+            It.IsAny<CancellationToken>(),
+            from,
+            to), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_ForwardsStatusFilterToRepository()
+    {
+        var actorId = Guid.NewGuid();
+        var access = GlobalAccess();
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.GetSummaryAsync(
+                actorId,
+                access,
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>(),
+                null,
+                null,
+                LeaveRequestStatus.Cancelled))
+            .ReturnsAsync((Pending: 0, Approved: 0, Rejected: 0, Cancelled: 3, Total: 3));
+        repository.Setup(item => item.GetEmployeeCountsAsync(
+                actorId,
+                access,
+                It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<CancellationToken>(),
+                null,
+                null,
+                LeaveRequestStatus.Cancelled))
+            .ReturnsAsync((Pending: 0, Approved: 0, Rejected: 0, Cancelled: 1, Total: 1));
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            new Mock<ILeaveHrClient>().Object,
+            TimeProvider.System);
+
+        var result = await service.GetSummaryAsync(
+            actorId, "Bearer actor", access, CancellationToken.None,
+            statusText: "Cancelled");
+
+        Assert.Equal(new LeaveRequestSummaryResponse(0, 0, 3, 0, 0, 0, 1, 1, 0, 3), result);
+        repository.Verify(item => item.GetSummaryAsync(
+            actorId,
+            access,
+            It.IsAny<IReadOnlyCollection<Guid>>(),
+            It.IsAny<CancellationToken>(),
+            null,
+            null,
+            LeaveRequestStatus.Cancelled), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_RejectsInvalidStatusBeforeCallingRepository()
+    {
+        var actorId = Guid.NewGuid();
+        var repository = new Mock<ILeaveRequestRepository>();
+        var service = new LeaveRequestService(
+            repository.Object,
+            new Mock<ILeaveHrClient>().Object,
+            TimeProvider.System);
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.GetSummaryAsync(
+                actorId, "Bearer actor", GlobalAccess(), CancellationToken.None,
+                statusText: "Archived"));
+
+        repository.VerifyNoOtherCalls();
+    }
+
     // Caller chỉ có quyền decide nhận Pending count; các thống kê cần read scope phải để null.
     [Fact]
     public async Task GetSummaryAsync_DecisionOnlyCallerReceivesPendingCountAndNoReadMetrics()
@@ -1175,7 +1501,16 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 access,
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamMemberId)),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Pending: 2, Approved: 0, Total: 0));
+            .ReturnsAsync((Pending: 2, Approved: 0, Rejected: 0, Cancelled: 0, Total: 0));
+        repository.Setup(item => item.GetEmployeeCountsAsync(
+                actorId,
+                access,
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamMemberId)),
+                It.IsAny<CancellationToken>(),
+                null,
+                null,
+                null))
+            .ReturnsAsync((Pending: 2, Approved: 0, Rejected: 0, Cancelled: 0, Total: 2));
 
         var hrClient = new Mock<ILeaveHrClient>();
         hrClient.Setup(item => item.GetTeamEmployeeIdsAsync(
@@ -1186,7 +1521,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
 
         var result = await service.GetSummaryAsync(actorId, "Bearer manager", access);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(2, null, null), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(2, null, null, 2, null, null, null, 2, null, null), result);
         hrClient.Verify(item => item.GetTeamEmployeeIdsAsync(
             actorId, "Bearer manager", It.IsAny<CancellationToken>()), Times.Once);
         repository.Verify(item => item.GetSummaryAsync(
@@ -1212,7 +1547,16 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 access,
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamMemberId)),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Pending: 2, Approved: 5, Total: 11));
+            .ReturnsAsync((Pending: 2, Approved: 5, Rejected: 1, Cancelled: 2, Total: 11));
+        repository.Setup(item => item.GetEmployeeCountsAsync(
+                actorId,
+                access,
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(teamMemberId)),
+                It.IsAny<CancellationToken>(),
+                null,
+                null,
+                null))
+            .ReturnsAsync((Pending: 2, Approved: 5, Rejected: 1, Cancelled: 2, Total: 9));
 
         var hrClient = new Mock<ILeaveHrClient>();
         hrClient.Setup(item => item.GetTeamEmployeeIdsAsync(
@@ -1223,7 +1567,7 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
 
         var result = await service.GetSummaryAsync(actorId, "Bearer manager", access);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(2, 5, 11, 2, 5, 1, 2, 9, 1, 2), result);
         hrClient.Verify(item => item.GetTeamEmployeeIdsAsync(
             actorId, "Bearer manager", It.IsAny<CancellationToken>()), Times.Once);
         repository.Verify(item => item.GetSummaryAsync(
@@ -1245,14 +1589,23 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                 access,
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Pending: 3, Approved: 7, Total: 15));
+            .ReturnsAsync((Pending: 3, Approved: 7, Rejected: 4, Cancelled: 5, Total: 15));
+        repository.Setup(item => item.GetEmployeeCountsAsync(
+                actorId,
+                access,
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                It.IsAny<CancellationToken>(),
+                null,
+                null,
+                null))
+            .ReturnsAsync((Pending: 3, Approved: 7, Rejected: 2, Cancelled: 3, Total: 12));
 
         var hrClient = new Mock<ILeaveHrClient>();
         var service = new LeaveRequestService(repository.Object, hrClient.Object, TimeProvider.System);
 
         var result = await service.GetSummaryAsync(actorId, "Bearer hr", access);
 
-        Assert.Equal(new LeaveRequestSummaryResponse(3, 7, 15), result);
+        Assert.Equal(new LeaveRequestSummaryResponse(3, 7, 15, 3, 7, 2, 3, 12, 4, 5), result);
         hrClient.VerifyNoOtherCalls();
     }
 
@@ -1431,6 +1784,196 @@ public async Task CreateAsync_UsesPolicyEffectiveOnCreationDate()
                     values.Count == 1 &&
                     values[0] == new LeaveBalanceEntitlement(4, 8m, 2027))),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckWindowAsync_CalculatesCalendarAndReturnsOverlappingRequests()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 12, 2);
+        var endDate = new DateOnly(2026, 12, 4);
+        var holidayDate = new DateOnly(2026, 12, 3);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Self"])
+        ]);
+        var overlapping = new LeaveCalendarItemResponse(
+            Guid.NewGuid(), employeeId, null, 7, 1,
+            startDate, startDate, 1m, "Existing request",
+            LeaveRequestStatus.Pending, DateTime.UtcNow);
+
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId, access, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                startDate, endDate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([overlapping]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate.AddDays(14), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HrHoliday(1, holidayDate, "Holiday")]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId, "Bearer token", access,
+            new LeaveWindowCheckRequest(startDate, null, endDate),
+            CancellationToken.None);
+
+        Assert.Equal(startDate, result.StartDate);
+        Assert.Equal(endDate, result.EndDate);
+        Assert.Equal(2m, result.WorkingDays);
+        Assert.Equal(2m, result.WorkingDaysByYear[2026]);
+        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
+        Assert.Single(result.NonWorkingDays);
+        Assert.Equal(holidayDate, result.NonWorkingDays[0].Date);
+        Assert.Equal("HRHoliday", result.NonWorkingDays[0].Reason);
+        Assert.Single(result.Overlapping);
+        Assert.Equal("Pending", result.Overlapping[0].Status);
+    }
+
+    [Fact]
+    public async Task CheckWindowAsync_ResolvesEndDateFromWorkingDaysUsingHrHolidays()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 12, 2);
+        var endDate = new DateOnly(2026, 12, 4);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Self"])
+        ]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId, access, It.IsAny<IReadOnlyCollection<Guid>>(),
+                startDate, endDate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, startDate.AddDays(379), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HrHoliday(1, new DateOnly(2026, 12, 3), "Holiday")]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId, "Bearer token", access,
+            new LeaveWindowCheckRequest(startDate, 2, null),
+            CancellationToken.None);
+
+        Assert.Equal(endDate, result.EndDate);
+        Assert.Equal(2m, result.WorkingDays);
+        Assert.Equal(new DateOnly(2026, 12, 7), result.ReturnDate);
+    }
+
+    [Fact]
+    public async Task CheckWindowAsync_AllowsPastCalendarWindowContainingOnlyWeekends()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2026, 11, 28);
+        var endDate = new DateOnly(2026, 11, 29);
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Self"])
+        ]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId, access, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                startDate, endDate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate.AddDays(14), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId, "Bearer token", access,
+            new LeaveWindowCheckRequest(startDate, null, endDate, AllowPastDates: true));
+
+        Assert.Equal(0m, result.WorkingDays);
+        Assert.Equal(new DateOnly(2026, 11, 30), result.ReturnDate);
+        Assert.Collection(
+            result.NonWorkingDays,
+            day => Assert.Equal("Weekend", day.Reason),
+            day => Assert.Equal("Weekend", day.Reason));
+        Assert.Empty(result.Overlapping);
+    }
+
+    [Fact]
+    public async Task CheckWindowAsync_ReturnsWeekendDetailsWhenRangeHasNoWorkingDays()
+    {
+        var employeeId = Guid.NewGuid();
+        var startDate = new DateOnly(2027, 1, 2);
+        var endDate = new DateOnly(2027, 1, 3);
+        var access = new LeaveAccess([new LeavePermissionGrant("leaves.read", ["Self"])]);
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository.Setup(item => item.ListCalendarAsync(
+                employeeId,
+                access,
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+                startDate,
+                endDate,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetHolidaysAsync(
+                startDate, endDate.AddDays(14), "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero)));
+
+        var result = await service.CheckWindowAsync(
+            employeeId,
+            "Bearer token",
+            access,
+            new LeaveWindowCheckRequest(startDate, null, endDate));
+
+        Assert.Equal(startDate, result.StartDate);
+        Assert.Equal(endDate, result.EndDate);
+        Assert.Equal(0m, result.WorkingDays);
+        Assert.Empty(result.WorkingDaysByYear);
+        Assert.Equal(new DateOnly(2027, 1, 4), result.ReturnDate);
+        Assert.Collection(
+            result.NonWorkingDays,
+            day => { Assert.Equal(startDate, day.Date); Assert.Equal("Weekend", day.Reason); },
+            day => { Assert.Equal(endDate, day.Date); Assert.Equal("Weekend", day.Reason); });
+        Assert.Empty(result.Overlapping);
+
+        repository.Verify(item => item.ListCalendarAsync(
+            employeeId, access, It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0),
+            startDate, endDate, It.IsAny<CancellationToken>()), Times.Once);
+        repository.VerifyNoOtherCalls();
+        hrClient.Verify(item => item.GetHolidaysAsync(
+            startDate, endDate.AddDays(14), "Bearer token", It.IsAny<CancellationToken>()), Times.Once);
+        hrClient.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task CheckWindowAsync_RejectsPastStartDateForLeaveProposalBeforeCallingDependencies()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var service = new LeaveRequestService(
+            repository.Object,
+            hrClient.Object,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 2, 16, 30, 0, TimeSpan.Zero)));
+
+        await Assert.ThrowsAsync<LeaveValidationException>(() =>
+            service.CheckWindowAsync(
+                Guid.NewGuid(),
+                "Bearer token",
+                new LeaveAccess([new LeavePermissionGrant("leaves.read", ["Self"])]),
+                new LeaveWindowCheckRequest(new DateOnly(2026, 12, 1), 1, null)));
+
+        repository.VerifyNoOtherCalls();
+        hrClient.VerifyNoOtherCalls();
     }
 
     // Calendar dùng repository projection riêng, chỉ truy vấn đúng team hiện tại và khoảng ngày.

@@ -1,6 +1,6 @@
 # Tài liệu bàn giao hệ thống HR Leave Management
 
-*Cập nhật: 30/11/2026*
+*Cập nhật: 10/12/2026*
 
 Tài liệu dành cho người tiếp nhận source, dựng môi trường, kiểm thử, demo và kiểm tra giới hạn trước khi nghiệm thu. Nội dung tách biệt **tính năng đã có**, **bằng chứng đã chạy** và **việc chưa được xác minh**.
 
@@ -9,7 +9,8 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 | Thuộc tính | Giá trị |
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
-| Code baseline sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
+| Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — code baseline **`a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`** (đối chiếu 10/12/2026); các commit tiếp theo chỉ cập nhật tài liệu; chưa merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
@@ -52,7 +53,7 @@ Người dùng cũng đã xác nhận nghiệm thu runtime cả bốn màn hình
 - Leave Service sau thay đổi Calendar đạt **140/140 tests**, 0 failed/0 skipped, build thành công. Người chạy xác nhận kết quả trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`. Các commit sau đó trước merge chỉ cập nhật evidence/tài liệu, không thay đổi source code.
 - Workforce đã chạy với SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000 employees / 5.000 requests / 25 managers, PAGE_SIZE=50, YEAR=2026, thời lượng 5 phút. Kết quả: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai 0 HTTP errors và 0 interrupted iterations. Bốn raw/summary JSON được commit trong `docs/testing/evidence/dynamic-authorization/`.
 - Regression HR/Leave/Web **398/398** trên cùng SHA `edd71414809d155261498836763ab44000e712e5` ngày 27/11 vẫn là full-suite regression cùng revision gần nhất trước PR #27/#29; không cộng các kết quả HR/Web PR #27 và Leave PR #29 thành một bộ chạy cùng SHA.
-- **Clean-environment deployment và end-to-end sign-off vẫn đang chờ người dùng thực hiện.** Không coi lịch sử test/benchmark trên stack `hrbench` là bằng chứng đã dựng thành công trên máy/database sạch.
+- **Clean-environment deployment và end-to-end sign-off: Đạt ngày 10/12/2026** trên Compose project cô lập `hr-leave-e2e`, dùng `.env.e2e` (được `.gitignore` bỏ qua). SQL Server và Redis healthy; HR/Leave `/health` trả `Healthy`; Agent `/health/ready` trả `ready`; Web container `Started`. Người dùng xác nhận các luồng trình duyệt/nghiệp vụ Employee, Manager, HR và AI Agent đã hoạt động. Chi tiết tại [Demo & acceptance](testing/demo-and-acceptance.md). Đây là kiểm thử local trên Compose project riêng, không phải deployment hoặc nghiệm thu production.
 
 ## 2. Dựng hệ thống local lần đầu
 
@@ -71,18 +72,22 @@ Chạy PowerShell:
 ~~~powershell
 git clone https://github.com/OlYVER1337/hr-leave-management.git
 Set-Location .\hr-leave-management
+git switch fix/agent-leave-conversation-flow
+git pull --ff-only origin fix/agent-leave-conversation-flow
 Copy-Item .env.example .env
 notepad .env
 ~~~
 
-Trong file .env, cấu hình:
+Trong file `.env`, cấu hình. `GEMINI_API_KEY` là bắt buộc để Agent Service khởi động; chỉ dùng dữ liệu giả/test nếu key thuộc Google AI Studio Free Tier:
 
 | Biến | Cách cấu hình |
 |---|---|
 | SA_PASSWORD | Mật khẩu SQL Server đủ mạnh, riêng cho môi trường local. |
-| JWT_KEY | Chuỗi ký JWT ngẫu nhiên, tối thiểu 32 ký tự; dùng chung cho hai backend. |
+| JWT_KEY | Chuỗi ký JWT ngẫu nhiên, tối thiểu 32 ký tự; issuer/signing key phải đồng nhất giữa HR, Leave và Agent host theo cấu hình. |
 | ASPNETCORE_ENVIRONMENT | Để Development khi cần Swagger/OpenAPI local. |
-| VITE_DEMO_MODE | Để false để frontend gọi API thật. |
+| VITE_DEMO_MODE | Để false để frontend gọi API thật và bật Agent widget. |
+| GEMINI_API_KEY | Bắt buộc với Compose có Agent Service; không commit API key thật. |
+| GEMINI_MODEL | Tùy chọn; mặc định `gemini-3.1-flash-lite`. |
 | INITIAL_HR_ENABLED | Đặt true trên database mới và điền INITIAL_HR_EMAIL/PASSWORD/FULL_NAME/CODE. |
 | DEMO_DATA_ENABLED | Đặt true nếu cần seed thêm Manager và Employee; điền DEMO_MANAGER_* và DEMO_EMPLOYEE_*. |
 
@@ -95,6 +100,7 @@ docker compose up --build -d
 docker compose ps
 Invoke-RestMethod http://localhost:8081/health
 Invoke-RestMethod http://localhost:8082/health
+Invoke-RestMethod http://localhost:8083/health/ready
 ~~~
 
 Mở giao diện tại [http://localhost:3000](http://localhost:3000). Trong API mode, đăng nhập bằng tài khoản được seed vào SQL Server từ cấu hình local.
@@ -102,7 +108,7 @@ Mở giao diện tại [http://localhost:3000](http://localhost:3000). Trong API
 Các lệnh thường dùng:
 
 ~~~powershell
-docker compose logs -f hr-service leave-service
+docker compose logs -f hr-service leave-service agent-service
 docker compose restart hr-service
 docker compose down
 ~~~
@@ -120,6 +126,9 @@ Lệnh down dừng container nhưng giữ volume. Chỉ dùng down -v khi chủ 
 | HR Swagger | [http://localhost:8081/swagger](http://localhost:8081/swagger) | Chỉ khi Development |
 | HR OpenAPI | [http://localhost:8081/openapi/v1.json](http://localhost:8081/openapi/v1.json) | Chỉ khi Development |
 | Leave health | [http://localhost:8082/health](http://localhost:8082/health) | Health endpoint |
+| Agent Service | [http://localhost:8083](http://localhost:8083) | Agent chat/execute API; Web proxy `/agent-api` |
+| Agent readiness | [http://localhost:8083/health/ready](http://localhost:8083/health/ready) | Health readiness endpoint |
+| Agent MCP | [http://localhost:8083/mcp](http://localhost:8083/mcp) | MCP HTTP Stateless; không dùng như API UI |
 | Leave Swagger | [http://localhost:8082/swagger](http://localhost:8082/swagger) | Chỉ khi Development |
 | Leave OpenAPI | [http://localhost:8082/openapi/v1.json](http://localhost:8082/openapi/v1.json) | Chỉ khi Development |
 | SQL Server | localhost,1433 | Kết nối từ host |
@@ -134,6 +143,7 @@ Benchmark dùng Compose project **hrbench**, tách khỏi stack local thông th�
 | Web | 13000 |
 | HR Service | 18081 |
 | Leave Service | 18082 |
+| Agent Service | 18083 | Mapped by docker-compose.loadtest.yml |
 | SQL Server | 11433 |
 | Redis | 16379 |
 
@@ -146,7 +156,7 @@ Không thay stack này bằng môi trường production. Chi tiết dựng stack
 | Chế độ | Nguồn dữ liệu | Tài khoản |
 |---|---|---|
 | Demo mode (VITE_DEMO_MODE=true) | Dữ liệu demo phía trình duyệt, lưu trong localStorage; không ghi xuống SQL Server và không xác thực JWT backend. | HR: hr@company.com; Manager: manager@company.com; Employee: employee@company.com. Mật khẩu demo: Demo123!. Chỉ dùng trong Demo mode. |
-| API mode (VITE_DEMO_MODE=false) | HR_DB/Leave_DB và HR/Leave API thật. | HR và tài khoản Manager/Employee lấy từ biến môi trường local. |
+| API mode (VITE_DEMO_MODE=false) | HR_DB/Leave_DB, HR/Leave API và Agent Service thật. | HR và tài khoản Manager/Employee lấy từ biến môi trường local; Agent cần `GEMINI_API_KEY`. |
 
 VITE_DEMO_MODE được nhúng vào bundle lúc build. Sau khi thay đổi biến này phải build lại Web:
 
@@ -157,11 +167,12 @@ docker compose up -d web
 
 ### 4.2. Luồng chính theo vai trò
 
-| Vai trò | Nghiệp vụ chính |
+| Vai trò / thành phần | Nghiệp vụ chính |
 |---|---|
 | HR | Quản lý nhân viên, phòng ban, loại nghỉ và chính sách nhân sự theo quyền được cấp. |
 | Manager | Xem đơn trong phạm vi Team và phê duyệt/từ chối đơn có thể xử lý; xem thông tin nhóm theo quyền. |
 | Employee | Xem thông tin cá nhân/số dư, tạo đơn, theo dõi trạng thái và hủy đơn Pending của chính mình. |
+| Agent widget | Tra cứu theo quyền hiện hành; chuẩn bị đề xuất create/cancel/approve/reject. Thao tác ghi chỉ chạy sau khi người dùng bấm xác nhận trên thẻ. |
 
 Backend Dynamic RBAC thực thi permission và scope Self/Team/All. React đã dùng permission/scope trong JWT cho menu, route guard và action (PR #18 đã merge vào master). `Employee.Role` và Role claim legacy vẫn được giữ cho tương thích/hiển thị, lọc/thống kê và một số nghiệp vụ legacy; không phải nguồn authorization. Không coi việc ẩn nút trên frontend là lớp bảo vệ API.
 
@@ -192,7 +203,7 @@ Quy trình thử endpoint được bảo vệ:
 3. Chọn **Authorize** trong Swagger UI và nhập Bearer token theo định dạng **Bearer <accessToken>**.
 4. Gửi thử endpoint theo permission của tài khoản.
 
-Refresh token được giữ trong HttpOnly cookie. Không ghi token, cookie, mật khẩu hoặc secret vào tài liệu/commit. OpenAPI JSON nằm tại /openapi/v1.json trên từng service khi Development.
+Refresh token được giữ trong HttpOnly cookie. Không ghi token, cookie, mật khẩu hoặc secret vào tài liệu/commit. OpenAPI JSON nằm tại /openapi/v1.json trên HR/Leave khi Development. Agent Service không có Swagger UI riêng; xem readiness tại `/health/ready` và MCP endpoint tại `/mcp`.
 
 ## 6. Chạy kiểm thử
 
@@ -209,6 +220,9 @@ if ($LASTEXITCODE -ne 0) { throw "HR Service tests failed" }
 
 dotnet test .\src\leave-service\LeaveService.slnx
 if ($LASTEXITCODE -ne 0) { throw "Leave Service tests failed" }
+
+dotnet test .\src\agent-service\AgentService.slnx
+if ($LASTEXITCODE -ne 0) { throw "Agent Service tests failed" }
 ~~~
 
 Thay placeholder SA_PASSWORD bằng mật khẩu local. Integration tests có thể tạo và xóa database kiểm thử; HR integration tests dùng Redis database 15. Chỉ dùng SQL Server/Redis riêng cho test, tuyệt đối không trỏ production. Với checkout mới, chạy restore bình thường; chỉ thêm --no-restore khi đã restore đúng dependency.
@@ -397,12 +411,23 @@ Bảng đầy đủ các lượt arrival-rate ngày 26/11 (cả lượt hợp l�
 - Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27). Chỉ HR có `roles.manage:All` ở API mode mới thấy thao tác; chỉ nhân viên active có phân loại Manager mới đủ điều kiện. UI chỉ cấp/thu hồi role Manager với đúng 7 grant allowlist: `employees.read:Self`, `employees.read:Team`, `leaves.read:Self`, `leaves.read:Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Không cấp HR, Auditor hoặc Scope All; không tự cấp; không gán chồng role đặc quyền. Nhân viên mới nhận baseline Employee trong transaction tạo hồ sơ; profile Manager không tự có quyền RBAC Manager. Thu hồi bị chặn khi còn direct reports; khi hợp lệ, UserRole và `Employee.Role` được cập nhật trong cùng transaction và ghi audit. Người dùng đã nghiệm thu runtime các luồng này trên HR Bench. CRUD Role/Permission catalog vẫn chưa có.
 - Leave request lưu policy version và quota snapshot theo yearly allocation. Policy được chọn theo ngày tạo đơn ở business timezone UTC+07; request cũ giữ snapshot đã tạo.
 - Balance dùng PolicyDays, Used và Pending; Entitled được suy ra để tránh số dư âm khi quota giảm. Chưa có bulk reconciliation cho toàn bộ nhân viên.
+- AI Agent trên nhánh `fix/agent-leave-conversation-flow` hỗ trợ 17 MCP tools: tra cứu số dư cá nhân, đơn nghỉ, chi tiết/lịch sử, thống kê đơn và nhân viên, hồ sơ nhân viên, inbox phê duyệt, ngày lễ/lịch HR và chính sách. Agent có bốn luồng ghi: đề xuất tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất và duyệt/từ chối một đơn đã xác định. Mọi luồng ghi tạo `PendingAgentAction`; chỉ nút xác nhận trên thẻ mới thực thi. Agent dùng Agent JWT audience `agent`; HR/Leave kiểm tra grants/scope hiện hành và trạng thái nghiệp vụ. Agent không có database riêng. `get_today` đã bị loại bỏ; ngày hiện tại/ngày mai/ngày mốt/tuần hiện tại được chèn vào system prompt theo UTC+07. `check_my_leave_window` chỉ dùng cho yêu cầu kiểm tra khoảng nghỉ độc lập, không phải bước bắt buộc trước khi tạo đề xuất. Danh sách đơn không hiển thị UUID; ID chỉ được giữ nội bộ để chaining tool. Chưa hỗ trợ sửa đơn và chưa có bằng chứng production deployment.
 - Access JWT xác thực stateless; thay đổi/revoke UserRole không thu hồi tức thời access token đã phát, token cũ còn hiệu lực đến expiry. Refresh token có thể bị thu hồi.
 - Readiness/liveness đã được tách qua PR #26: HR kiểm tra SQL; Leave kiểm tra SQL + HR; Redis là cache tùy chọn. HR HttpClient hiện vẫn chưa có circuit breaker/retry.
 - Chưa có bằng chứng kiểm thử triển khai từ clean environment, TLS, secret manager, backup/restore và rollback rehearsal.
 
 Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlog](planning/BACKLOG.md); không tự ghi đề xuất thành tính năng đã hoàn thành.
 
+
+## Agent Service — trạng thái code hiện tại trên nhánh feature
+
+- **Source:** nhánh `fix/agent-leave-conversation-flow`, Code revision được rà soát `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`; chưa merge vào `master`.
+- **Phạm vi:** 17 MCP tools (13 chỉ đọc, 4 đề xuất thao tác). Phạm vi ban đầu tập trung tạo đơn; cancel/approve/reject là phần mở rộng sau đó.
+- **Runtime/security:** Gemini + MCP HTTP Stateless; Human JWT chỉ tạo/thu hồi session; Agent JWT `aud=agent`, `token_use=agent` cho chat/MCP/execute. HR kiểm tra session và grants hiện hành.
+- **Vận hành:** chat limiter 12 token ban đầu + 12/phút theo employee ID, process-local; chưa có global limiter. Không gửi dữ liệu nhân viên thật qua Gemini Free Tier.
+- **Tài liệu kỹ thuật duy nhất:** [Agent design](architecture/AGENT_DESIGN.md) là nguồn chính cho tool inventory, luồng, session, authorization evidence và rủi ro.
+
+**Kiểm thử do người dùng cung cấp ngày 10/12/2026:** Agent **282/282 passed**, 0 failed/0 skipped tại SHA `b1a8a709648c0773d4fe82e7ea0d99e208055e24`; HR **245/245** và Leave **182/182 passed**, 0 failed/0 skipped, build thành công tại HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`. Web chạy trong Node 20 sau khi cập nhật `ws@8.23.0` tại commit `1740d004e06e92d818780f02d9bc524fdfdede3f`: **21 files / 138 tests passed**, `npm audit` exit code 0, TypeScript check và Vite 6.4.5 production build thành công. Tổng cộng **847/847 tests** qua bốn lượt riêng, không phải regression run cùng SHA. SHA checkout Web khi chạy không có trong terminal output. Log/TRX chưa được commit. Migration smoke test trên database mới và clean-environment deployment/end-to-end sign-off vẫn chưa được xác minh.
 
 ## 10. Đối chiếu đầu ra theo đề tài thực tập
 
@@ -492,20 +517,20 @@ Không đánh dấu checklist hoàn tất chỉ dựa trên tài liệu hoặc k
 
 Đây là bước nghiệm thu cuối đang được người triển khai thực hiện. Tất cả ô bên dưới phải được tick sau khi chạy trên máy/thư mục và database mới; kết quả cũ của `hrbench` không thay thế cho lần chạy này.
 
-### 16.1. Clone master và tạo cấu hình riêng
+### 16.1. Clone nhánh Agent và tạo cấu hình riêng
 
 ~~~powershell
 git clone https://github.com/OlYVER1337/hr-leave-management.git
 Set-Location .\hr-leave-management
-git switch master
-git pull --ff-only origin master
+git switch fix/agent-leave-conversation-flow
+git pull --ff-only origin fix/agent-leave-conversation-flow
 git rev-parse HEAD
 
 Copy-Item .env.example .env
 notepad .env
 ~~~
 
-Trong `.env`, đặt mật khẩu SQL Server và `JWT_KEY` riêng đủ mạnh. Bật `INITIAL_HR_ENABLED=true` và khai báo HR admin local. Để demo đủ ba vai trò, bật `DEMO_DATA_ENABLED=true`, đặt credentials riêng cho Manager/Employee và giữ `VITE_DEMO_MODE=false`. Không dùng mật khẩu mẫu trong môi trường thật và không commit `.env`.
+Trong `.env`, đặt mật khẩu SQL Server và `JWT_KEY` riêng đủ mạnh. Khai báo `GEMINI_API_KEY` để Agent Service khởi động; có thể dùng `GEMINI_MODEL=gemini-3.1-flash-lite` mặc định. Bật `INITIAL_HR_ENABLED=true` và khai báo HR admin local. Để demo đủ ba vai trò, bật `DEMO_DATA_ENABLED=true`, đặt credentials riêng cho Manager/Employee và giữ `VITE_DEMO_MODE=false`. Không dùng mật khẩu mẫu trong môi trường thật và không commit `.env`.
 
 ### 16.2. Dựng stack sạch
 

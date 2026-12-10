@@ -149,6 +149,7 @@ public sealed class LeaveTeamScopeControllerTests
             new Mock<IDepartmentRepository>().Object,
             new Mock<IPasswordHasher>().Object,
             new Mock<IRefreshTokenRepository>().Object,
+            new Mock<IAgentRepository>().Object,
             new Mock<IUserRoleRepository>().Object,
             TimeProvider.System,
             new Mock<IUnitOfWork>().Object);

@@ -19,6 +19,8 @@ public class HrDbContext(DbContextOptions<HrDbContext> options) : DbContext(opti
     public DbSet<PermissionScopeRule> PermissionScopeRules => Set<PermissionScopeRule>();
     public DbSet<RolePermissionScope> RolePermissionScopes => Set<RolePermissionScope>();
     public DbSet<AuthzAuditLog> AuthzAuditLogs => Set<AuthzAuditLog>();
+    public DbSet<AgentSession> AgentSessions => Set<AgentSession>();
+    public DbSet<PendingAgentAction> PendingAgentActions => Set<PendingAgentAction>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -185,6 +187,35 @@ public class HrDbContext(DbContextOptions<HrDbContext> options) : DbContext(opti
                 .HasForeignKey(x => x.ActorEmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Employee>().WithMany()
                 .HasForeignKey(x => x.TargetEmployeeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<AgentSession>(e =>
+        {
+            e.ToTable("AgentSessions");
+            e.HasKey(x => x.Sid);
+            e.Property(x => x.Sid).ValueGeneratedNever();
+            e.HasIndex(x => new { x.EmployeeId, x.ExpiresAtUtc, x.RevokedAtUtc });
+            e.HasOne(x => x.Employee).WithMany()
+                .HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PendingAgentAction>(e =>
+        {
+            e.ToTable("PendingAgentActions", table =>
+                table.HasCheckConstraint(
+                    "CK_PendingAgentActions_ActionType",
+                    "[ActionType] IN (N'LEAVE_CREATE', N'LEAVE_CANCEL', N'LEAVE_DECISION')"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.ActionType).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Payload).HasColumnType("nvarchar(max)").IsRequired();
+            e.Property(x => x.Summary).HasMaxLength(1500).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.EmployeeId, x.Status, x.ExpiresAtUtc });
+            e.HasOne<AgentSession>().WithMany()
+                .HasForeignKey(x => x.SessionSid).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Employee>().WithMany()
+                .HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

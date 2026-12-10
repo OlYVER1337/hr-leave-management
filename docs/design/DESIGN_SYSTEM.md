@@ -244,6 +244,25 @@ Avatar hiện tạo initials từ tên; kích thước small 29 px, medium 34 px
 - Forbidden: hiển thị không có quyền, không render action trái quyền.
 - Success: toast ngắn và cập nhật dữ liệu liên quan.
 
+### 6.9. Agent chat widget
+
+Agent là widget nổi ở góc dưới màn hình, không phải route riêng.
+
+| Thành phần | Hiện trạng |
+|---|---|
+| Launcher | Nút chat nổi; mở/thu nhỏ panel và báo tin nhắn chưa đọc khi panel đóng. |
+| Panel desktop | Rộng tối đa 620 px, cao tối đa 820 px; CSS giới hạn thêm theo viewport (rộng trừ 40 px, cao trừ 116 px), đặt ở góc dưới/phải. |
+| Panel mobile | Fixed layout; cách mép phải 10 px, rộng `calc(100vw - 20px)`, cao tối đa 760 px và co theo viewport. |
+| Assistant result | Kết quả có cấu trúc hiển thị trong result card viền nhẹ; tiêu đề, trường nhãn/giá trị, danh sách đơn và ghi chú được tách riêng. |
+| Balance | Bảng số dư có 5 cột: Loại nghỉ, Được cấp, Đã dùng, Đang chờ, Còn lại; bảng cuộn ngang trên màn hình nhỏ. |
+| Pending action | Thẻ viền hiển thị loại thao tác, chi tiết, thời hạn và nút xác nhận/bỏ đề xuất; unknown outcome có nút đối soát lại cùng action. |
+| Composer | Textarea gửi bằng Enter, Shift+Enter xuống dòng; mỗi message tối đa 2.000 ký tự. |
+| Demo mode | Không gọi Agent; hiển thị notice trợ lý chưa được bật. |
+
+Không hiển thị UUID, token hoặc mã nội bộ trong phần người dùng nhìn thấy. Gõ xác nhận trong hội thoại không thay thế nút xác nhận trên thẻ.
+
+
+
 ## 7. Data visualization
 
 Dashboard sử dụng Recharts:
@@ -288,3 +307,5 @@ Quy tắc:
 | Global tokens và component CSS | \`src/web/src/styles/global.css\` |
 | Role/status/type definitions | \`src/web/src/types/index.ts\` |
 | Auth context | \`src/web/src/contexts.tsx\` |
+| Agent chat widget | `src/web/src/components/AgentChatWidget.tsx`, `AgentChatWidget.css`, `AgentChatWidget.test.tsx` |
+| Agent API client | `src/web/src/services/agentService.ts` |

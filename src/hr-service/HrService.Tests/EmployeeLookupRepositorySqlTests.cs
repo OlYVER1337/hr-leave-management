@@ -118,6 +118,58 @@ public sealed class EmployeeLookupRepositorySqlTests : IClassFixture<Authorizati
         }
     }
 
+    [HrSqlFact]
+    public async Task DepartmentSummary_AggregatesOnlyVisibleEmployeesAndIncludesEmptyDepartments()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        Guid managerId;
+        string populatedDepartmentName;
+        string emptyDepartmentName;
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var populatedDepartment = new Department { Name = $"Department summary {suffix}" };
+            var emptyDepartment = new Department { Name = $"Department summary empty {suffix}" };
+            context.Departments.AddRange(populatedDepartment, emptyDepartment);
+            await context.SaveChangesAsync();
+
+            var manager = CreateEmployee(
+                Guid.NewGuid(), $"DS-M-{suffix}", $"ds-m-{suffix}@example.test",
+                Role.Manager, populatedDepartment.Id);
+            var directReport = CreateEmployee(
+                Guid.NewGuid(), $"DS-E-{suffix}", $"ds-e-{suffix}@example.test",
+                Role.Employee, populatedDepartment.Id, manager.Id);
+            context.Employees.AddRange(manager, directReport);
+            await context.SaveChangesAsync();
+
+            managerId = manager.Id;
+            populatedDepartmentName = populatedDepartment.Name;
+            emptyDepartmentName = emptyDepartment.Name;
+        }
+
+        await using var queryContext = _fixture.CreateContext();
+        var repository = new EmployeeRepository(queryContext);
+        var all = await repository.GetVisibleDepartmentSummaryAsync(
+            managerId, includeSelf: false, includeTeam: false, includeAll: true,
+            role: null, isActive: null);
+        var team = await repository.GetVisibleDepartmentSummaryAsync(
+            managerId, includeSelf: false, includeTeam: true, includeAll: false,
+            role: null, isActive: null);
+
+        var allPopulated = Assert.Single(all, item => item.DepartmentName == populatedDepartmentName);
+        Assert.Equal(2, allPopulated.EmployeeCount);
+        var teamPopulated = Assert.Single(team, item => item.DepartmentName == populatedDepartmentName);
+        Assert.Equal(1, teamPopulated.EmployeeCount);
+        Assert.Contains(all, item => item.DepartmentName == emptyDepartmentName && item.EmployeeCount == 0);
+        Assert.DoesNotContain(team, item => item.DepartmentName == emptyDepartmentName);
+
+        var teamManagers = await repository.GetVisibleDepartmentSummaryAsync(
+            managerId, includeSelf: false, includeTeam: true, includeAll: false,
+            role: Role.Manager, isActive: null);
+        var teamDepartmentWithZeroMatchingManagers = Assert.Single(teamManagers, item => item.DepartmentName == populatedDepartmentName);
+        Assert.Equal(0, teamDepartmentWithZeroMatchingManagers.EmployeeCount);
+    }
+
     private static Employee CreateEmployee(
         Guid id,
         string code,

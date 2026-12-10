@@ -73,6 +73,16 @@ public sealed class HrServiceClient(HttpClient httpClient, HrCallMetrics? metric
             "holidays",
             cancellationToken);
 
+    public Task<HrConfirmedAgentAction> GetConfirmedAgentActionAsync(
+        Guid actionId,
+        string authorization,
+        CancellationToken cancellationToken = default) =>
+        GetRequiredAsync<HrConfirmedAgentAction>(
+            $"/api/v1/agent-actions/{actionId}/idempotency",
+            authorization,
+            "confirmed agent action",
+            cancellationToken);
+
     private async Task<T> GetRequiredAsync<T>(
         string path,
         string authorization,
@@ -99,6 +109,11 @@ public sealed class HrServiceClient(HttpClient httpClient, HrCallMetrics? metric
             if (response.StatusCode == HttpStatusCode.Forbidden)
             {
                 throw new LeaveForbiddenException("The HR service denied access to the requested data.");
+            }
+
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                throw new LeaveConflictException($"The requested {resource} is not in a usable state.");
             }
 
             if (!response.IsSuccessStatusCode)

@@ -21,6 +21,10 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         [FromQuery] string? search = null,
         [FromQuery] string? status = null,
         [FromQuery] int? leaveTypeId = null,
+        [FromQuery(Name = "employeeId")] Guid? employeeIdFilter = null,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string? employeeIds = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsValidPagination(page, pageSize))
@@ -32,6 +36,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
                 Detail = "Both page and pageSize are required. page must be at least 1 and pageSize must be between 1 and 100."
             });
         }
+
+        if (!TryParseEmployeeIds(employeeIds, out var employeeIdFilters))
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = "Invalid employee IDs", Detail = "employeeIds must contain at most 100 comma-separated GUID values." });
 
         var employeeId = GetCurrentEmployeeId();
         if (!employeeId.HasValue)
@@ -51,7 +58,11 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             search,
             status,
             leaveTypeId,
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilter,
+            from,
+            to,
+            employeeIdFilters);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
     }
@@ -77,6 +88,23 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             to,
             cancellationToken);
         return Ok(requests);
+    }
+
+    [HttpPost("check-window")]
+    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    public async Task<ActionResult<LeaveWindowCheckResponse>> CheckWindow(
+        [FromBody] LeaveWindowCheckRequest request,
+        CancellationToken cancellationToken)
+    {
+        var employeeId = GetCurrentEmployeeId();
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
+            return Unauthorized();
+
+        var access = LeaveAccess.FromClaims(User);
+        var result = await leaveRequestService.CheckWindowAsync(
+            employeeId.Value, authorization, access, request, cancellationToken);
+        return Ok(result);
     }
 
     [HttpGet("{id:guid}")]
@@ -133,6 +161,22 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         return Ok(paged.Items);
     }
 
+    [HttpPost("validate")]
+    [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
+    public async Task<ActionResult<LeaveRequestValidationResponse>> Validate(
+        [FromBody] CreateLeaveRequest request,
+        CancellationToken cancellationToken)
+    {
+        var employeeId = GetCurrentEmployeeId();
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!employeeId.HasValue || string.IsNullOrWhiteSpace(authorization))
+            return Unauthorized();
+
+        var result = await leaveRequestService.ValidateAsync(
+            employeeId.Value, authorization, request, cancellationToken);
+        return Ok(result);
+    }
+
     [HttpPost]
     [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
     public async Task<ActionResult<LeaveRequestResponse>> Create(
@@ -146,10 +190,28 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             return Unauthorized();
         }
 
+        Guid? clientRequestId = null;
+        if (User.FindFirstValue("token_use") == "agent")
+        {
+            if (!Guid.TryParse(Request.Headers["Idempotency-Key"], out var idempotencyKey) ||
+                idempotencyKey == Guid.Empty)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Idempotency key required",
+                    Detail = "Agent requests require an Idempotency-Key GUID."
+                });
+            }
+
+            clientRequestId = idempotencyKey;
+        }
+
         var created = await leaveRequestService.CreateAsync(
             employeeId.Value,
             authorization,
             request,
+            clientRequestId,
             cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
@@ -160,6 +222,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,
         [FromQuery] string? search = null,
+        [FromQuery] string? employeeIds = null,
         CancellationToken cancellationToken = default)
     {
         if (!IsValidPagination(page, pageSize))
@@ -171,6 +234,9 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
                 Detail = "Both page and pageSize are required. page must be at least 1 and pageSize must be between 1 and 100."
             });
         }
+
+        if (!TryParseEmployeeIds(employeeIds, out var employeeIdFilters))
+            return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = "Invalid employee IDs", Detail = "employeeIds must contain at most 100 comma-separated GUID values." });
 
         var actorId = GetCurrentEmployeeId();
         var authorization = Request.Headers.Authorization.ToString();
@@ -186,7 +252,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             page!.Value,
             pageSize!.Value,
             search,
-            cancellationToken);
+            cancellationToken,
+            employeeIdFilters);
         Response.Headers["X-Total-Count"] = paged.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Ok(paged.Items);
     }
@@ -194,7 +261,10 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     [Authorize(Policy = LeavePermissionPolicies.LeavesSummary)]
     [HttpGet("summary")]
     public async Task<ActionResult<LeaveRequestSummaryResponse>> GetSummary(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string? status = null)
     {
         var actorId = GetCurrentEmployeeId();
         var authorization = Request.Headers.Authorization.ToString();
@@ -205,7 +275,10 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
             actorId.Value,
             authorization,
             LeaveAccess.FromClaims(User),
-            cancellationToken);
+            cancellationToken,
+            from,
+            to,
+            status);
         return Ok(summary);
     }
 
@@ -286,6 +359,31 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     private static bool IsValidPagination(int? page, int? pageSize) =>
         page.HasValue && page.Value >= 1 &&
         pageSize.HasValue && pageSize.Value is >= 1 and <= 100;
+
+    private static bool TryParseEmployeeIds(
+        string? value,
+        out IReadOnlyCollection<Guid>? employeeIds)
+    {
+        // Missing employeeIds means no employee filter; an empty collection would match no rows.
+        employeeIds = null;
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        var parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length is 0 or > 100)
+            return false;
+
+        var parsed = new List<Guid>(parts.Length);
+        foreach (var part in parts)
+        {
+            if (!Guid.TryParse(part, out var id) || id == Guid.Empty)
+                return false;
+            parsed.Add(id);
+        }
+
+        employeeIds = parsed.Distinct().ToArray();
+        return true;
+    }
 
     private Guid? GetCurrentEmployeeId()
     {

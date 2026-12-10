@@ -11,6 +11,14 @@ public interface ILeaveRequestRepository
         LeaveRequestHistory history,
         CancellationToken cancellationToken = default);
 
+    Task ValidateCreateAsync(
+        Guid employeeId,
+        int leaveTypeId,
+        DateOnly startDate,
+        DateOnly endDate,
+        IReadOnlyList<AnnualLeaveAllocation> allocations,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListByEmployeeAsync(Guid employeeId, CancellationToken cancellationToken = default);
 
@@ -36,11 +44,23 @@ public interface ILeaveRequestRepository
         IReadOnlyCollection<Guid> teamEmployeeIds,
         CancellationToken cancellationToken = default);
 
-    Task<(int Pending, int Approved, int Total)> GetSummaryAsync(
+    Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetSummaryAsync(
         Guid employeeId,
         LeaveAccess access,
         IReadOnlyCollection<Guid> teamEmployeeIds,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null);
+
+    Task<(int Pending, int Approved, int Rejected, int Cancelled, int Total)> GetEmployeeCountsAsync(
+        Guid employeeId,
+        LeaveAccess access,
+        IReadOnlyCollection<Guid> teamEmployeeIds,
+        CancellationToken cancellationToken = default,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        LeaveRequestStatus? status = null);
 
     Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListPendingAsync(CancellationToken cancellationToken = default);
@@ -76,7 +96,9 @@ public interface ILeaveRequestRepository
             string? search,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            Guid? employeeIdFilter = null,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null);
 
     Task<(IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)> Items, int TotalCount)>
         ListPendingPageAsync(
@@ -85,7 +107,8 @@ public interface ILeaveRequestRepository
             string? search,
             int page,
             int pageSize,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            IReadOnlyCollection<Guid>? employeeIdFilters = null);
 
     Task<IReadOnlyList<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>>
         ListPendingByEmployeesAsync(
@@ -114,6 +137,11 @@ public interface ILeaveRequestRepository
         IReadOnlyList<LeaveBalanceEntitlement>? currentPolicyDays = null);
 
     Task<IReadOnlyList<LeaveBalance>> ListBalancesAsync(
+        Guid employeeId,
+        int year,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<LeaveBalanceUsage>> ListBalanceUsageAsync(
         Guid employeeId,
         int year,
         CancellationToken cancellationToken = default);
@@ -164,4 +192,8 @@ public interface ILeaveHrClient
         string authorization,
         CancellationToken cancellationToken = default);
 
+    Task<HrConfirmedAgentAction> GetConfirmedAgentActionAsync(
+        Guid actionId,
+        string authorization,
+        CancellationToken cancellationToken = default);
 }

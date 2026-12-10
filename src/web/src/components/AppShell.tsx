@@ -9,6 +9,7 @@ import { useAuth } from '../contexts';
 import { DEMO_MODE } from '../services/config';
 import { getApiErrorMessage } from '../services/apiClient';
 import { Avatar } from './ui';
+import { AgentChatWidget } from './AgentChatWidget';
 import { BUSINESS_TIME_ZONE } from '../utils/businessTime';
 import { hasAnyPermission, hasApprovalAccess, hasPermission, type PermissionRequirement } from '../utils/authorization';
 
@@ -126,6 +127,7 @@ export function AppShell() {
         </main>
         <footer className="app-footer"><span>Bộ công cụ nhân sự Peopleflow</span><span>An toàn · Lấy con người làm trung tâm · Dành cho đội nhóm</span></footer>
       </div>
+      <AgentChatWidget />
     </div>
   );
 }

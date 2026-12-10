@@ -336,7 +336,7 @@ công trực tiếp. Trang chỉ có quyền đọc, không có thao tác quản
     │ Avatar + Email     │ EMP-...    │ Kỹ thuật │ Employee│ Date       │ Active  │ [View]
     └────────────────────┴────────────┴──────────┴─────────┴────────────┴─────────┘
 
-- API mode gọi `GET /api/v1/employees` với query `directReportsOnly=true`; backend xác định caller từ JWT, không nhận `managerId` do client gửi. Trang giao diện `/my-team` vẫn giữ nguyên, nhưng không còn endpoint riêng `GET /api/v1/me/team`; route API cũ đã bị gỡ khỏi controller/runtime/OpenAPI trên nhánh `feature/consolidate-employees-team-api`.
+- API mode gọi `GET /api/v1/employees` với query `directReportsOnly=true`; backend xác định caller từ JWT, không nhận `managerId` do client gửi. Trang giao diện `/my-team` vẫn giữ nguyên. Sau PR #19 đã merge, endpoint API cũ `GET /api/v1/me/team` đã bị gỡ khỏi controller/runtime/OpenAPI và không còn hoạt động.
 - Chỉ trả direct reports đang hoạt động; bộ lọc yêu cầu `employees.read:Team`, dùng pagination (page/pageSize từ 1–100) và trả tổng số qua X-Total-Count.
 - Search ở server theo họ tên, email, mã nhân viên và phòng ban; các filter/sort dùng chung với danh sách nhân viên; UI sử dụng server pagination và có loading/error/empty states.
 - Nút “Xem hồ sơ” mở modal read-only: họ tên, mã, email, vai trò, phòng ban,
@@ -477,6 +477,40 @@ không cho tạo phiên bản hồi tố hoặc đặt hiệu lực ở sai năm
 - Demo mode intentionally does not persist password change and returns explanatory error.
 - API mode calls HR PUT /api/v1/me/password.
 
+### 4.12. Trợ lý nhân sự — floating Agent chat
+
+Widget xuất hiện dưới dạng nút nổi ở góc dưới màn hình trong API mode; không có route riêng.
+
+    ┌───────────────────────────────────────────────┐
+    │ Trợ lý nhân sự                         [Thu nhỏ]│
+    ├───────────────────────────────────────────────┤
+    │ Xin chào, tôi có thể hỗ trợ gì?                │
+    │ Tra cứu số dư, đơn nghỉ, nhân viên và lịch HR  │
+    ├───────────────────────────────────────────────┤
+    │                                               │
+    │  [Tin nhắn người dùng]                         │
+    │  ┌─────────────────────────────────────────┐  │
+    │  │ Kết quả tra cứu / Số dư phép năm        │  │
+    │  │ Loại nghỉ | Được cấp | Đã dùng ...      │  │
+    │  └─────────────────────────────────────────┘  │
+    │                                               │
+    │  ┌─────────────────────────────────────────┐  │
+    │  │ Đề xuất thao tác                         │  │
+    │  │ Chi tiết / thời hạn                      │  │
+    │  │ [Xác nhận] [Bỏ đề xuất]                  │  │
+    │  └─────────────────────────────────────────┘  │
+    ├───────────────────────────────────────────────┤
+    │ [Tin nhắn cho trợ lý...]               [Gửi]  │
+    └───────────────────────────────────────────────┘
+
+- Desktop: panel tối đa 620 × 820 px; CSS giới hạn theo viewport. Mobile (≤600 px): fixed panel rộng viewport trừ 20 px, cao tối đa 760 px.
+- Result card hiển thị tiêu đề, các trường, danh sách đơn và lịch sử. Balance table có Loại nghỉ, Được cấp, Đã dùng, Đang chờ, Còn lại; cho cuộn ngang trên mobile.
+- Pending action card hiển thị dữ liệu được chuẩn bị, thời hạn và nút xác nhận/bỏ đề xuất. Khi kết quả execution chưa rõ, hiển thị thao tác đối soát lại trên cùng thẻ.
+- Enter gửi; Shift+Enter xuống dòng; message tối đa 2.000 ký tự.
+- Demo mode chỉ hiện thông báo Agent chưa được bật; không gọi Agent API.
+
+
+
 ## 5. Luồng nghiệp vụ chính
 
 ### 5.1. Gửi đơn nghỉ
@@ -529,6 +563,10 @@ Employee mở My Leaves → action chỉ hiển thị với request Pending củ
 | Approval summary | Leave LeaveRequestsController | GET /api/v1/leave-requests/summary |
 | Approve/reject | Leave LeaveRequestsController | PATCH /{id}/decision |
 | My balance | Leave LeaveBalancesController | GET và POST /api/v1/leave-balances/mine?year= đều đồng bộ PolicyDays hiện hành từ HR; Entitled = max(PolicyDays, Used + Pending) |
+| Agent session | HR AgentSessionsController | POST /api/v1/agent-sessions; GET /current; POST /revoke |
+| Agent chat | AgentService.Api | POST /api/v1/agent/chat qua Nginx `/agent-api` |
+| Agent confirm/cancel | HR PendingAgentActionsController | POST /api/v1/agent-actions/{id}/confirm và /cancel |
+| Agent execute | AgentService.Api | POST /api/v1/agent-actions/{id}/execute; claim/execute theo cùng action ID |
 
 Endpoints are relative to each service's API base URL.
 
@@ -553,6 +591,15 @@ Endpoints are relative to each service's API base URL.
 | P2 | Text “nhóm/tổ chức” không luôn khớp scope API | Dùng mô tả theo role/scope |
 
 ## 8. Acceptance checklist
+
+### Agent widget
+- [ ] Chỉ bật trong API mode; Demo mode hiển thị thông báo chưa kết nối.
+- [ ] Số dư thể hiện đủ số được cấp, đã dùng, đang chờ và còn lại.
+- [ ] Nhiều đơn nghỉ hiển thị thành các mục riêng; chi tiết và history tách dòng.
+- [ ] Tạo/hủy/duyệt/từ chối chỉ chạy sau khi bấm nút trên đúng thẻ đề xuất.
+- [ ] Timeout không rõ kết quả cho phép đối soát cùng action, không tạo đề xuất mới.
+
+
 
 ### Global
 - [ ] Navigation được lọc theo permission/scope hiệu lực trong JWT và khớp điều kiện route guard.
@@ -589,6 +636,11 @@ Endpoints are relative to each service's API base URL.
 | src/web/src/pages/*.tsx | Screen UI và interaction |
 | src/web/src/services/hrService.ts | HR frontend API calls |
 | src/web/src/services/leaveService.ts | Leave frontend API calls |
+| src/web/src/components/AgentChatWidget.tsx | Floating Agent chat, result cards, pending action cards |
+| src/web/src/services/agentService.ts | Session, chat, confirm/cancel và execute API calls |
+| src/agent-service/AgentService.Api | Agent Loop, MCP tools và execution |
+| src/hr-service/HrService.Api/Controllers/AgentSessionsController.cs | Agent session lifecycle |
+| src/hr-service/HrService.Api/Controllers/PendingAgentActionsController.cs | Pending action lifecycle |
 | src/web/src/services/mockStore.ts | Demo seed và localStorage |
 | src/web/src/services/config.ts | Demo/API mode và API base URLs |
 | src/hr-service/HrService.Api/Controllers | HR endpoint và role authorization |

@@ -353,6 +353,24 @@ public sealed class ApiIntegrationTests
         Assert.DoesNotContain("refreshToken", body, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Logout_RevokesAgentSessionsForAuthenticatedEmployee()
+    {
+        var employeeId = Guid.NewGuid();
+        var agentRepository = new Mock<IAgentRepository>();
+        using var host = await CreateHostAsync(agentRepository: agentRepository);
+        using var client = host.GetTestClient();
+        AddPermissionHeaders(client, employeeId, "[]");
+
+        var response = await client.PostAsync("/api/v1/auth/logout", content: null);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            employeeId,
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static void AddPermissionHeaders(
         HttpClient client,
         Guid employeeId,
@@ -368,12 +386,14 @@ public sealed class ApiIntegrationTests
         Mock<IPasswordHasher>? passwordHasher = null,
         Mock<IRefreshTokenRepository>? refreshTokenRepository = null,
         Mock<IUnitOfWork>? unitOfWork = null,
-        Mock<IJwtTokenGenerator>? tokenGenerator = null)
+        Mock<IJwtTokenGenerator>? tokenGenerator = null,
+        Mock<IAgentRepository>? agentRepository = null)
     {
         employeeRepository ??= new Mock<IEmployeeRepository>();
         var departmentRepository = new Mock<IDepartmentRepository>();
         var leaveCatalogRepository = new Mock<ILeaveCatalogRepository>();
         var authorizationRepository = new Mock<IAuthorizationRepository>();
+        agentRepository ??= new Mock<IAgentRepository>();
         var userRoleRepository = new Mock<IUserRoleRepository>();
         authorizationRepository
             .Setup(repository => repository.GetEffectivePermissionScopesAsync(
@@ -383,6 +403,12 @@ public sealed class ApiIntegrationTests
             .ReturnsAsync([]);
         var cache = new Mock<ILeaveCatalogCache>();
         unitOfWork ??= new Mock<IUnitOfWork>();
+        unitOfWork
+            .Setup(work => work.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>(
+                (operation, ct) => operation(ct));
         passwordHasher ??= new Mock<IPasswordHasher>();
         refreshTokenRepository ??= new Mock<IRefreshTokenRepository>();
         tokenGenerator ??= new Mock<IJwtTokenGenerator>();
@@ -411,10 +437,13 @@ public sealed class ApiIntegrationTests
                     services.AddScoped<LeaveCatalogService>();
                     services.AddScoped<HrService.Application.Services.AuthorizationService>();
                     services.AddScoped<HrService.Application.Services.AuthenticationService>();
+                    services.AddScoped<AgentSessionService>();
                     services.AddSingleton<IEmployeeRepository>(employeeRepository.Object);
                     services.AddSingleton<IDepartmentRepository>(departmentRepository.Object);
                     services.AddSingleton<ILeaveCatalogRepository>(leaveCatalogRepository.Object);
                     services.AddSingleton<IAuthorizationRepository>(authorizationRepository.Object);
+                    services.AddSingleton<IAgentRepository>(agentRepository.Object);
+                    services.AddSingleton(new HrService.Application.Dtos.AgentOptions());
                     services.AddSingleton<IUserRoleRepository>(userRoleRepository.Object);
                     services.AddSingleton<ILeaveCatalogCache>(cache.Object);
                     services.AddSingleton<IUnitOfWork>(unitOfWork.Object);

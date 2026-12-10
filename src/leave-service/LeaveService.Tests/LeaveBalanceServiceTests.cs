@@ -10,6 +10,92 @@ namespace LeaveService.Tests;
 
 public sealed class LeaveBalanceServiceTests
 {
+    [Fact]
+    public async Task GetMineWithMissingPoliciesAsync_UsesCurrentPolicyWithoutWritingBalances()
+    {
+        var employeeId = Guid.NewGuid();
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetLeaveCatalogAsync(
+                2027, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrLeaveCatalog(
+                [new HrLeaveType(1, "ANNUAL", "Annual", true, true, true)],
+                [new HrLeavePolicy(11, 1, "ANNUAL", "Annual", 2027, 15m, new DateOnly(2027, 1, 1))]));
+        repository.Setup(item => item.ListBalancesAsync(
+                employeeId,
+                2027,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalance>)[new LeaveBalance
+            {
+                EmployeeId = employeeId,
+                LeaveTypeId = 1,
+                Year = 2027,
+                PolicyDays = 12m,
+                // Legacy denormalized counters may be stale; request allocations are authoritative.
+                Used = 0m,
+                Pending = 0m
+            }]);
+        repository.Setup(item => item.ListBalanceUsageAsync(
+                employeeId,
+                2027,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalanceUsage>)
+            [
+                new LeaveBalanceUsage(1, Used: 2m, Pending: 3m)
+            ]);
+        var service = new LeaveBalanceService(repository.Object, hrClient.Object, TimeProvider.System);
+
+        var result = await service.GetMineWithMissingPoliciesAsync(employeeId, 2027, "Bearer token");
+
+        Assert.Equal(new LeaveBalanceResponse(1, 2027, 15m, 2m, 3m, 10m, 15m), Assert.Single(result.Balances));
+        Assert.Empty(result.MissingPolicyLeaveTypes);
+        repository.Verify(item => item.ListBalancesAsync(
+            employeeId,
+            2027,
+            It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.ListBalanceUsageAsync(
+            employeeId,
+            2027,
+            It.IsAny<CancellationToken>()), Times.Once);
+        repository.Verify(item => item.SynchronizeBalancesAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<IReadOnlyList<LeaveBalanceEntitlement>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        hrClient.Verify(item => item.GetLeaveCatalogAsync(
+            2027, "Bearer token", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMineWithMissingPoliciesAsync_ReturnsPolicyBalanceForEmployeeWithoutStoredRow()
+    {
+        var employeeId = Guid.NewGuid();
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetLeaveCatalogAsync(
+                2027, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrLeaveCatalog(
+                [new HrLeaveType(1, "ANNUAL", "Annual", true, true, true)],
+                [new HrLeavePolicy(11, 1, "ANNUAL", "Annual", 2027, 15m, new DateOnly(2027, 1, 1))]));
+        repository.Setup(item => item.ListBalancesAsync(
+                employeeId,
+                2027,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalance>)[]);
+        var service = new LeaveBalanceService(repository.Object, hrClient.Object, TimeProvider.System);
+
+        var result = await service.GetMineWithMissingPoliciesAsync(employeeId, 2027, "Bearer token");
+
+        Assert.Equal(
+            new LeaveBalanceResponse(1, 2027, 15m, 0m, 0m, 15m, 15m),
+            Assert.Single(result.Balances));
+        repository.Verify(item => item.SynchronizeBalancesAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<int>(),
+            It.IsAny<IReadOnlyList<LeaveBalanceEntitlement>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // Chỉ ANNUAL vừa active vừa trừ quota; SICK inactive và UNPAID không trừ quota nên không được tạo balance.
     [Fact]
     public async Task SynchronizeMineAsync_CreatesEntitlementsForActiveDeductingTypesOnly()
@@ -273,6 +359,45 @@ public sealed class LeaveBalanceServiceTests
 
         repository.VerifyNoOtherCalls();
         hrClient.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetMineWithMissingPoliciesAsync_ReconcilesUsageFromApprovedAndPendingRequests()
+    {
+        var employeeId = Guid.NewGuid();
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        hrClient.Setup(item => item.GetLeaveCatalogAsync(
+                2026, "Bearer token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrLeaveCatalog(
+                [
+                    new HrLeaveType(1, "ANNUAL", "Annual", true, true, true),
+                    new HrLeaveType(2, "SICK", "Sick", true, true, true)
+                ],
+                [
+                    new HrLeavePolicy(11, 1, "ANNUAL", "Annual", 2026, 12m, new DateOnly(2026, 1, 1)),
+                    new HrLeavePolicy(12, 2, "SICK", "Sick", 2026, 10m, new DateOnly(2026, 1, 1))
+                ]));
+        repository.Setup(item => item.ListBalancesAsync(
+                employeeId, 2026, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalance>)[]);
+        repository.Setup(item => item.ListBalanceUsageAsync(
+                employeeId, 2026, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<LeaveBalanceUsage>)
+            [
+                new LeaveBalanceUsage(1, Used: 7m, Pending: 2m),
+                new LeaveBalanceUsage(2, Used: 0m, Pending: 2m)
+            ]);
+        var service = new LeaveBalanceService(repository.Object, hrClient.Object, TimeProvider.System);
+
+        var result = await service.GetMineWithMissingPoliciesAsync(employeeId, 2026, "Bearer token");
+
+        Assert.Contains(result.Balances,
+            item => item.LeaveTypeId == 1 &&
+                    item.Used == 7m && item.Pending == 2m && item.Available == 3m);
+        Assert.Contains(result.Balances,
+            item => item.LeaveTypeId == 2 &&
+                    item.Used == 0m && item.Pending == 2m && item.Available == 8m);
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider

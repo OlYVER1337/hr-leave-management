@@ -2,18 +2,25 @@ flowchart TB
   U["Trình duyệt<br/>Employee / Manager / HR"] -->|"HTTP(S)"| W["React + TypeScript<br/>Nginx :3000"]
   W -->|"/hr-api/*"| HR["HR Service :8081<br/>Authentication · Employees · Departments<br/>Dynamic RBAC · Leave Catalog/Policy"]
   W -->|"/leave-api/*"| LV["Leave Service :8082<br/>Leave Requests · Balances · Calendar<br/>Approval · History"]
-  HR -->|"Phát JWT: authz_v + perm<br/>Refresh cookie HttpOnly"| W
-  LV -->|"Xác thực JWT cục bộ<br/>cùng issuer/audience/signing key"| LV
+  W -->|"/agent-api/*"| AG["Agent Service :8083<br/>Gemini Agent Loop · MCP client/server<br/>18 HR/Leave tools · Execute"]
+  W -->|"POST /api/v1/agent-sessions<br/>Human JWT"| HR
+  HR -->|"Agent JWT: aud=agent<br/>token_use · sid · perm"| W
+  AG -->|"Gemini Developer API<br/>Google GenAI / IChatClient"| LLM["Gemini<br/>Model qua GEMINI_MODEL"]
+  AG -->|"MCP HTTP Stateless<br/>/mcp · forward Bearer token"| MCP["MCP server<br/>host cùng Agent Service"]
+  AG -->|"REST + Bearer Agent JWT<br/>session/action/HR lookup"| HR
+  AG -->|"REST + Bearer Agent JWT<br/>query/validate/create/cancel/decision"| LV
+  HR -->|"Phát Human JWT<br/>authz_v + perm · refresh cookie"| W
+  LV -->|"Xác thực JWT cục bộ<br/>theo issuer/audience/key và scope"| LV
   LV -->|"REST + Bearer token<br/>timeout 5 giây"| HR
-  HR -->|"HR-owned persistence"| HRDB[("HR_DB<br/>Employees · Departments · RefreshTokens<br/>Roles · Permissions · UserRoles<br/>RolePermissions · Scope Rules · Audit<br/>LeaveTypes · LeavePolicies · Holidays")]
+  HR -->|"HR-owned persistence"| HRDB[("HR_DB<br/>Employees · Departments · RefreshTokens<br/>Roles · Permissions · UserRoles · Scope Rules<br/>LeaveTypes · LeavePolicies · Holidays<br/>AgentSessions · PendingAgentActions")]
   LV -->|"Leave-owned persistence"| LVDB[("Leave_DB<br/>LeaveRequests · LeaveBalances<br/>YearAllocations · RequestHistories")]
   HR <-->|"Cache-aside catalog<br/>TTL mặc định 30 phút"| R[("Redis<br/>Leave types · Policies · Holidays")]
   LV -.->|"authoritative=true<br/>bypass Redis cho nghiệp vụ"| HR
-  HR -.->|"GET /api/v1/leave-policy-usage/{id}<br/>đếm allocation tham chiếu trước khi xóa policy"| LV
-  subgraph SQL["SQL Server — hai database độc lập"]
+  HR -.->|"GET leave-policy-usage/{id}<br/>kiểm tra allocation trước khi xóa policy"| LV
+  subgraph SQL["SQL Server — hai database nghiệp vụ độc lập"]
     HRDB
     LVDB
   end
-  N["Không có API Gateway riêng<br/>Nginx chỉ proxy theo path"] -.-> W
-  X["Không có cross-database FK<br/>Leave lưu HR IDs dạng scalar reference"] -.-> LV
-  Y["Access JWT stateless<br/>Role claim legacy chỉ hỗ trợ UI"] -.-> HR
+  N["Không có API Gateway riêng<br/>Nginx proxy theo path tới ba backend"] -.-> W
+  X["Agent không sở hữu database riêng<br/>MCP Stateless; LLM không nhận token"] -.-> AG
+  Y["Không có cross-database FK<br/>Leave lưu HR IDs dạng scalar reference"] -.-> LV

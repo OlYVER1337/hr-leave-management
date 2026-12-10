@@ -2,9 +2,9 @@
 
 ## 1. Phạm vi và runtime
 
-Hệ thống gồm React + TypeScript + Nginx, hai ASP.NET Core/.NET 10 service, SQL Server với hai database tách quyền sở hữu và Redis làm cache best-effort cho HR catalog.
+Hệ thống gồm React + TypeScript + Nginx, ba ASP.NET Core/.NET 10 service (HR, Leave, Agent), SQL Server với hai database tách quyền sở hữu và Redis làm cache best-effort cho HR catalog.
 
-Không có API Gateway riêng. Nginx trong Web container proxy /hr-api/* tới HR Service và /leave-api/* tới Leave Service. Hai backend cũng được expose qua host port để local development/test.
+Không có API Gateway riêng. Nginx trong Web container proxy /hr-api/* tới HR Service, /leave-api/* tới Leave Service và /agent-api/* tới Agent Service. Các backend được expose qua host port để local development/test. Agent dùng Gemini API và MCP Stateless; không có database Agent riêng.
 
 Sơ đồ source:
 - API architecture: diagrams/mermaid/api-architecture.mmd
@@ -23,13 +23,16 @@ Mermaid là source chỉnh sửa. PNG/SVG chỉ được coi là bản xuất đ
 
 | Thành phần | Nguồn dữ liệu sở hữu | Trách nhiệm |
 |---|---|---|
-| React Web + Nginx | UI state/session | Màn hình, điều hướng, gọi API; proxy route tới hai service |
+| React Web + Nginx | UI state/session | Màn hình, điều hướng, gọi API; proxy route tới HR, Leave và Agent |
 | HR Service | HR_DB | Authentication, refresh token, employee, department, reporting line, Roles/Permissions/UserRoles, leave types/policies/holidays |
 | Leave Service | Leave_DB | Leave requests, balances, yearly allocations, request history, calendar và approval inbox |
+| Agent Service | Không sở hữu database riêng | Gemini Agent Loop, MCP Stateless tools, Agent chat/execute; gọi HR/Leave qua HTTP và dùng Agent JWT do HR cấp |
 | SQL Server | HR_DB, Leave_DB | Durable source of truth; mỗi service chỉ migrate/query database của mình |
 | Redis | Cache HR catalog | Cache-aside cho leave types, policies, holidays; không phải nguồn quyết định nghiệp vụ |
 
 Leave_DB lưu HR IDs như scalar references; không có cross-database foreign keys. Leave Service không dùng EF context hoặc connection tới HR_DB. Employee, Manager, leave type, policy và holiday data được lấy qua HR REST API.
+
+Agent Service không đọc/ghi SQL trực tiếp. HR_DB sở hữu AgentSessions và PendingAgentActions; Leave_DB tiếp tục sở hữu số dư, đơn nghỉ, allocations và history. Agent dùng Gemini qua Google.GenAI/Microsoft.Extensions.AI và host MCP server HTTP Stateless tại /mcp. Chi tiết 17 MCP tools hiện tại và quy trình xác nhận xem AGENT_DESIGN.md.
 
 ## 3. Dynamic Authorization V1
 
@@ -50,7 +53,7 @@ Các scope đang được thực thi trong API là Self, Team và All. Departmen
 
 `Frontend permission-driven` đã được merge vào `master` qua PR #18 (merge commit `d69156aa8990e2d92d21ad0dac1f9e0a7e1d2c5e`). `authorization.ts` đọc claim `authz_v=1` và `perm`, hợp nhất grant trùng permission, chỉ nhận scope `Self/Team/All`, và fail closed khi claim/token không hợp lệ. `App.tsx` bảo vệ route; `AppShell.tsx` lọc menu; các trang ẩn từng action theo permission/scope. Login, restore session và refresh đều dựng/cập nhật permission trong AuthContext. Route/menu phê duyệt yêu cầu đồng thời `leaves.decide` và `leaves.read` với phạm vi tương thích vì inbox và trang chi tiết dùng hai policy backend khác nhau. Legacy Role chỉ còn cho nhãn hiển thị/tương thích; không quyết định menu, route hoặc action. Browser không xác thực chữ ký JWT; API backend vẫn là enforcement cuối cùng. Chưa có UI quản trị UserRole assignment hoặc CRUD Role/Permission catalog.
 
-Trên nhánh `feature/consolidate-employees-team-api`, trang `/my-team` vẫn được giữ làm màn hình Manager read-only nhưng dùng chung `GET /api/v1/employees?directReportsOnly=true` với trang nhân viên. Backend lấy actor ID từ JWT, bắt buộc `employees.read:Team` cho filter direct reports, chỉ trả direct report active theo `ManagerId` hiện tại và dùng chung search/filter/sort/pagination. Endpoint cũ `GET /api/v1/me/team` đã bị loại khỏi controller/runtime/OpenAPI; thay đổi hợp nhất API chưa merge vào `master`.
+Sau PR #19 (đã merge vào `master`), trang `/my-team` vẫn được giữ làm màn hình Manager read-only nhưng dùng chung `GET /api/v1/employees?directReportsOnly=true` với trang nhân viên. Backend lấy actor ID từ JWT, bắt buộc `employees.read:Team` cho filter direct reports, chỉ trả direct report active theo `ManagerId` hiện tại và dùng chung search/filter/sort/pagination. Endpoint cũ `GET /api/v1/me/team` đã bị loại khỏi controller/runtime/OpenAPI và không còn là route API hoạt động.
 
 ## 4. Luồng đăng nhập và refresh
 
@@ -140,8 +143,10 @@ Leave Service gọi HR với `authoritative=true` khi lấy leave types/policies
 - Redis lỗi: HR catalog đọc fallback về SQL; Redis chỉ best-effort.
 - SQL startup: HR áp dụng migrations, seed Initial HR/Demo nếu bật và Authorization baseline; có retry transient SQL khi khởi tạo. Leave áp dụng migrations lúc startup.
 - Exception middleware trả Problem Details đã sanitize.
-- /health hiện map generic ASP.NET health checks; chưa tách liveness/readiness hoặc health check cụ thể cho database/Redis.
-- OpenAPI/Swagger chỉ bật ở Development.
+- HR/Leave expose `/health` dạng generic health checks; chưa có liveness/readiness hoặc health check riêng cho database/Redis. Agent expose `GET /health/ready` để Web/Compose kiểm tra readiness.
+- Agent chat có token-bucket rate limit theo employee ID: 12 token ban đầu, bổ sung 12 token/phút; limiter process-local.
+- Agent Service gọi HR/Leave qua HTTP với timeout cấu hình riêng; LLM được gọi qua Gemini Developer API. Lỗi LLM/MCP/downstream được phân loại và không được chuyển thành kết quả nghiệp vụ thành công.
+- OpenAPI/Swagger HR/Leave chỉ bật ở Development; Agent Service hiện expose health readiness và MCP/chat endpoints, không có Swagger UI riêng.
 
 ## 9. Business rules về năm và timezone
 
@@ -151,7 +156,7 @@ Leave Request validation, default year của Leave Balance và business date/yea
 
 ## 10. Giới hạn và non-goals V1
 
-Chưa có API Gateway riêng, message broker, outbox, asynchronous authorization read model, balance reconciliation worker, report/export backend, notification delivery, Role/Permission catalog CRUD, UI quản trị UserRole assignment hoặc readiness/liveness endpoints riêng. History được trả trong API chi tiết đơn; chưa có route history riêng.
+Chưa có API Gateway riêng, message broker, outbox, asynchronous authorization read model, balance reconciliation worker, report/export backend, notification delivery, Role/Permission catalog CRUD hoặc UI quản trị UserRole assignment. HR/Leave chưa tách liveness/readiness; Agent có readiness endpoint riêng tại `/health/ready`. History được trả trong API chi tiết đơn; chưa có route history riêng.
 
 Root Compose hiện phục vụ local/demo/benchmark; không phải production hardening. Trước production cần secret management, TLS, network restrictions, backups/restore, observability và quy trình migration/rollback.
 
@@ -160,6 +165,7 @@ Root Compose hiện phục vụ local/demo/benchmark; không phải production h
 - Dynamic Authorization detail: AUTHORIZATION_DESIGN.md
 - Database design: DATABASE_DESIGN.md
 - API reference: ../API_REFERENCE.md
+- Agent design: AGENT_DESIGN.md
 - Future backlog: ../planning/BACKLOG.md
 - Validation/benchmark: ../testing/dynamic-authorization-validation.md
 

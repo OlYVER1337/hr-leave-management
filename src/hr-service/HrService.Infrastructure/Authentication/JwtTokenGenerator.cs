@@ -74,5 +74,47 @@ public sealed class JwtTokenGenerator(
         );
     }
 
+    public string GenerateAgentToken(
+        Employee employee,
+        EffectiveAuthorization authorization,
+        Guid sid,
+        DateTimeOffset expiresAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(employee);
+        ArgumentNullException.ThrowIfNull(authorization);
+        if (sid == Guid.Empty)
+            throw new ArgumentException("Session ID is required.", nameof(sid));
+
+        var now = timeProvider.GetUtcNow();
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, employee.Id.ToString()),
+            new(JwtRegisteredClaimNames.Name, employee.FullName),
+            new(JwtRegisteredClaimNames.Email, employee.Email),
+            new("authz_v", "1"),
+            new("token_use", "agent"),
+            new("sid", sid.ToString()),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        };
+        if (authorization.Permissions.Count > 0)
+        {
+            var permissions = authorization.Permissions
+                .Select(permission => new JwtPermission(permission.Code, permission.Scopes))
+                .ToArray();
+            claims.Add(new Claim("perm", JsonSerializer.Serialize(permissions)));
+        }
+
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.SigningKey));
+        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(
+            issuer: _jwtOptions.Issuer,
+            audience: "agent",
+            claims: claims,
+            notBefore: now.UtcDateTime,
+            expires: expiresAtUtc.UtcDateTime,
+            signingCredentials: credentials);
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
     private sealed record JwtPermission(string p, IReadOnlyList<string> s);
 }

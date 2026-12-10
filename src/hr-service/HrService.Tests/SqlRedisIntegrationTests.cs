@@ -1,6 +1,7 @@
 using HrService.Application.Abstractions;
 using HrService.Application.Dtos;
 using HrService.Application.Services;
+using HrService.Domain.Entities;
 using HrService.Infrastructure.Caching;
 using HrService.Infrastructure.Persistence;
 using HrService.Infrastructure.Persistence.Repositories;
@@ -23,6 +24,110 @@ public sealed class SqlRedisIntegrationTests : IClassFixture<SqlRedisIntegration
     public SqlRedisIntegrationTests(SqlRedisIntegrationFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    [SqlRedisFact]
+    public async Task AgentActionConfirmation_IsAtomicExpiredAndOwnerScoped()
+    {
+        var employeeId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var confirmId = Guid.NewGuid();
+        var expiredId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        await using (var seedContext = new HrDbContext(
+            new DbContextOptionsBuilder<HrDbContext>()
+                .UseSqlServer(_fixture.DatabaseConnectionString)
+                .Options))
+        {
+            var department = new Department { Name = $"Agent test {Guid.NewGuid():N}" };
+            seedContext.Departments.Add(department);
+            seedContext.Employees.Add(new Employee
+            {
+                Id = employeeId,
+                Code = $"A{Guid.NewGuid():N}"[..20],
+                FullName = "Agent Integration",
+                Email = $"{Guid.NewGuid():N}@example.test",
+                PasswordHash = "test-hash",
+                Department = department,
+                HireDate = DateOnly.FromDateTime(now)
+            });
+            seedContext.AgentSessions.Add(new AgentSession
+            {
+                Sid = sid,
+                EmployeeId = employeeId,
+                CreatedAtUtc = now.AddMinutes(-1),
+                ExpiresAtUtc = now.AddMinutes(10)
+            });
+            seedContext.PendingAgentActions.AddRange(
+                new PendingAgentAction
+                {
+                    Id = confirmId,
+                    EmployeeId = employeeId,
+                    SessionSid = sid,
+                    ActionType = "LEAVE_CREATE",
+                    Payload = "{}",
+                    Summary = "Confirm test",
+                    Status = AgentActionStatus.Pending,
+                    ExpiresAtUtc = now.AddMinutes(5)
+                },
+                new PendingAgentAction
+                {
+                    Id = expiredId,
+                    EmployeeId = employeeId,
+                    SessionSid = sid,
+                    ActionType = "LEAVE_CREATE",
+                    Payload = "{}",
+                    Summary = "Expired test",
+                    Status = AgentActionStatus.Pending,
+                    ExpiresAtUtc = now.AddMinutes(-1)
+                });
+            await seedContext.SaveChangesAsync();
+        }
+
+        async Task<ConfirmAgentActionResult> ConfirmAsync(
+            Guid actionId,
+            Guid actorId,
+            DateTime? confirmedAtUtc = null)
+        {
+            await using var context = new HrDbContext(
+                new DbContextOptionsBuilder<HrDbContext>()
+                    .UseSqlServer(_fixture.DatabaseConnectionString)
+                    .Options);
+            return await new AgentRepository(context).ConfirmPendingActionAsync(
+                actionId,
+                actorId,
+                sid,
+                confirmedAtUtc ?? now,
+                CancellationToken.None);
+        }
+
+        // Hai request đồng thời đều nhận thành công: request đầu chuyển Pending -> Confirmed,
+        // request còn lại retry cùng action nên trả Confirmed mà không tạo lần xác nhận mới.
+        var concurrent = await Task.WhenAll(
+            ConfirmAsync(confirmId, employeeId),
+            ConfirmAsync(confirmId, employeeId));
+        Assert.All(
+            concurrent,
+            result => Assert.Equal(ConfirmAgentActionResult.Confirmed, result));
+
+        // Retry sau đó vẫn thành công nhưng không được ghi đè thời điểm xác nhận ban đầu.
+        Assert.Equal(
+            ConfirmAgentActionResult.Confirmed,
+            await ConfirmAsync(confirmId, employeeId, now.AddSeconds(1)));
+        Assert.Equal(ConfirmAgentActionResult.Expired, await ConfirmAsync(expiredId, employeeId));
+        Assert.Equal(ConfirmAgentActionResult.NotFound, await ConfirmAsync(confirmId, Guid.NewGuid()));
+
+        await using var verifyContext = new HrDbContext(
+            new DbContextOptionsBuilder<HrDbContext>()
+                .UseSqlServer(_fixture.DatabaseConnectionString)
+                .Options);
+        var confirmedAction = await verifyContext.PendingAgentActions
+            .SingleAsync(action => action.Id == confirmId);
+        Assert.Equal(AgentActionStatus.Confirmed, confirmedAction.Status);
+        Assert.Equal(now, confirmedAction.ConfirmedAtUtc);
+        Assert.Equal(
+            AgentActionStatus.Expired,
+            (await verifyContext.PendingAgentActions.SingleAsync(action => action.Id == expiredId)).Status);
     }
 
     // Kiểm tra tích hợp thật: catalog lưu vào SQL, được cache trong Redis và cache bị invalidation sau khi cập nhật.

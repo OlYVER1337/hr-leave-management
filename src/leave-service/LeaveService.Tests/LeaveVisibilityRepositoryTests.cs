@@ -2,6 +2,7 @@ using LeaveService.Application.Common;
 using LeaveService.Application.Dtos;
 using LeaveService.Domain.Entities;
 using LeaveService.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace LeaveService.Tests;
@@ -199,6 +200,140 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
         }
     }
 
+    // employeeId filter never broadens Self/Team/All and can target another employee only when visible.
+    [LeaveSqlFact]
+    public async Task ListVisiblePage_EmployeeFilterIsIntersectedWithGrantedScope()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var outsideEmployeeId = Guid.NewGuid();
+        var teamRequest = await CreateAsync(
+            teamEmployeeId, null, new DateOnly(2030, 5, 1), new DateOnly(2030, 5, 1));
+        var outsideRequest = await CreateAsync(
+            outsideEmployeeId, null, new DateOnly(2030, 5, 2), new DateOnly(2030, 5, 2));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+
+        var allowed = await repository.ListVisiblePageAsync(
+            managerId, ManagerAccess(), [teamEmployeeId], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, teamEmployeeId);
+        Assert.Equal(1, allowed.TotalCount);
+        Assert.Equal(teamRequest.Id, Assert.Single(allowed.Items).Request.Id);
+
+        var denied = await repository.ListVisiblePageAsync(
+            managerId, ManagerAccess(), [teamEmployeeId], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, outsideEmployeeId);
+        Assert.Equal(0, denied.TotalCount);
+        Assert.Empty(denied.Items);
+
+        var global = await repository.ListVisiblePageAsync(
+            managerId, GlobalAccess(), [], false, null, null,
+            null, null, null, 1, 20, CancellationToken.None, outsideEmployeeId);
+        Assert.Equal(1, global.TotalCount);
+        Assert.Equal(outsideRequest.Id, Assert.Single(global.Items).Request.Id);
+    }
+
+    [LeaveSqlFact]
+    public async Task ListPendingPage_EmployeeIdFiltersAreIntersectedWithDecisionScope()
+    {
+        var managerId = Guid.NewGuid();
+        var teamEmployeeId = Guid.NewGuid();
+        var outsideEmployeeId = Guid.NewGuid();
+        var teamRequest = await CreateAsync(
+            teamEmployeeId, managerId, new DateOnly(2030, 4, 1), new DateOnly(2030, 4, 1));
+        var outsideRequest = await CreateAsync(
+            outsideEmployeeId, managerId, new DateOnly(2030, 4, 2), new DateOnly(2030, 4, 2));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+
+        var allowed = await repository.ListPendingPageAsync(
+            [teamEmployeeId], false, null, 1, 20, CancellationToken.None, [teamEmployeeId]);
+        Assert.Equal(1, allowed.TotalCount);
+        Assert.Equal(teamRequest.Id, Assert.Single(allowed.Items).Request.Id);
+
+        var denied = await repository.ListPendingPageAsync(
+            [teamEmployeeId], false, null, 1, 20, CancellationToken.None, [outsideEmployeeId]);
+        Assert.Equal(0, denied.TotalCount);
+        Assert.Empty(denied.Items);
+
+        var empty = await repository.ListPendingPageAsync(
+            [teamEmployeeId], false, null, 1, 20, CancellationToken.None, []);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Empty(empty.Items);
+
+        _ = outsideRequest;
+    }
+
+    // Date filters use overlapping leave windows and remain intersected with employee visibility.
+    [LeaveSqlFact]
+    public async Task ListVisiblePage_DateRangeAndEmployeeFilterNarrowResults()
+    {
+        var employeeId = Guid.NewGuid();
+        var otherEmployeeId = Guid.NewGuid();
+        var overlappingRequest = await CreateAsync(
+            employeeId, null, new DateOnly(2030, 6, 1), new DateOnly(2030, 6, 5));
+        _ = await CreateAsync(
+            employeeId, null, new DateOnly(2030, 6, 10), new DateOnly(2030, 6, 12));
+        _ = await CreateAsync(
+            otherEmployeeId, null, new DateOnly(2030, 6, 2), new DateOnly(2030, 6, 4));
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+        var result = await repository.ListVisiblePageAsync(
+            employeeId,
+            GlobalAccess(),
+            [],
+            false,
+            new DateOnly(2030, 6, 3),
+            new DateOnly(2030, 6, 4),
+            null,
+            null,
+            null,
+            1,
+            20,
+            CancellationToken.None,
+            employeeId);
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(overlappingRequest.Id, Assert.Single(result.Items).Request.Id);
+    }
+
+    [LeaveSqlFact]
+    public async Task ListPendingPage_ReturnsNewestRequestsFirst()
+    {
+        var firstEmployeeId = Guid.NewGuid();
+        var secondEmployeeId = Guid.NewGuid();
+        var thirdEmployeeId = Guid.NewGuid();
+        var oldest = await CreateAsync(firstEmployeeId, null, new DateOnly(2030, 2, 1), new DateOnly(2030, 2, 1));
+        var middle = await CreateAsync(secondEmployeeId, null, new DateOnly(2030, 2, 2), new DateOnly(2030, 2, 2));
+        var newest = await CreateAsync(thirdEmployeeId, null, new DateOnly(2030, 2, 3), new DateOnly(2030, 2, 3));
+
+        await SetCreatedAtAsync(oldest.Id, new DateTime(2030, 1, 1, 8, 0, 0, DateTimeKind.Utc));
+        await SetCreatedAtAsync(middle.Id, new DateTime(2030, 1, 2, 8, 0, 0, DateTimeKind.Utc));
+        await SetCreatedAtAsync(newest.Id, new DateTime(2030, 1, 3, 8, 0, 0, DateTimeKind.Utc));
+
+        await using var context = _fixture.CreateContext();
+        var result = await new LeaveRequestRepository(context).ListPendingPageAsync(
+            [firstEmployeeId, secondEmployeeId, thirdEmployeeId],
+            includeAll: false,
+            search: null,
+            page: 1,
+            pageSize: 2);
+
+        Assert.Equal(3, result.TotalCount);
+        Assert.Equal(new[] { newest.Id, middle.Id }, result.Items.Select(item => item.Request.Id));
+    }
+
+    private async Task SetCreatedAtAsync(Guid requestId, DateTime createdAtUtc)
+    {
+        await using var context = _fixture.CreateContext();
+        var request = context.LeaveRequests.Single(item => item.Id == requestId);
+        request.CreatedAtUtc = createdAtUtc;
+        await context.SaveChangesAsync();
+    }
+
     private static LeaveAccess ManagerAccess() =>
         new([
             new LeavePermissionGrant("leaves.read", ["Self", "Team"]),
@@ -371,7 +506,110 @@ public sealed class LeaveVisibilityRepositoryTests : IClassFixture<LeaveSqlInteg
             .GetSummaryAsync(actor, readSelfButDecideTeam, [teamMember]);
 
         // Pending comes only from Team decision scope; Approved and Total come only from Self read scope.
-        Assert.Equal((Pending: 1, Approved: 1, Total: 2), summary);
+        Assert.Equal(1, summary.Pending);
+        Assert.Equal(1, summary.Approved);
+        Assert.Equal(0, summary.Rejected);
+        Assert.Equal(0, summary.Cancelled);
+        Assert.Equal(2, summary.Total);
+
+        var employeeCounts = await new LeaveRequestRepository(summaryContext)
+            .GetEmployeeCountsAsync(actor, readSelfButDecideTeam, [teamMember]);
+        Assert.Equal((Pending: 1, Approved: 1, Rejected: 0, Cancelled: 0, Total: 2), employeeCounts);
+    }
+
+
+    // Summary counts requests whose leave intervals overlap the selected date range, not CreatedAtUtc.
+    [LeaveSqlFact]
+    public async Task GetSummaryAsync_AppliesLeavePeriodOverlapBeforeAggregating()
+    {
+        var actor = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        var beforeEmployee = Guid.NewGuid();
+        var insideEmployee = Guid.NewGuid();
+        var afterEmployee = Guid.NewGuid();
+
+        var before = await CreateAsync(beforeEmployee, manager, new DateOnly(2030, 2, 25), new DateOnly(2030, 2, 28));
+        var inside = await CreateAsync(insideEmployee, manager, new DateOnly(2030, 3, 10), new DateOnly(2030, 3, 11));
+        var after = await CreateAsync(afterEmployee, manager, new DateOnly(2030, 6, 12), new DateOnly(2030, 6, 13));
+
+        var from = new DateOnly(2030, 3, 1);
+        var to = new DateOnly(2030, 6, 11);
+        var teamEmployeeIds = new[] { beforeEmployee, insideEmployee, afterEmployee };
+        var teamAccess = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Team"]),
+            new LeavePermissionGrant("leaves.decide", ["Team"])
+        ]);
+
+        await using var context = _fixture.CreateContext();
+        var repository = new LeaveRequestRepository(context);
+        var summary = await repository.GetSummaryAsync(
+            actor, teamAccess, teamEmployeeIds, CancellationToken.None, from, to);
+        var visible = await VisibleAsync(
+            actor, teamAccess, calendarOnly: false, from: from, to: to, team: teamEmployeeIds);
+
+        Assert.Equal(1, summary.Pending);
+        Assert.Equal(0, summary.Approved);
+        Assert.Equal(1, summary.Total);
+        Assert.DoesNotContain(before.Id, visible);
+        Assert.DoesNotContain(after.Id, visible);
+        Assert.Contains(inside.Id, visible);
+    }
+
+    [LeaveSqlFact]
+    public async Task GetSummaryAsync_FiltersRequestedStatusAfterApplyingDateRange()
+    {
+        var actor = Guid.NewGuid();
+        var manager = Guid.NewGuid();
+        var employeeIds = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        var pending = await CreateAsync(employeeIds[0], manager, new DateOnly(2030, 10, 1), new DateOnly(2030, 10, 2));
+        var approved = await CreateAsync(employeeIds[1], manager, new DateOnly(2030, 10, 2), new DateOnly(2030, 10, 3));
+        var rejected = await CreateAsync(employeeIds[2], manager, new DateOnly(2030, 10, 3), new DateOnly(2030, 10, 4));
+        var cancelled = await CreateAsync(employeeIds[3], manager, new DateOnly(2030, 10, 4), new DateOnly(2030, 10, 5));
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var repository = new LeaveRequestRepository(context);
+            await repository.TransitionAsync(
+                approved.Id, actor, GlobalAccess(), LeaveRequestStatus.Approved,
+                null, DateTime.UtcNow);
+            await repository.TransitionAsync(
+                rejected.Id, actor, GlobalAccess(), LeaveRequestStatus.Rejected,
+                null, DateTime.UtcNow);
+            await repository.CancelAsync(employeeIds[3], cancelled.Id, null, DateTime.UtcNow);
+        }
+
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Team"]),
+            new LeavePermissionGrant("leaves.decide", ["Team"])
+        ]);
+        var from = new DateOnly(2030, 10, 1);
+        var to = new DateOnly(2030, 10, 5);
+
+        await using var queryContext = _fixture.CreateContext();
+        var queryRepository = new LeaveRequestRepository(queryContext);
+        var approvedSummary = await queryRepository.GetSummaryAsync(
+            actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Approved);
+        var cancelledSummary = await queryRepository.GetSummaryAsync(
+            actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Cancelled);
+        var rejectedSummary = await queryRepository.GetSummaryAsync(
+            actor, access, employeeIds, CancellationToken.None, from, to, LeaveRequestStatus.Rejected);
+
+        Assert.Equal(0, approvedSummary.Pending);
+        Assert.Equal(1, approvedSummary.Approved);
+        Assert.Equal(0, approvedSummary.Rejected);
+        Assert.Equal(0, approvedSummary.Cancelled);
+        Assert.Equal(1, approvedSummary.Total);
+        Assert.Equal(0, cancelledSummary.Pending);
+        Assert.Equal(0, cancelledSummary.Approved);
+        Assert.Equal(0, cancelledSummary.Rejected);
+        Assert.Equal(1, cancelledSummary.Cancelled);
+        Assert.Equal(1, cancelledSummary.Total);
+        Assert.Equal(0, rejectedSummary.Pending);
+        Assert.Equal(0, rejectedSummary.Approved);
+        Assert.Equal(1, rejectedSummary.Rejected);
+        Assert.Equal(0, rejectedSummary.Cancelled);
+        Assert.Equal(1, rejectedSummary.Total);
+        Assert.NotNull(pending);
     }
 
     // Quyết định trong Team phải xác minh quan hệ Manager hiện tại và không dùng ApproverId snapshot làm căn cứ.
@@ -427,4 +665,47 @@ public async Task DateRange_IncludesOverlapIncludingBoundaries_ExcludesOutside()
     Assert.DoesNotContain(beforeWindow.Id, matched);
     Assert.DoesNotContain(afterWindow.Id, matched);
 }
+
+    private async Task SetStatusAsync(Guid requestId, LeaveRequestStatus status)
+    {
+        await using var context = _fixture.CreateContext();
+        var request = await context.LeaveRequests.FindAsync(requestId);
+        Assert.NotNull(request);
+        request!.Status = status;
+        await context.SaveChangesAsync();
+    }
+
+    [LeaveSqlFact]
+    public async Task GetSummaryAsync_CountsFourRequestStatusesWithinReadAndDecisionScopes()
+    {
+        var actorId = Guid.NewGuid();
+        var teamEmployeeIds = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        var outsideEmployeeId = Guid.NewGuid();
+        var start = new DateOnly(2030, 8, 1);
+
+        var pending = await CreateAsync(teamEmployeeIds[0], null, start, start);
+        var approved = await CreateAsync(teamEmployeeIds[1], null, start.AddDays(1), start.AddDays(1));
+        var rejected = await CreateAsync(teamEmployeeIds[2], null, start.AddDays(2), start.AddDays(2));
+        var cancelled = await CreateAsync(teamEmployeeIds[3], null, start.AddDays(3), start.AddDays(3));
+        var outsideCancelled = await CreateAsync(
+            outsideEmployeeId, null, start.AddDays(4), start.AddDays(4));
+
+        await SetStatusAsync(approved.Id, LeaveRequestStatus.Approved);
+        await SetStatusAsync(rejected.Id, LeaveRequestStatus.Rejected);
+        await SetStatusAsync(cancelled.Id, LeaveRequestStatus.Cancelled);
+        await SetStatusAsync(outsideCancelled.Id, LeaveRequestStatus.Cancelled);
+
+        var access = new LeaveAccess([
+            new LeavePermissionGrant("leaves.read", ["Team"]),
+            new LeavePermissionGrant("leaves.decide", ["Team"])
+        ]);
+        await using var queryContext = _fixture.CreateContext();
+        var result = await new LeaveRequestRepository(queryContext).GetSummaryAsync(
+            actorId, access, teamEmployeeIds);
+
+        Assert.Equal((1, 1, 1, 1, 4), (
+            result.Pending, result.Approved, result.Rejected, result.Cancelled, result.Total));
+    }
+
+
 }

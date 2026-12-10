@@ -27,6 +27,18 @@ public sealed class EmployeeServiceTests
             attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
     }
 
+    [Fact]
+    public void DepartmentSummaryEndpointUsesEmployeesReadPolicy()
+    {
+        var method = typeof(EmployeesController).GetMethod(nameof(EmployeesController.GetDepartmentSummary));
+        Assert.NotNull(method);
+
+        var authorization = method!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>();
+        Assert.Contains(authorization, attribute =>
+            attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
+    }
+
     // Kết quả nhân viên phải là hợp của Self và Team, không vượt phạm vi được cấp.
     [Fact]
     public async Task GetVisibleAsync_CombinesSelfAndTeamScopes()
@@ -319,6 +331,7 @@ public sealed class EmployeeServiceTests
         employee.PasswordHash = "old-hash";
         var repository = new Mock<IEmployeeRepository>();
         var passwordHasher = new Mock<IPasswordHasher>();
+        var agentRepository = new Mock<IAgentRepository>();
         var unitOfWork = new Mock<IUnitOfWork>();
         repository
             .Setup(item => item.GetForUpdateByIdAsync(employee.Id, It.IsAny<CancellationToken>()))
@@ -330,6 +343,7 @@ public sealed class EmployeeServiceTests
         var service = CreateService(
             repository,
             passwordHasher: passwordHasher,
+            agentRepository: agentRepository,
             unitOfWork: unitOfWork);
 
         await service.ChangePasswordAsync(
@@ -338,6 +352,10 @@ public sealed class EmployeeServiceTests
 
         Assert.Equal("new-hash", employee.PasswordHash);
         passwordHasher.Verify(item => item.Verify(employee, "current-password"), Times.Once);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            employee.Id,
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()), Times.Once);
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -348,6 +366,7 @@ public sealed class EmployeeServiceTests
         var employee = CreateEmployee(Guid.NewGuid());
         var repository = new Mock<IEmployeeRepository>();
         var passwordHasher = new Mock<IPasswordHasher>();
+        var agentRepository = new Mock<IAgentRepository>();
         var unitOfWork = new Mock<IUnitOfWork>();
         repository
             .Setup(item => item.GetForUpdateByIdAsync(employee.Id, It.IsAny<CancellationToken>()))
@@ -356,6 +375,7 @@ public sealed class EmployeeServiceTests
         var service = CreateService(
             repository,
             passwordHasher: passwordHasher,
+            agentRepository: agentRepository,
             unitOfWork: unitOfWork);
 
         await Assert.ThrowsAsync<UnauthorizedException>(
@@ -364,9 +384,45 @@ public sealed class EmployeeServiceTests
                 new ChangeEmployeePasswordRequest("wrong-password", "new-password-123")));
 
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()), Times.Never);
         passwordHasher.Verify(
             item => item.Hash(It.IsAny<Employee>(), It.IsAny<string>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_RevokesAgentSessionsForTargetEmployee()
+    {
+        var employee = CreateEmployee(Guid.NewGuid());
+        var repository = new Mock<IEmployeeRepository>();
+        var passwordHasher = new Mock<IPasswordHasher>();
+        var agentRepository = new Mock<IAgentRepository>();
+        var unitOfWork = new Mock<IUnitOfWork>();
+        repository
+            .Setup(item => item.GetForUpdateByIdAsync(employee.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        passwordHasher
+            .Setup(item => item.Hash(employee, "new-password-123"))
+            .Returns("new-hash");
+        var service = CreateService(
+            repository,
+            passwordHasher: passwordHasher,
+            agentRepository: agentRepository,
+            unitOfWork: unitOfWork);
+
+        await service.ResetPasswordAsync(
+            employee.Id,
+            new ResetEmployeePasswordRequest("new-password-123"));
+
+        Assert.Equal("new-hash", employee.PasswordHash);
+        agentRepository.Verify(item => item.RevokeSessionsAsync(
+            employee.Id,
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // Mật khẩu reset phải tuân theo giới hạn độ dài cấu hình.
@@ -533,6 +589,28 @@ public sealed class EmployeeServiceTests
         userRoleRepository.Verify(item => item.Add(It.IsAny<UserRole>()), Times.Once);
     }
 
+    // Hồ sơ Quản lý không được nằm dưới một quản lý trực tiếp khác.
+    [Fact]
+    public async Task CreateAsync_RejectsAssigningManagerToManagerProfile()
+    {
+        var repository = new Mock<IEmployeeRepository>();
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.CreateAsync(new CreateEmployeeRequest(
+                "New Manager",
+                "manager@example.com",
+                "valid-password-123",
+                "Manager",
+                new DateOnly(2026, 1, 15),
+                7,
+                Guid.NewGuid())));
+
+        repository.Verify(item => item.ExistsByEmailAsync(
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.Add(It.IsAny<Employee>()), Times.Never);
+    }
+
     // Gọi deactivate nhiều lần cho nhân viên đã inactive không tạo thêm thay đổi.
     [Fact]
     public async Task DeactivateAsync_IsIdempotentForAlreadyInactiveEmployee()
@@ -569,6 +647,7 @@ public sealed class EmployeeServiceTests
         var employee = CreateEmployee(Guid.NewGuid());
         var repository = new Mock<IEmployeeRepository>();
         var refreshTokenRepository = new Mock<IRefreshTokenRepository>();
+        var agentRepository = new Mock<IAgentRepository>();
         var unitOfWork = new Mock<IUnitOfWork>();
         repository
             .Setup(item => item.GetForUpdateByIdAsync(employee.Id, It.IsAny<CancellationToken>()))
@@ -576,11 +655,18 @@ public sealed class EmployeeServiceTests
         var service = CreateService(
             repository,
             unitOfWork: unitOfWork,
-            refreshTokenRepository: refreshTokenRepository);
+            refreshTokenRepository: refreshTokenRepository,
+            agentRepository: agentRepository);
 
         var result = await service.DeactivateAsync(employee.Id);
 
         Assert.False(result.IsActive);
+        agentRepository.Verify(
+            item => item.RevokeSessionsAsync(
+                employee.Id,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
         refreshTokenRepository.Verify(
             item => item.RevokeAllAsync(
                 employee.Id,
@@ -719,6 +805,36 @@ public sealed class EmployeeServiceTests
         unitOfWork.Verify(item => item.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // Không cho gán quản lý trực tiếp vào hồ sơ đã được phân loại Manager.
+    [Fact]
+    public async Task UpdateAsync_RejectsAssigningManagerToManagerProfile()
+    {
+        var employeeId = Guid.NewGuid();
+        var employee = CreateEmployee(employeeId);
+        employee.Role = Role.Manager;
+        var repository = new Mock<IEmployeeRepository>();
+        repository.Setup(item => item.GetForUpdateByIdAsync(employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(employee);
+        var service = CreateService(repository);
+
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            service.UpdateAsync(
+                employeeId,
+                new UpdateEmployeeRequest(
+                    employee.Code,
+                    employee.FullName,
+                    employee.Email,
+                    "Manager",
+                    employee.HireDate,
+                    employee.DepartmentId,
+                    Guid.NewGuid())));
+
+        repository.Verify(item => item.ExistsByCodeAsync(
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        repository.Verify(item => item.ExistsByEmailAsync(
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     // Không cho nhân viên tự gán chính mình làm Manager.
     [Fact]
     public async Task UpdateAsync_RejectsSelfAsManagerWithoutSaving()
@@ -772,7 +888,8 @@ public sealed class EmployeeServiceTests
         Mock<IPasswordHasher>? passwordHasher = null,
         Mock<IUnitOfWork>? unitOfWork = null,
         Mock<IRefreshTokenRepository>? refreshTokenRepository = null,
-        Mock<IUserRoleRepository>? userRoleRepository = null)
+        Mock<IUserRoleRepository>? userRoleRepository = null,
+        Mock<IAgentRepository>? agentRepository = null)
     {
         refreshTokenRepository ??= new Mock<IRefreshTokenRepository>();
         refreshTokenRepository
@@ -794,11 +911,20 @@ public sealed class EmployeeServiceTests
                 IsActive = true
             });
 
+        agentRepository ??= new Mock<IAgentRepository>();
+        agentRepository
+            .Setup(item => item.RevokeSessionsAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
         return new EmployeeService(
             repository.Object,
             (departmentRepository ?? new Mock<IDepartmentRepository>()).Object,
             (passwordHasher ?? new Mock<IPasswordHasher>()).Object,
             refreshTokenRepository.Object,
+            agentRepository.Object,
             userRoleRepository.Object,
             TimeProvider.System,
             (unitOfWork ?? new Mock<IUnitOfWork>()).Object);

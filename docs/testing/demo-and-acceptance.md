@@ -1,6 +1,34 @@
 # Kịch bản demo, kết quả kiểm thử và checklist nghiệm thu
 
-> **Snapshot ngày 30/11/2026 — sau PR #27 và #29:** code baseline master sau PR #29 là merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Role Assignment UI Manager đã merge qua PR #27; Calendar read optimization và Workforce benchmark provenance đã merge qua PR #29. Leave Service sau thay đổi Calendar đạt **140/140 tests**, 0 failed/0 skipped, trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f` (các commit tài liệu/evidence sau đó không đổi source). Workforce benchmark dùng SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000/5.000/25: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai 0 HTTP errors và 0 interrupted iterations. HR 179/179 và Web 111/111 là kết quả PR #27 trên feature head; Leave 135/135 là lượt trước PR #27. Regression HR/Leave/Web 398/398 trên cùng SHA `edd71414809d155261498836763ab44000e712e5` vẫn là lượt full-suite thống nhất gần nhất trước PR #27/#29, không gộp các kết quả khác revision. Approval arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`. **Clean-environment deployment và end-to-end sign-off vẫn đang chờ người dùng thực hiện**; chưa có xác nhận production. Không có CI/CD theo quyết định dự án.
+> **Snapshot ngày 30/11/2026 — sau PR #27 và #29:** code baseline master sau PR #29 là merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Role Assignment UI Manager đã merge qua PR #27; Calendar read optimization và Workforce benchmark provenance đã merge qua PR #29. Leave Service sau thay đổi Calendar đạt **140/140 tests**, 0 failed/0 skipped, trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f` (các commit tài liệu/evidence sau đó không đổi source). Workforce benchmark dùng SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000/5.000/25: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai 0 HTTP errors và 0 interrupted iterations. HR 179/179 và Web 111/111 là kết quả PR #27 trên feature head; Leave 135/135 là lượt trước PR #27. Regression HR/Leave/Web 398/398 trên cùng SHA `edd71414809d155261498836763ab44000e712e5` vẫn là lượt full-suite thống nhất gần nhất trước PR #27/#29, không gộp các kết quả khác revision. Approval arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`. **Tại snapshot 30/11/2026, clean-environment deployment và end-to-end sign-off chưa được thực hiện; kết quả cập nhật ngày 10/12/2026 được ghi tại Mục 0 bên dưới.** Không có CI/CD theo quyết định dự án.
+
+
+## 0. Clean-environment deployment và end-to-end sign-off (10/12/2026)
+
+Đã dựng và kiểm thử thủ công trên Compose project cô lập `hr-leave-e2e`, sử dụng file cấu hình local `.env.e2e`. Project có các service SQL Server, Redis, HR Service, Leave Service, Agent Service và Web; cấu hình dùng project name riêng để tách container, network và named volumes khỏi stack mặc định.
+
+| Thành phần | Kết quả quan sát |
+|---|---|
+| SQL Server | Container `Healthy` |
+| Redis | Container `Healthy` |
+| HR Service | Container `Healthy`; `GET /health` trả `Healthy` |
+| Leave Service | Container `Healthy`; `GET /health` trả `Healthy` |
+| Agent Service | Container `Healthy`; `GET /health/ready` trả `ready` |
+| Web | Container `Started`; người dùng xác nhận giao diện và các luồng trình duyệt hoạt động |
+
+Người dùng xác nhận hoàn tất các luồng nghiệp vụ được đưa vào checklist E2E:
+- Employee đăng nhập, xem số dư phép và tạo đơn nghỉ.
+- Manager xem đơn thuộc phạm vi quản lý và xử lý phê duyệt/từ chối.
+- HR quản lý nhân viên và chính sách nghỉ phép.
+- AI Agent tra cứu, đề xuất thao tác và chỉ thực thi sau khi xác nhận trên thẻ hành động.
+
+File `.env.e2e` được quy tắc `.env.*` trong `.gitignore` bỏ qua; không đưa secret vào repository. Đây là bằng chứng dựng môi trường local cô lập và kiểm thử E2E thủ công, **không phải deployment hoặc sign-off production**. Để dừng stack mà vẫn giữ dữ liệu test, dùng:
+
+```powershell
+docker compose -p hr-leave-e2e --env-file .env.e2e down
+```
+
+Không thêm `-v` nếu cần giữ named volumes của môi trường E2E.
 
 ## 1. Kết quả kiểm thử hồi quy và tích hợp (lịch sử — 03/11/2026)
 
@@ -471,6 +499,52 @@ Leave Service regression sau thay đổi Calendar đạt **140/140**, 0 failed/0
 ### 7.11. Clean-environment deployment — đang chờ nghiệm thu
 
 Người dùng sẽ thực hiện lượt chạy trên clone mới và database mới. Chưa có output chứng minh clean deployment hoặc end-to-end flow sau PR #29. Thực hiện checklist chi tiết tại [Handoff, Mục 16](../HANDOFF.md#16-clean-environment-deployment-và-end-to-end-sign-off--đang-chờ-thực-hiện). Chỉ đánh dấu đạt khi đã xác nhận Compose, migrations/seed, health/readiness, frontend API mode, Swagger/OpenAPI và luồng HR → Employee → Manager → Employee trên cùng lần chạy.
+
+
+### 7.12. Agent Service và Agent chat widget — kiểm thử ngày 10/12/2026
+
+Code revision được rà soát trên nhánh `fix/agent-leave-conversation-flow` là `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` ngày 10/12/2026; các commit sau đó chỉ cập nhật tài liệu, chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
+
+**Kết quả kiểm thử do người dùng cung cấp ngày 10/12/2026:**
+
+| Solution / revision | Lệnh | Kết quả | Build |
+|---|---|---:|---|
+| Agent — `b1a8a709648c0773d4fe82e7ea0d99e208055e24` | `dotnet test src\agent-service\AgentService.slnx` | **282/282 passed**, 0 failed, 0 skipped | Thành công |
+| HR — `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` | `dotnet test src\hr-service\HrService.slnx` | **245/245 passed**, 0 failed, 0 skipped | Thành công |
+| Leave — `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` | `dotnet test src\leave-service\LeaveService.slnx` | **182/182 passed**, 0 failed, 0 skipped | Thành công |
+| Web — commit lockfile `1740d004e06e92d818780f02d9bc524fdfdede3f` (SHA checkout chưa được ghi) | `npm ci && npm audit && npm test -- --run && npm run build` | **138/138 passed**, 21 files; audit exit code 0 | `tsc --noEmit` và Vite 6.4.5 build thành công (2.297 modules) |
+
+Test formatter riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile` đạt **1/1** trong Agent suite. Tổng số là **847/847 tests** qua bốn lượt chạy riêng, không phải một lệnh regression thống nhất trên cùng SHA. Agent được test ở `b1a8a70`; các commit từ đó đến `a8e7b24` chỉ thay đổi tài liệu, không thay đổi source/test Agent. Hai solution HR và Leave được test sau `git pull --ff-only` tại HEAD nhánh `a8e7b24`.
+
+Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu vào repository. Web tests/build đã được xác minh ở lượt chạy riêng nêu trên. Migration smoke test trên database mới, clean-environment deployment và end-to-end sign-off vẫn chưa được xác minh.
+
+**Kết quả kiểm tra thủ công được người dùng cung cấp ngày 09/12/2026** (không có log, ảnh Network, request/response capture, image/container digest hoặc SHA binary được lưu; đây là kết quả exploratory do người dùng báo cáo, không phải bằng chứng kiểm thử có thể tái lập):
+
+- Thống kê nhân sự toàn hệ thống: 4 nhân viên, 4 đang hoạt động, 0 ngừng hoạt động, 1 quản lý đang hoạt động.
+- Thống kê theo phòng ban: Demo 3, HR 1; lọc nhân viên HR đang hoạt động trả 1.
+- Thống kê đơn nghỉ tháng 12/2026: 16 đơn; Pending 3, Approved 4, Rejected 2, Cancelled 7; số nhân viên có ít nhất một đơn là 3.
+- Tìm `Manager001`: 7/7 đơn, gồm Pending, Approved, Rejected và Cancelled. Truy vấn tên trùng yêu cầu chọn mã nhân viên; sau khi chọn Manager001, trả 3 đơn Approved.
+- Thống kê từ 14/12 đến 20/12/2026: 5 đơn, 2 nhân viên.
+- Số dư cá nhân năm 2026: ANNUAL còn 9 ngày, SICK còn 8 ngày; chính sách 2027 trả ANNUAL 12 ngày/năm, SICK 10 ngày/năm.
+- Chào hỏi hoạt động; câu hỏi ngoài nghiệp vụ như phép tính đơn giản bị từ chối.
+
+**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Regression test cho formatter đã pass và toàn bộ AgentService suite đạt 282/282 trên SHA `b1a8a709648c0773d4fe82e7ea0d99e208055e24`; HR đạt 245/245 và Leave đạt 182/182 tại HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`. Tuy nhiên, kết quả automated test không thay thế việc kiểm tra lại runtime/widget sau khi rebuild.
+
+**Lệnh tái lập kiểm thử trên branch hiện tại:**
+
+```powershell
+git pull --ff-only
+dotnet test src\agent-service\AgentService.slnx
+```
+
+**Rebuild Agent sau khi test đạt:**
+
+```powershell
+docker compose -p hrbench -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build agent-service
+```
+
+Sau rebuild, lặp lại các kịch bản thống kê nhân sự/phòng ban, thống kê đơn theo bốn trạng thái, truy vấn tên trùng, liệt kê đơn Manager001 và xác nhận rằng danh sách không hiển thị UUID. Với thao tác ghi, chỉ nút trên thẻ mới được thực thi; chat text “xác nhận” không được phép chạy action.
+
 
 
 ## 8. Quy trình tái xác minh sau merge

@@ -126,6 +126,7 @@ export interface LeavePageQuery {
   status?: LeaveRequest['status'];
   typeCode?: string;
   mineOnly?: boolean;
+  employeeIds?: string[];
 }
 
 interface LeaveRequestRecord {
@@ -387,6 +388,7 @@ function filterDemoRequests(user: AuthUser, query: LeavePageQuery, pendingOnly =
     .filter((item) => !pendingOnly || item.status === 'Pending')
     .filter((item) => !query.status || item.status === query.status)
     .filter((item) => !query.typeCode || item.typeCode === query.typeCode)
+    .filter((item) => !query.employeeIds || query.employeeIds.includes(item.employeeId))
     .filter((item) => !search || [item.id, item.reason, item.employeeName, item.employeeCode, item.typeName]
       .some((value) => value.toLocaleLowerCase('vi-VN').includes(search)))
     .map(localizeLeaveRequest);
@@ -420,6 +422,7 @@ export async function getLeaveRequestsPage(
         search: query.search || undefined,
         status: query.status,
         leaveTypeId,
+        employeeIds: query.employeeIds?.join(',') || undefined,
       },
     });
     return {
@@ -431,7 +434,7 @@ export async function getLeaveRequestsPage(
 
 export async function getApprovalsInboxPage(
   user: AuthUser,
-  query: Pick<LeavePageQuery, 'page' | 'pageSize' | 'search'>,
+  query: Pick<LeavePageQuery, 'page' | 'pageSize' | 'search' | 'employeeIds'>,
 ): Promise<{ items: LeaveRequest[]; totalCount: number }> {
   if (!hasPermission(user.permissions, 'leaves.decide', ['Team', 'All'])) return { items: [], totalCount: 0 };
   const page = Math.max(1, query.page);
@@ -443,7 +446,7 @@ export async function getApprovalsInboxPage(
   }
   try {
     const { data, headers } = await leaveApi.get<LeaveRequestRecord[]>('/api/v1/leave-requests/pending-approval', {
-      params: { page, pageSize, search: query.search || undefined },
+      params: { page, pageSize, search: query.search || undefined, employeeIds: query.employeeIds?.join(',') || undefined },
     });
     return {
       items: await mapApiRequests(data, user),

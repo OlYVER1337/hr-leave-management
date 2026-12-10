@@ -127,21 +127,45 @@ Body mẫu cho POST/PUT:
 
 `reason` không bắt buộc (tối đa 500 ký tự); nếu bỏ trống HR Service gán lý do mặc định. Trong balance response, `policyDays` là quota HR hiện hành, `entitled` là hạn mức được bảo toàn theo Used + Pending, còn `available` luôn không âm.
 
+### 2.5. Agent session và đề xuất thao tác
+
+Agent không có quyền nghiệp vụ độc lập. Khi tạo phiên, HR lấy toàn bộ permission/scope hiệu lực của nhân viên đang đăng nhập và đưa vào Agent JWT. Phiên chỉ được tạo cho nhân viên active có ít nhất một quyền nghỉ phép được Agent hỗ trợ: `leaves.read:Self/Team/All`, `leaves.create:Self`, `leaves.cancel:Self` hoặc `leaves.decide:Team/All`. Mỗi lần xác thực phiên, HR so sánh grants trong token với quyền hiện hành; nếu quyền thay đổi, phiên Agent bị thu hồi. Human JWT chỉ dùng để tạo/thu hồi session; `POST /api/v1/agent/chat`, `/mcp`, execute và Agent downstream allowlist routes yêu cầu Agent JWT có `aud=agent` và `token_use=agent`.
+
+| Method / route | Authorization | Mô tả |
+|---|---|---|
+| POST /api/v1/agent-sessions | Human JWT | Tạo phiên Agent ngắn hạn từ quyền hiện tại của người dùng |
+| GET /api/v1/agent-sessions/current | Agent JWT | Kiểm tra phiên còn hiệu lực và grants chưa thay đổi |
+| POST /api/v1/agent-sessions/revoke | Human JWT | Thu hồi các phiên Agent của người dùng |
+| POST /api/v1/agent-actions | Agent session + `leaves.create:Self` | Tạo đề xuất `LEAVE_CREATE`, chưa tạo đơn nghỉ |
+| POST /api/v1/agent-actions/cancel-leave | Agent session + `leaves.cancel:Self` | Tạo đề xuất `LEAVE_CANCEL`, chưa hủy đơn |
+| POST /api/v1/agent-actions/decision-leave | Agent session + `leaves.decide:Team/All` | Tạo đề xuất `LEAVE_DECISION` để duyệt/từ chối, chưa thay đổi đơn |
+| POST /api/v1/agent-actions/{id}/confirm | Agent session | Xác nhận đề xuất thuộc đúng người dùng và phiên hiện tại |
+| POST /api/v1/agent-actions/{id}/cancel | Agent session | Hủy đề xuất đang chờ xác nhận |
+| POST /api/v1/agent-actions/{id}/execution/claim | Agent session | Claim thực thi nguyên tử; ngăn hai lần thực thi đồng thời |
+| GET /api/v1/agent-actions/{id}/idempotency | Agent session + `leaves.create:Self` | Đọc payload tạo đơn đang thực thi để đối soát idempotency |
+| POST /api/v1/agent-actions/{id}/result | Agent session + quyền của loại đề xuất | Ghi nhận thành công, thất bại hoặc kết quả chưa xác định |
+
+Đề xuất chỉ được thực thi sau khi người dùng bấm nút xác nhận trên thẻ trong giao diện Agent; tin nhắn xác nhận trong chat không thay thế thao tác này. Với `LEAVE_DECISION`, Agent gọi API quyết định hiện có `PATCH /api/v1/leave-requests/{id}/decision`. Leave Service vẫn xác minh đơn đang Pending, cấm người duyệt tự duyệt đơn của mình và kiểm tra lại quan hệ Manager hiện tại đối với Team scope. Việc tạo `LEAVE_DECISION` chỉ bổ sung trạng thái xác nhận nội bộ ở HR, không tạo API nghiệp vụ duyệt đơn mới.
+
 ## 3. Leave Service
 
 | Method / route | Permission/scope | Mô tả |
 |---|---|---|
-| GET /api/v1/leave-requests?page=1&pageSize=20 | leaves.read:Self/Team/All | List phân trang, search, status, leaveTypeId |
+| GET /api/v1/leave-requests?page=1&pageSize=20 | leaves.read:Self/Team/All | List phân trang, lọc status, leaveTypeId, employeeId, from, to (khoảng ngày tối đa 366 ngày); employeeId và ngày chỉ thu hẹp kết quả sau khi áp dụng Self/Team/All |
 | GET /api/v1/leave-requests/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD | leaves.read:Self/Team/All | Calendar; cần đủ from/to, tối đa 62 ngày |
 | GET /api/v1/leave-requests/{id} | leaves.read:Self/Team/All | Chi tiết đơn kèm `history`; request ngoài scope trả 404 |
 | GET /api/v1/leave-requests/mine?page=1&pageSize=20 | leaves.read:Self/All | Chỉ request của caller |
-| POST /api/v1/leave-requests | leaves.create:Self | Tạo request cho caller |
+| POST /api/v1/leave-requests/check-window | leaves.read:Self/Team/All | Kiểm tra lịch nghỉ read-only; trả endDate, workingDays, workingDaysByYear, returnDate, ngày không làm việc và đơn trùng; giới hạn 366 ngày lịch |
+| POST /api/v1/leave-requests/validate | leaves.create:Self | Kiểm tra trước khi tạo bằng cùng nghiệp vụ của luồng tạo; không ghi LeaveRequest hoặc giữ số dư |
+| POST /api/v1/leave-requests | leaves.create:Self | Tạo request cho caller; kiểm tra xung đột và số dư lại trong transaction |
 | GET /api/v1/leave-requests/pending-approval?page=1&pageSize=20 | leaves.decide:Team/All | Inbox; Team lấy từ reporting line hiện tại ở HR |
 | GET /api/v1/leave-requests/summary | leaves.decide:Team/All | Pending theo decide scope; Approved/Total theo read scope, null nếu thiếu leaves.read |
 | PATCH /api/v1/leave-requests/{id}/decision | leaves.decide:Team/All | decision=approve/reject và note tùy chọn |
 | POST /api/v1/leave-requests/{id}/cancel | leaves.cancel:Self | Chủ đơn hủy khi Pending |
 | GET /api/v1/leave-balances/mine?year=2026 | leaves.read:Self/All | Đồng bộ PolicyDays hiện hành từ HR rồi trả balance của caller |
 | POST /api/v1/leave-balances/mine/synchronize?year=2026 | leaves.read:Self/All | Khởi tạo/đồng bộ balance của caller; vẫn chỉ tác động dữ liệu của chính caller |
+
+Request body của `POST /api/v1/leave-requests/check-window` gồm `startDate`, và đúng một trong `workingDays` hoặc `endDate`; `allowPastDates` chỉ bật cho tra cứu lịch HR. Agent dùng endpoint này thay vì tự tính ngày làm việc, ngày lễ, ngày quay lại hoặc lọc đơn trùng.
 
 Response của API chi tiết có cấu trúc:
 
@@ -207,7 +231,70 @@ Balance row được tạo khi nhân viên gọi POST `/api/v1/leave-balances/mi
 
 History ghi Created/Approved/Rejected/Cancelled và được trả kèm `request` trong response `GET /api/v1/leave-requests/{id}`; danh sách request không tải kèm history.
 
-## 4. Lỗi HTTP
+## 4. Agent Service
+
+Agent Service chạy cùng Docker Compose và nhận request qua Nginx `/agent-api`. Từ máy host, base URL là `http://localhost:8083`. Agent dùng Agent JWT do HR cấp; token có audience `agent`, claim `token_use=agent`, `sid` và permission/scope hiện hành. Không dùng Human JWT trực tiếp cho chat hoặc execute.
+
+| Method / route | Authorization | Mô tả |
+|---|---|---|
+| GET /health/ready | Public health check | Trả trạng thái ready của Agent Service. |
+| POST /api/v1/agent/chat | Agent JWT + rate limit | Chạy hội thoại LLM/MCP; trả câu trả lời hoặc thẻ PendingAction chờ xác nhận. |
+| POST /api/v1/agent-actions/{id}/execute | Agent JWT + session hiện hành | Claim action qua HR, thực hiện thao tác tương ứng qua Leave và ghi nhận kết quả. |
+| /mcp | Agent JWT | MCP HTTP Stateless endpoint; không phải API nghiệp vụ cho Web client. |
+
+### Chat request
+
+Body nhận mảng `messages`:
+
+    {
+      "messages": [
+        { "role": "user", "content": "Kiểm tra số dư phép năm nay của tôi" }
+      ]
+    }
+
+Validation:
+- Từ 1 đến 20 message; message cuối phải có role `user`.
+- Role chỉ nhận `user` hoặc `assistant`.
+- Mỗi message có nội dung từ 1 đến 2.000 ký tự.
+- Chat giới hạn tốc độ theo employee ID: bucket tối đa 12 request, bổ sung 12 token mỗi phút. Khi vượt ngưỡng trả HTTP 429 và header `Retry-After`.
+
+Response thông thường:
+
+    {
+      "status": "completed",
+      "text": "..."
+    }
+
+Response cần xác nhận thao tác:
+
+    {
+      "status": "awaiting_confirmation",
+      "text": "...",
+      "pendingAction": {
+        "id": "...",
+        "summary": "...",
+        "expiresAtUtc": "...",
+        "status": "Pending",
+        "actionType": "LEAVE_CREATE",
+        "decision": null
+      }
+    }
+
+MCP công bố **17 tool** gồm **13 tool chỉ đọc** và **4 tool đề xuất**: `propose_create_leave_request`, `propose_cancel_leave_request`, `propose_approve_latest_leave_request`, `propose_leave_decision`. Bốn tool đề xuất ánh xạ vào ba `actionType`: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION` (duyệt đơn mới nhất và duyệt/từ chối đơn cụ thể cùng dùng `LEAVE_DECISION`). Danh mục kỹ thuật và giới hạn từng tool được duy trì tại [Agent design](architecture/AGENT_DESIGN.md). Web chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; tin nhắn chat không phải xác nhận.
+
+### Execute
+
+Web chỉ gọi execute sau khi HR confirm thành công:
+`POST /api/v1/agent-actions/{id}/execute`.
+
+Agent claim action nguyên tử qua HR trước khi gọi Leave:
+- `LEAVE_CREATE`: gọi API tạo đơn hiện có với idempotency key gắn với PendingAction.
+- `LEAVE_CANCEL`: gọi API hủy đơn Pending của caller.
+- `LEAVE_DECISION`: gọi API duyệt/từ chối đơn Pending trong phạm vi được phép.
+
+Nếu kết quả downstream chưa xác định, API trả lỗi có mã `leave_result_unknown`; Web giữ nguyên action để đối soát lại bằng cùng action ID. Không tạo đề xuất mới cho đến khi trạng thái cũ được xác minh.
+
+## 5. Lỗi HTTP
 
 | Status | Ý nghĩa thường gặp |
 |---:|---|
@@ -222,7 +309,7 @@ History ghi Created/Approved/Rejected/Cancelled và được trả kèm `request
 
 Application errors dùng Problem Details (application/problem+json). Client nên xử lý theo HTTP status và validation fields, không phụ thuộc title/detail như error code.
 
-## 5. Chức năng chưa có
+## 6. Chức năng chưa có
 
 - Export/report backend riêng; KPI hiện tổng hợp từ các API hiện có.
 - Notification API/backend delivery.
