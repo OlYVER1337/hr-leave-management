@@ -10,7 +10,7 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
 | Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
-| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — source HEAD **`b1a8a709648c0773d4fe82e7ea0d99e208055e24`** (đối chiếu 10/12/2026); chưa merge vào master. |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — source HEAD **`a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`** (đối chiếu 10/12/2026); chưa merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
@@ -421,13 +421,13 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 
 ## Agent Service — trạng thái code hiện tại trên nhánh feature
 
-- **Source:** nhánh `fix/agent-leave-conversation-flow`, HEAD được rà soát `b1a8a709648c0773d4fe82e7ea0d99e208055e24`; chưa merge vào `master`.
+- **Source:** nhánh `fix/agent-leave-conversation-flow`, HEAD được rà soát `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`; chưa merge vào `master`.
 - **Phạm vi:** 17 MCP tools (13 chỉ đọc, 4 đề xuất thao tác). Phạm vi ban đầu tập trung tạo đơn; cancel/approve/reject là phần mở rộng sau đó.
 - **Runtime/security:** Gemini + MCP HTTP Stateless; Human JWT chỉ tạo/thu hồi session; Agent JWT `aud=agent`, `token_use=agent` cho chat/MCP/execute. HR kiểm tra session và grants hiện hành.
 - **Vận hành:** chat limiter 12 token ban đầu + 12/phút theo employee ID, process-local; chưa có global limiter. Không gửi dữ liệu nhân viên thật qua Gemini Free Tier.
 - **Tài liệu kỹ thuật duy nhất:** [Agent design](architecture/AGENT_DESIGN.md) là nguồn chính cho tool inventory, luồng, session, authorization evidence và rủi ro.
 
-**Kiểm thử trên HEAD:** người dùng đã chạy `dotnet test src\agent-service\AgentService.slnx` trên `b1a8a709648c0773d4fe82e7ea0d99e208055e24` ngày 10/12/2026: **282/282 passed, 0 failed, 0 skipped**, build thành công. Test formatter riêng cũng đạt **1/1**. Terminal output có trong cuộc trao đổi; log/TRX chưa được commit. Kết quả này không xác nhận full regression HR/Leave/Web hay deployment.
+**Kiểm thử do người dùng cung cấp ngày 10/12/2026:** Agent **282/282 passed**, 0 failed/0 skipped tại SHA `b1a8a709648c0773d4fe82e7ea0d99e208055e24`; test formatter riêng đạt 1/1. Các commit từ SHA này đến HEAD hiện tại chỉ cập nhật tài liệu. Sau `git pull --ff-only`, HR **245/245 passed** và Leave **182/182 passed**, đều 0 failed/0 skipped, build thành công tại HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`. Tổng cộng 709/709 tests qua ba solution riêng. Log/TRX chưa được commit. Web tests/build, migration smoke test trên database mới và clean-environment deployment/end-to-end vẫn chưa được xác minh.
 
 ## 10. Đối chiếu đầu ra theo đề tài thực tập
 
