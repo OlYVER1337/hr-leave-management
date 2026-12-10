@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — implementation hiện tại
 
-**Nguồn đối chiếu:** mã Agent trên nhánh `fix/agent-leave-conversation-flow`, source HEAD hiện tại `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` (đối chiếu ngày 10/12/2026; các commit từ `b1a8a709648c0773d4fe82e7ea0d99e208055e24` đến HEAD chỉ cập nhật tài liệu). Nhánh Agent chưa merge vào `master`; đây là trạng thái mã nguồn trên Git, không phải xác nhận triển khai production.
+**Nguồn đối chiếu:** code revision `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` trên nhánh `fix/agent-leave-conversation-flow` (đối chiếu ngày 10/12/2026). Các commit tài liệu được thêm sau revision này không thay đổi source Agent. Nhánh Agent chưa merge vào `master`; đây là trạng thái mã nguồn trên Git, không phải xác nhận triển khai production.
 
 **Kiểm thử Agent Service:** người dùng chạy và cung cấp kết quả PowerShell ngày 10/12/2026 trên SHA `b1a8a709648c0773d4fe82e7ea0d99e208055e24`. Test riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile`: **1/1 passed**. Toàn bộ `dotnet test src\agent-service\AgentService.slnx`: **282/282 passed, 0 failed, 0 skipped**; build thành công. Các commit từ SHA kiểm thử này đến HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` chỉ cập nhật tài liệu, không thay đổi source/test Agent. Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu trong repository. Kết quả này không đại diện cho full regression HR/Leave/Web hoặc nghiệm thu deployment.
 
