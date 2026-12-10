@@ -232,14 +232,20 @@ Chi tiết mở trong accessible modal với lý do, ngày nghỉ, approver, tr�
     └──────────────────────────────────────────────┴─────────────────────────────┘
 
 Client validation đang có:
-- Ngày bắt đầu/kết thúc từ hôm nay trở đi.
-- Ngày kết thúc không trước ngày bắt đầu.
+- Ngày bắt đầu phải từ ngày nghiệp vụ hiện tại trở đi; ngày hiện tại được phép.
+- Ngày kết thúc không trước ngày bắt đầu và không nằm trước ngày hiện tại.
+- Min-date và so sánh ngày dùng business date UTC+07 (`Asia/Ho_Chi_Minh`), không
+  dựa vào ngày local tùy cấu hình của máy người dùng.
 - Ít nhất một ngày làm việc (estimate bỏ cuối tuần và holidays).
+
+Đây là validation hỗ trợ UX; không thay thế kiểm tra có thẩm quyền ở Leave Service.
 - Lý do bắt buộc; UI giới hạn 600 ký tự, backend hiện nhận tối đa 1.000 ký tự.
 - Không cho gửi nếu vượt balance đang hiển thị.
 
 Backend authoritative validation:
-- Range tối đa 366 ngày.
+- `StartDate` phải lớn hơn hoặc bằng ngày nghiệp vụ hiện tại UTC+07
+  (`Asia/Ho_Chi_Minh`); ngày hôm nay được phép, ngày quá khứ bị từ chối.
+- `EndDate >= StartDate`; range tối đa 366 ngày.
 - Lý do bắt buộc, tối đa 1000 ký tự.
 - Employee active; leave type active.
 - Backend tự tính ngày làm việc, bỏ cuối tuần và holidays.

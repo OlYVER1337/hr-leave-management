@@ -125,9 +125,13 @@ Các mục menu, route và thao tác được hiển thị theo permission/scope
 
 1. **Tổng quan** hiển thị thông tin và số dư theo quyền của tài khoản.
 2. Chọn **Tạo đơn nghỉ**, chọn loại nghỉ, ngày bắt đầu/kết thúc và nhập lý do,
-   sau đó chọn **Gửi yêu cầu**. Ngày nghỉ phải từ hôm nay trở đi và có ít nhất
-   một ngày làm việc; cuối tuần/ngày lễ không tính vào thời lượng. Hệ thống
-   kiểm tra lại số dư, ngày trùng và các quy tắc ở backend.
+   sau đó chọn **Gửi yêu cầu**. Ngày bắt đầu phải từ ngày nghiệp vụ hiện tại trở
+   đi theo giờ Việt Nam (UTC+07:00, `Asia/Ho_Chi_Minh`). Được phép bắt đầu ngay
+   hôm nay; không bắt buộc phải đăng ký trước một ngày. Ngày bắt đầu thuộc quá
+   khứ sẽ bị từ chối, kể cả khi ngày kết thúc nằm trong tương lai. Khoảng nghỉ
+   phải có ít nhất một ngày làm việc; cuối tuần/ngày lễ không tính vào thời
+   lượng. Frontend hỗ trợ giới hạn ngày chọn, nhưng Leave Service luôn kiểm tra
+   lại điều kiện ngày ở backend cùng số dư, ngày trùng và các quy tắc nghiệp vụ.
 3. Theo dõi trạng thái trong **Đơn nghỉ của tôi**; đơn đang chờ duyệt có thể
    được hủy theo các điều kiện của hệ thống.
 4. **Lịch nghỉ của nhóm** hiển thị lịch nghỉ; **Hồ sơ của tôi** hiển thị hồ sơ

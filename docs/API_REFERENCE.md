@@ -189,6 +189,12 @@ Trạng thái LeaveRequestStatus: 0 Pending, 1 Approved, 2 Rejected, 3 Cancelled
 ### 3.1. Quy tắc nghiệp vụ
 
 - Employee phải active; leave type phải active.
+- Với `POST /api/v1/leave-requests`, `startDate` phải lớn hơn hoặc bằng ngày
+  nghiệp vụ hiện tại theo UTC+07:00 (`Asia/Ho_Chi_Minh`). Ngày hiện tại được
+  phép; ngày bắt đầu thuộc quá khứ bị từ chối, kể cả khi `endDate` là ngày
+  tương lai. Leave Service xác thực lại ở backend trước khi gọi HR/repository.
+  Validation thất bại trả HTTP 422 Problem Details với lỗi gắn vào trường
+  `startDate`.
 - GET balance và POST synchronize đều lấy catalog authoritative từ HR qua HTTP trước khi đọc/cập nhật số dư; Leave Service không truy cập HR_DB trực tiếp.
 - Balance lưu `PolicyDays`, `Used`, `Pending`; `Entitled = max(PolicyDays, Used + Pending)`, `Available = Entitled - Used - Pending`. Khi HR hạ quota xuống thấp hơn tổng Used + Pending, PolicyDays vẫn được cập nhật; Entitled tạm thời bằng Used + Pending để không tạo số dư âm.
 - Luồng tạo đơn chọn policy version có EffectiveFrom mới nhất nhưng không sau ngày tạo đơn UTC+07:00. Mỗi yearly allocation lưu PolicyVersionId và PolicyDaysAtCreation để truy vết; request cũ không bị đổi policy đã áp dụng.

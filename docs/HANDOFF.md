@@ -161,7 +161,7 @@ docker compose up -d web
 |---|---|
 | HR | Quản lý nhân viên, phòng ban, loại nghỉ và chính sách nhân sự theo quyền được cấp. |
 | Manager | Xem đơn trong phạm vi Team và phê duyệt/từ chối đơn có thể xử lý; xem thông tin nhóm theo quyền. |
-| Employee | Xem thông tin cá nhân/số dư, tạo đơn, theo dõi trạng thái và hủy đơn Pending của chính mình. |
+| Employee | Xem thông tin cá nhân/số dư, tạo đơn có ngày bắt đầu từ hôm nay trở đi theo UTC+07 (`Asia/Ho_Chi_Minh`), theo dõi trạng thái và hủy đơn Pending của chính mình. Ngày hôm nay được phép; ngày quá khứ bị Leave Service từ chối. |
 
 Backend Dynamic RBAC thực thi permission và scope Self/Team/All. React đã dùng permission/scope trong JWT cho menu, route guard và action (PR #18 đã merge vào master). `Employee.Role` và Role claim legacy vẫn được giữ cho tương thích/hiển thị, lọc/thống kê và một số nghiệp vụ legacy; không phải nguồn authorization. Không coi việc ẩn nút trên frontend là lớp bảo vệ API.
 
@@ -396,6 +396,7 @@ Bảng đầy đủ các lượt arrival-rate ngày 26/11 (cả lượt hợp l�
 - PR #21 đổi mặc định `usePagedBlock` để mỗi request gửi đúng một trang UI; áp dụng cho Danh sách nhân viên, Nhân viên phụ trách, Đơn nghỉ phép và Hộp thư phê duyệt. Dropdown 10/25/50 tương ứng `pageSize=10/25/50`; khả năng tải gộp block chỉ còn khi màn hình cấu hình tường minh.
 - Role Assignment UI đã merge qua [PR #27](https://github.com/OlYVER1337/hr-leave-management/pull/27). Chỉ HR có `roles.manage:All` ở API mode mới thấy thao tác; chỉ nhân viên active có phân loại Manager mới đủ điều kiện. UI chỉ cấp/thu hồi role Manager với đúng 7 grant allowlist: `employees.read:Self`, `employees.read:Team`, `leaves.read:Self`, `leaves.read:Team`, `leaves.create:Self`, `leaves.cancel:Self`, `leaves.decide:Team`. Không cấp HR, Auditor hoặc Scope All; không tự cấp; không gán chồng role đặc quyền. Nhân viên mới nhận baseline Employee trong transaction tạo hồ sơ; profile Manager không tự có quyền RBAC Manager. Thu hồi bị chặn khi còn direct reports; khi hợp lệ, UserRole và `Employee.Role` được cập nhật trong cùng transaction và ghi audit. Người dùng đã nghiệm thu runtime các luồng này trên HR Bench. CRUD Role/Permission catalog vẫn chưa có.
 - Leave request lưu policy version và quota snapshot theo yearly allocation. Policy được chọn theo ngày tạo đơn ở business timezone UTC+07; request cũ giữ snapshot đã tạo.
+- Khi tạo đơn, `StartDate` phải từ ngày nghiệp vụ hiện tại trở đi theo UTC+07 (`Asia/Ho_Chi_Minh`); ngày hiện tại được phép, ngày quá khứ bị từ chối. Leave Service kiểm tra ở backend trước khi gọi HR/repository; frontend min-date chỉ là hỗ trợ UX.
 - Balance dùng PolicyDays, Used và Pending; Entitled được suy ra để tránh số dư âm khi quota giảm. Chưa có bulk reconciliation cho toàn bộ nhân viên.
 - Access JWT xác thực stateless; thay đổi/revoke UserRole không thu hồi tức thời access token đã phát, token cũ còn hiệu lực đến expiry. Refresh token có thể bị thu hồi.
 - Readiness/liveness đã được tách qua PR #26: HR kiểm tra SQL; Leave kiểm tra SQL + HR; Redis là cache tùy chọn. HR HttpClient hiện vẫn chưa có circuit breaker/retry.
@@ -529,7 +530,8 @@ Mở frontend `http://localhost:3000`. Trong Development, kiểm tra HR/Leave Sw
 - [ ] HR đăng nhập bằng tài khoản khởi tạo; tạo/xác nhận phòng ban và hồ sơ Manager active.
 - [ ] HR dùng Quản lý vai trò cấp RBAC Manager cho hồ sơ Manager; xác nhận assignment chỉ có bộ grant Self/Team allowlist.
 - [ ] HR tạo Employee và gán Manager trực tiếp; xác nhận Employee không tự nhận role đặc quyền.
-- [ ] Employee đăng nhập, xem balance và tạo một đơn ANNUAL hợp lệ trong ngày làm việc tương lai.
+- [ ] Employee đăng nhập, xem balance và tạo một đơn ANNUAL hợp lệ có ngày bắt đầu từ hôm nay trở đi theo UTC+07 (ngày hôm nay được phép).
+- [ ] Thử gọi API tạo đơn với ngày bắt đầu hôm qua và ngày kết thúc ở tương lai; Leave Service phải từ chối bằng validation HTTP 422.
 - [ ] Manager đăng nhập, chỉ nhìn thấy đơn trong Team và duyệt đơn.
 - [ ] Employee đăng nhập lại; xác nhận trạng thái Approved và đối chiếu Used/Pending/Entitled/Available.
 - [ ] Thử user không có quyền hoặc Manager khác Team; xác nhận backend trả 403/không lộ dữ liệu ngoài scope.
