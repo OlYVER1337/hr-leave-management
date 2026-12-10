@@ -1,49 +1,40 @@
-# Tài liệu dự án HR Leave Management
+# Tài liệu dự án
 
-Mục lục này tách **yêu cầu ban đầu**, **mô tả hệ thống đã triển khai**, **bằng chứng kiểm thử** và **kế hoạch tiếp theo**. Khi tài liệu as-built khác source, dùng mã nguồn và EF Core migrations trên revision/branch đang bàn giao làm căn cứ; ghi rõ SHA cho mọi kết quả test/benchmark.
+Bắt đầu từ [README dự án](../README.md) để cấu hình và chạy hệ thống. Trang này là mục lục; mỗi tài liệu chuyên sâu phụ trách một chủ đề để tránh lặp nội dung.
 
-## 1. Bắt đầu và phạm vi
+## Sử dụng và bàn giao
 
-- [README dự án](../README.md): cấu hình môi trường, Docker Compose, seed tài khoản và lệnh test.
-- [Mô tả hệ thống gốc](requirements/system-description.docx): yêu cầu/đề xuất ban đầu, không phải mô tả bảo đảm của code hiện tại.
-- [Đề tài thực tập 2026](requirements/internship-project-2026.docx): tiêu chí bàn giao gốc.
-- [Backlog](planning/BACKLOG.md): gap đã xác nhận và thứ tự ưu tiên tiếp theo.
+- [USER-GUIDE](USER-GUIDE.md): thao tác theo HR, Manager, Employee và Agent.
+- [HANDOFF](HANDOFF.md): trạng thái source, cách tiếp nhận, kết quả kiểm thử và giới hạn cần biết.
+- [API_REFERENCE](API_REFERENCE.md): route, authorization, request/response và lỗi HTTP.
 
-## 2. Kiến trúc, bảo mật và API
+## Kiến trúc và thiết kế
 
-- [System design](architecture/SYSTEM_DESIGN.md): service boundary, data ownership, request flow, consistency, failure mode và giới hạn vận hành.
-- [Agent design](architecture/AGENT_DESIGN.md): nguồn kỹ thuật chính cho 17 MCP tools (13 read-only, 4 đề xuất), quyền/session, bằng chứng phân quyền và rủi ro vận hành.
-- [Database design](architecture/DATABASE_DESIGN.md): HR_DB/Leave_DB schema, Dynamic RBAC, indexes, constraints, migrations và seed data.
-- [Dynamic Authorization Design](architecture/AUTHORIZATION_DESIGN.md): permissions, scopes, JWT, UserRole assignment, escalation protection và Team rules.
-- [API reference](API_REFERENCE.md): route, permission/scope, pagination, payload và lỗi HTTP.
-- [Sơ đồ kiến trúc và database](architecture/README.md): Mermaid source và các bản xuất hình.
+- [SYSTEM_DESIGN](architecture/SYSTEM_DESIGN.md): runtime, service boundary, luồng nghiệp vụ và tính nhất quán.
+- [AUTHORIZATION_DESIGN](architecture/AUTHORIZATION_DESIGN.md): Role, Permission, Scope, JWT và Team rules.
+- [DATABASE_DESIGN](architecture/DATABASE_DESIGN.md): HR_DB, Leave_DB, migrations, seed và policy snapshot.
+- [AGENT_DESIGN](architecture/AGENT_DESIGN.md): MCP tools, Agent session, PendingAgentAction, bảo mật và giới hạn.
+- [Sơ đồ Mermaid](architecture/README.md): source kiến trúc, sequence và ERD.
+- [Design System](design/DESIGN_SYSTEM.md) và [Wireframes](design/WIREFRAMES.md): giao diện và tương tác.
 
-## 3. Giao diện
+## Kiểm thử và hiệu năng
 
-- [Design System](design/DESIGN_SYSTEM.md): visual token, typography, layout, component, responsive và accessibility.
-- [Wireframes](design/WIREFRAMES.md): màn hình, route guard, API trace và giới hạn frontend hiện tại.
-- [Hướng dẫn sử dụng, test và demo](USER-GUIDE.md): thao tác theo HR/Manager/Employee và Agent ở Demo mode/API mode.
+- [Demo và acceptance](testing/demo-and-acceptance.md): sign-off E2E và tóm tắt kết quả kiểm thử.
+- [Dynamic Authorization validation](testing/dynamic-authorization-validation.md): quy trình dựng stack test, seed và xác minh.
+- [Dynamic Authorization benchmark results](testing/dynamic-authorization-benchmark-results.md): số liệu Workforce/Approval và raw evidence.
+- [Approval benchmark guide](testing/approval-benchmark-guide.md): cấu hình và cách chạy workload Approval.
+- [Redis performance](performance/redis-performance.md): thiết kế cache và kết quả đo Redis ON/OFF.
 
-## 4. Kiểm thử và hiệu năng
+## Kế hoạch và yêu cầu gốc
 
-- [Kịch bản demo, kết quả test và acceptance](testing/demo-and-acceptance.md): bằng chứng test, chẩn đoán, demo và các hạng mục cần nghiệm thu lại.
-- [Xác minh Dynamic RBAC và chạy benchmark](testing/dynamic-authorization-validation.md): stack hrbench, SQL/Redis integration tests, seed dữ liệu và k6 commands.
-- [Approval benchmark guide](testing/approval-benchmark-guide.md): cấu hình dùng chung, seed/verifier, chạy constant-vus và constant-arrival-rate, cách đọc raw/summary evidence.
-- [Kết quả benchmark Dynamic RBAC/HR lookup](testing/dynamic-authorization-benchmark-results.md): Workforce paged-v2 và các phép đo Approval lịch sử/arrival-rate, tách riêng theo workload.
-- [Báo cáo Redis](performance/redis-performance.md): cache-aside, TTL, invalidation, fallback và benchmark Catalog Redis ON/OFF.
-- [Bằng chứng thô](testing/evidence/): TRX, k6 JSON, log build và số liệu quan sát.
+- [Backlog](planning/BACKLOG.md): các gap còn mở và tính năng tùy chọn.
+- requirements/: đề bài và tài liệu yêu cầu ban đầu; dùng làm baseline, không thay thế mô tả implementation.
 
-## 5. Hướng dẫn chạy và bàn giao hệ thống
+## Quy ước
 
-- [README dự án](../README.md): cấu hình môi trường, Docker Compose, tài khoản khởi tạo và lệnh test.
-- [Tài liệu bàn giao và checklist sign-off](HANDOFF.md): hướng dẫn setup, tài khoản/vai trò, Swagger, test, benchmark, đối chiếu 10 đầu ra đề tài và kịch bản nghiệm thu.
-
-## Quy ước cập nhật
-
-- Tài liệu trong requirements/ là baseline yêu cầu gốc; không sửa để biến yêu cầu ban đầu thành implementation đã có.
-- Tài liệu kiến trúc/API/DB mô tả trạng thái as-built; khi code thay đổi phải cập nhật đồng thời.
-- Backlog chỉ liệt kê việc chưa triển khai hoặc cần xác minh lại. Không biến đề xuất thành tính năng đã hoàn thành.
-- Test phải ghi ngày chạy, revision và số skipped. TRX cũ không được xem là kết quả của HEAD mới.
-- Benchmark phải ghi workload, VU, duration, page size, data set, Git SHA và image ID. Không lấy trung bình p95 của các lượt làm p95 của một tập dữ liệu gộp.
-- Mermaid trong architecture/diagrams/mermaid/ là source chỉnh sửa. PNG/SVG cần xuất lại sau khi source đổi; nếu chưa xuất, phải ghi rõ ảnh là snapshot cũ.
-- Không ghi secrets, password, access token hoặc connection string thật vào Git.
+- README gốc là nguồn cho setup local; USER-GUIDE chỉ mô tả thao tác; HANDOFF chỉ tổng hợp trạng thái bàn giao.
+- Tài liệu kiến trúc/API/DB mô tả implementation; khi có khác biệt, đối chiếu source và EF Core migrations trên revision đang dùng.
+- Tài liệu kiểm thử ghi rõ revision, môi trường, passed/failed/skipped; không cộng kết quả từ các SHA khác nhau thành một lượt regression.
+- Benchmark phải giữ workload, seed, page size, Git SHA và image ID. Số liệu lịch sử không đại diện cho production capacity.
+- File Mermaid trong architecture/diagrams/mermaid/ là nguồn chỉnh sửa; không sửa trực tiếp PNG/SVG.
+- Không commit .env, password, token, API key hoặc connection string chứa bí mật.

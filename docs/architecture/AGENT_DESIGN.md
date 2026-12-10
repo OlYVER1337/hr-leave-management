@@ -1,12 +1,12 @@
 # Thiết kế tích hợp Agent — implementation hiện tại
 
-**Nguồn đối chiếu:** code revision `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` trên nhánh `fix/agent-leave-conversation-flow` (đối chiếu ngày 10/12/2026). Các commit tài liệu được thêm sau revision này không thay đổi source Agent. Nhánh Agent chưa merge vào `master`; đây là trạng thái mã nguồn trên Git, không phải xác nhận triển khai production.
+**Trạng thái source:** Agent HR Leave đã được tích hợp vào master qua PR #31, squash commit 645f925e8ec65fd20800b478a6ea6cf58a6ab79a ngày 10/12/2026. Tài liệu mô tả implementation đã merge; không phải xác nhận triển khai production.
 
-**Kiểm thử Agent Service:** người dùng chạy và cung cấp kết quả PowerShell ngày 10/12/2026 trên SHA `b1a8a709648c0773d4fe82e7ea0d99e208055e24`. Test riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile`: **1/1 passed**. Toàn bộ `dotnet test src\agent-service\AgentService.slnx`: **282/282 passed, 0 failed, 0 skipped**; build thành công. Các commit từ SHA kiểm thử này đến HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` chỉ cập nhật tài liệu, không thay đổi source/test Agent. Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu trong repository. Kết quả này không đại diện cho full regression HR/Leave/Web hoặc nghiệm thu deployment.
+**Kiểm thử:** Agent Service đạt 282/282 tests trên SHA b1a8a709648c0773d4fe82e7ea0d99e208055e24. HR Service đạt 245/245 và Leave Service đạt 182/182 trên SHA a8e7b24013a0ea331ac8ad7965fbe3fccea0e794. Đây là các lượt chạy riêng, không phải full regression trên cùng SHA. Console output được cung cấp trong cuộc trao đổi; log/TRX chưa lưu trong repository.
 
-**Phạm vi hiện tại:** Agent dùng Gemini qua Agent Service và MCP Stateless, công bố **17 MCP tools** gồm **13 tool chỉ đọc** và **4 tool đề xuất thao tác**: tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất, và duyệt/từ chối một đơn đã xác định. Không có RAG, vector database hoặc database riêng cho Agent.
+**Phạm vi hiện tại:** Agent dùng Gemini qua Agent Service và MCP Stateless, công bố 17 tools gồm 13 tool chỉ đọc và 4 tool đề xuất thao tác: tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất và duyệt/từ chối một đơn đã xác định. Không có RAG, vector database hoặc database riêng cho Agent.
 
-**Lịch sử phạm vi:** PR #31 được mở ngày 01/12/2026 với luồng ban đầu tập trung vào đề xuất tạo đơn nghỉ. Phạm vi được mở rộng sau đó: migration `20261204050000_AllowLeaveCancelAgentActions` bổ sung đề xuất hủy; migration `20261204100000_AddLeaveDecisionAgentActions` bổ sung đề xuất duyệt/từ chối. Vì vậy cancel/approve/reject là phần mở rộng sau phạm vi tạo đơn ban đầu, không phải phạm vi ban đầu của Agent.
+**Lịch sử phạm vi:** PR #31 ban đầu tập trung vào đề xuất tạo đơn nghỉ. Hủy đơn và quyết định đơn được bổ sung sau đó qua migration 20261204050000_AllowLeaveCancelAgentActions và 20261204100000_AddLeaveDecisionAgentActions.
 ---
 
 ## 1. Mục tiêu và phạm vi
