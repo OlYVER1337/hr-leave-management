@@ -61,8 +61,10 @@ IF @ManagerId IS NULL
     THROW 51002, 'An active Manager is required before seeding load-test employees.', 1;
 
 DECLARE @ManagerRoleId int = (SELECT Id FROM dbo.Roles WHERE Code = N'Manager' AND IsActive = 1);
-IF @ManagerRoleId IS NULL
-    THROW 51006, 'The Manager role must exist. Start hr-service once so authorization is seeded.', 1;
+DECLARE @EmployeeRoleId int = (SELECT Id FROM dbo.Roles WHERE Code = N'Employee' AND IsActive = 1);
+
+IF @ManagerRoleId IS NULL OR @EmployeeRoleId IS NULL
+    THROW 51006, 'The Manager and Employee roles must exist. Start hr-service once so authorization is seeded.', 1;
 
 CREATE TABLE #LoadTestManagers
 (
@@ -184,6 +186,20 @@ INNER JOIN #LoadTestManagers AS m ON m.Number = a.ManagerNumber;
 
 IF (SELECT COUNT(*) FROM #LoadTestEmployees) <> @EmployeeCount
     THROW 51003, 'The requested load-test employee set could not be prepared.', 1;
+
+-- Employees are inserted after AuthorizationSeeder runs at HR startup.
+-- Assign the least-privilege Employee role here, including existing fixture
+-- accounts that have no active RBAC assignment. Preserve any active manual grant.
+INSERT INTO dbo.UserRoles (EmployeeId, RoleId, GrantedByEmployeeId, GrantedAtUtc)
+SELECT employee.EmployeeId, @EmployeeRoleId, NULL, SYSUTCDATETIME()
+FROM #LoadTestEmployees AS employee
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM dbo.UserRoles AS existingRole
+    WHERE existingRole.EmployeeId = employee.EmployeeId
+      AND existingRole.RevokedAtUtc IS NULL
+);
 
 INSERT INTO #AllLoadTestEmployees (EmployeeId)
 SELECT Id
