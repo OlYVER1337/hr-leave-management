@@ -473,16 +473,17 @@ Leave Service regression sau thay đổi Calendar đạt **140/140**, 0 failed/0
 Người dùng sẽ thực hiện lượt chạy trên clone mới và database mới. Chưa có output chứng minh clean deployment hoặc end-to-end flow sau PR #29. Thực hiện checklist chi tiết tại [Handoff, Mục 16](../HANDOFF.md#16-clean-environment-deployment-và-end-to-end-sign-off--đang-chờ-thực-hiện). Chỉ đánh dấu đạt khi đã xác nhận Compose, migrations/seed, health/readiness, frontend API mode, Swagger/OpenAPI và luồng HR → Employee → Manager → Employee trên cùng lần chạy.
 
 
-### 7.12. Agent Service và Agent chat widget — 09/12/2026
+### 7.12. Agent Service và Agent chat widget — kiểm thử ngày 10/12/2026
 
-Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD `90b5c71449dcd0e95bc74113872909c45ddfbf3f` ngày 10/12/2026; chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
+Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD `b1a8a709648c0773d4fe82e7ea0d99e208055e24` ngày 10/12/2026; chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
 
-**Trạng thái kiểm thử tự động trên HEAD ngày 10/12/2026:**
+**Kết quả kiểm thử tự động trên HEAD ngày 10/12/2026** (terminal output do người dùng cung cấp):
 
-- SHA mục tiêu: `90b5c71449dcd0e95bc74113872909c45ddfbf3f`.
-- Lệnh cần chạy: `dotnet test src\agent-service\AgentService.slnx`.
-- Kết quả: chưa chạy/xác minh trên HEAD trong lần rà soát này; Passed/Failed/Skipped chưa đo; không có console log hoặc TRX được lưu.
-- Không dùng số liệu test từ revision cũ để kết luận HEAD đã đạt. Chỉ ghi pass sau khi chạy đúng SHA và lưu log/TRX kèm ngày.
+- SHA mục tiêu: `b1a8a709648c0773d4fe82e7ea0d99e208055e24`.
+- Test riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile`: **1/1 passed**.
+- `dotnet test src\agent-service\AgentService.slnx`: **282/282 passed, 0 failed, 0 skipped**; build thành công.
+- Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu vào repository.
+- Kết quả này chỉ xác nhận Agent Service trên SHA nêu trên, không phải full regression HR/Leave/Web hoặc bằng chứng triển khai/nghiệm thu production.
 
 **Kết quả kiểm tra thủ công được người dùng cung cấp ngày 09/12/2026** (không có log, ảnh Network, request/response capture, image/container digest hoặc SHA binary được lưu; đây là kết quả exploratory do người dùng báo cáo, không phải bằng chứng kiểm thử có thể tái lập):
 
@@ -494,9 +495,9 @@ Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD
 - Số dư cá nhân năm 2026: ANNUAL còn 9 ngày, SICK còn 8 ngày; chính sách 2027 trả ANNUAL 12 ngày/năm, SICK 10 ngày/năm.
 - Chào hỏi hoạt động; câu hỏi ngoài nghiệp vụ như phép tính đơn giản bị từ chối.
 
-**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Source có regression test tương ứng, nhưng chưa có log xác nhận test chạy trên HEAD hoặc runtime sau rebuild.
+**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Regression test cho formatter đã pass và toàn bộ AgentService suite đạt 282/282 trên SHA nêu trên. Tuy nhiên, kết quả automated test không thay thế việc kiểm tra lại runtime/widget sau khi rebuild.
 
-**Kiểm thử lại trên branch hiện tại:**
+**Lệnh tái lập kiểm thử trên branch hiện tại:**
 
 ```powershell
 git pull --ff-only
