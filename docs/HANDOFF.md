@@ -421,7 +421,7 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 
 ## Agent Service — trạng thái code hiện tại trên nhánh feature
 
-- **Source:** nhánh `fix/agent-leave-conversation-flow`, HEAD được rà soát `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`; chưa merge vào `master`.
+- **Source:** nhánh `fix/agent-leave-conversation-flow`, Code revision được rà soát `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`; chưa merge vào `master`.
 - **Phạm vi:** 17 MCP tools (13 chỉ đọc, 4 đề xuất thao tác). Phạm vi ban đầu tập trung tạo đơn; cancel/approve/reject là phần mở rộng sau đó.
 - **Runtime/security:** Gemini + MCP HTTP Stateless; Human JWT chỉ tạo/thu hồi session; Agent JWT `aud=agent`, `token_use=agent` cho chat/MCP/execute. HR kiểm tra session và grants hiện hành.
 - **Vận hành:** chat limiter 12 token ban đầu + 12/phút theo employee ID, process-local; chưa có global limiter. Không gửi dữ liệu nhân viên thật qua Gemini Free Tier.
