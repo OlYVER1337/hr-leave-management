@@ -1,321 +1,321 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<testsuites name="vitest tests" tests="138" failures="0" errors="0" time="43.912387054">
-    <testsuite name="src/App.test.tsx" timestamp="2026-12-10T09:34:26.006Z" hostname="badef31c08b0" tests="5" failures="0" errors="0" skipped="0" time="1.04668696">
-        <testcase classname="src/App.test.tsx" name="App permission guards &gt; cho phép HR tạo đơn cá nhân khi có leaves.create:Self" time="0.360022883">
+<testsuites name="vitest tests" tests="138" failures="0" errors="0" time="41.896028155">
+    <testsuite name="src/App.test.tsx" timestamp="2026-12-10T10:20:49.701Z" hostname="89f0d87c2a90" tests="5" failures="0" errors="0" skipped="0" time="0.38376871">
+        <testcase classname="src/App.test.tsx" name="App permission guards &gt; cho phép HR tạo đơn cá nhân khi có leaves.create:Self" time="0.13487896">
         </testcase>
-        <testcase classname="src/App.test.tsx" name="App permission guards &gt; cho phép Employee duyệt khi được cấp leaves.decide:Team dù role legacy là Employee" time="0.177925582">
+        <testcase classname="src/App.test.tsx" name="App permission guards &gt; cho phép Employee duyệt khi được cấp leaves.decide:Team dù role legacy là Employee" time="0.054187865">
         </testcase>
-        <testcase classname="src/App.test.tsx" name="App permission guards &gt; không cho Manager vào trang duyệt khi thiếu leaves.decide:Team/All" time="0.26886882">
+        <testcase classname="src/App.test.tsx" name="App permission guards &gt; không cho Manager vào trang duyệt khi thiếu leaves.decide:Team/All" time="0.090564815">
         </testcase>
-        <testcase classname="src/App.test.tsx" name="App permission guards &gt; không cho Employee mở inbox khi có quyền duyệt nhưng thiếu quyền đọc Team" time="0.088499989">
+        <testcase classname="src/App.test.tsx" name="App permission guards &gt; không cho Employee mở inbox khi có quyền duyệt nhưng thiếu quyền đọc Team" time="0.04325516">
         </testcase>
-        <testcase classname="src/App.test.tsx" name="App permission guards &gt; không cho Employee tạo đơn khi thiếu leaves.create:Self" time="0.140548799">
-        </testcase>
-    </testsuite>
-    <testsuite name="src/contexts.test.tsx" timestamp="2026-12-10T09:34:26.014Z" hostname="badef31c08b0" tests="2" failures="0" errors="0" skipped="0" time="0.201891092">
-        <testcase classname="src/contexts.test.tsx" name="AuthContext permission refresh &gt; đồng bộ grant mới sau refresh khi event thuộc đúng user đang đăng nhập" time="0.16851779">
-        </testcase>
-        <testcase classname="src/contexts.test.tsx" name="AuthContext permission refresh &gt; bỏ qua event refresh thuộc một tài khoản khác" time="0.028355113">
+        <testcase classname="src/App.test.tsx" name="App permission guards &gt; không cho Employee tạo đơn khi thiếu leaves.create:Self" time="0.056764959">
         </testcase>
     </testsuite>
-    <testsuite name="src/components/AgentChatWidget.test.tsx" timestamp="2026-12-10T09:34:26.017Z" hostname="badef31c08b0" tests="22" failures="0" errors="0" skipped="0" time="7.201369815">
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; opens and closes the chat from the floating bubble" time="0.551414701">
+    <testsuite name="src/contexts.test.tsx" timestamp="2026-12-10T10:20:49.709Z" hostname="89f0d87c2a90" tests="2" failures="0" errors="0" skipped="0" time="0.051651201">
+        <testcase classname="src/contexts.test.tsx" name="AuthContext permission refresh &gt; đồng bộ grant mới sau refresh khi event thuộc đúng user đang đăng nhập" time="0.043004126">
         </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders leave balances as a structured table" time="1.157599836">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders employee statistics inside a structured result card" time="0.582943637">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders multiline leave statistics as KPI cards and a separate employee breakdown" time="0.771690305">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders a single-line department statistic as a KPI card" time="0.495489739">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; normalizes escaped Markdown before rendering one-line manager statistics" time="0.348139383">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders employee lookup details inside a structured result card" time="0.291926253">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders multiple leave requests as separate cards in a result card" time="0.314426726">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders all filtered leave requests as separate visual cards with IDs and status badges" time="0.334956759">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; parses legacy leave entries with the date range and working days in one parenthesis" time="0.239264744">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; keeps employee profile and recent leave requests in one structured card" time="0.272460993">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders department counts as compact metric tiles" time="0.193993609">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders leave request details and history in a structured card" time="0.146108519">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; sends a chat message and shows the returned leave proposal card" time="0.174407302">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; confirms a proposal and executes the leave request only after the click" time="0.148461435">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; confirms a leave cancellation proposal with cancellation-specific labels" time="0.142390955">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; confirms a manager leave decision only from the decision card" time="0.130962805">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; shows the correct confirmation and result for a rejected leave request" time="0.156895934">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; does not execute a proposal when the user types confirmation in chat" time="0.297131999">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; allows retrying an unknown execution result without confirming the proposal twice" time="0.168274569">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; retries confirmation when the first confirmation response is lost" time="0.155991694">
-        </testcase>
-        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; cancels a pending proposal without executing it" time="0.12057759">
+        <testcase classname="src/contexts.test.tsx" name="AuthContext permission refresh &gt; bỏ qua event refresh thuộc một tài khoản khác" time="0.006453258">
         </testcase>
     </testsuite>
-    <testsuite name="src/components/AppShell.test.tsx" timestamp="2026-12-10T09:34:26.037Z" hostname="badef31c08b0" tests="3" failures="0" errors="0" skipped="0" time="0.808991748">
-        <testcase classname="src/components/AppShell.test.tsx" name="AppShell permission navigation &gt; shows approval navigation for an Employee with both read and decide scopes" time="0.524032217">
+    <testsuite name="src/components/AgentChatWidget.test.tsx" timestamp="2026-12-10T10:20:49.712Z" hostname="89f0d87c2a90" tests="22" failures="0" errors="0" skipped="0" time="8.964383733">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; opens and closes the chat from the floating bubble" time="0.48265578">
         </testcase>
-        <testcase classname="src/components/AppShell.test.tsx" name="AppShell permission navigation &gt; hides approval navigation for a Manager without the decision permission" time="0.132689101">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders leave balances as a structured table" time="0.609527182">
         </testcase>
-        <testcase classname="src/components/AppShell.test.tsx" name="AppShell permission navigation &gt; shows the read-only employee list only with employees.read:All" time="0.147417069">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders employee statistics inside a structured result card" time="0.242308717">
         </testcase>
-    </testsuite>
-    <testsuite name="src/components/ToastProvider.test.tsx" timestamp="2026-12-10T09:34:26.040Z" hostname="badef31c08b0" tests="1" failures="0" errors="0" skipped="0" time="0.1972182">
-        <testcase classname="src/components/ToastProvider.test.tsx" name="ToastProvider &gt; deduplicates identical messages while the first toast is visible" time="0.193749068">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders multiline leave statistics as KPI cards and a separate employee breakdown" time="0.282407608">
         </testcase>
-    </testsuite>
-    <testsuite name="src/hooks/usePagedBlock.test.ts" timestamp="2026-12-10T09:34:26.041Z" hostname="badef31c08b0" tests="8" failures="0" errors="0" skipped="0" time="1.192383067">
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; can reuse one API block for two UI pages when explicitly enabled" time="0.242987286">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders a single-line department statistic as a KPI card" time="0.392049871">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; requests the exact UI page size by default" time="0.122371171">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; normalizes escaped Markdown before rendering one-line manager statistics" time="0.580438303">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; requests the selected UI page directly when entering page three" time="0.117929848">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders employee lookup details inside a structured result card" time="0.285659176">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; does not request more than 100 records for a UI page size of 100" time="0.109217947">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders multiple leave requests as separate cards in a result card" time="0.333168502">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; does not reuse the count from a different filter" time="0.108148468">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders all filtered leave requests as separate visual cards with IDs and status badges" time="0.509718998">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; keeps the known count when the UI page size changes" time="0.109671891">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; parses legacy leave entries with the date range and working days in one parenthesis" time="0.423852893">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; evicts the least recently used block after four blocks have been cached" time="0.320705302">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; keeps employee profile and recent leave requests in one structured card" time="0.475799913">
         </testcase>
-        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; exposes a failed block request without remaining in loading state" time="0.052858284">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders department counts as compact metric tiles" time="0.501733564">
         </testcase>
-    </testsuite>
-    <testsuite name="src/pages/ApprovalsPage.test.tsx" timestamp="2026-12-10T09:34:26.047Z" hostname="badef31c08b0" tests="7" failures="0" errors="0" skipped="0" time="5.111011054">
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; approves a pending request and refreshes the inbox" time="2.227731884">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; renders leave request details and history in a structured card" time="0.521638237">
         </testcase>
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; sends the selected page size to the approval inbox API" time="0.439278864">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; sends a chat message and shows the returned leave proposal card" time="0.528153238">
         </testcase>
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; resolves employee name or code to employee IDs before searching the inbox" time="0.581378291">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; confirms a proposal and executes the leave request only after the click" time="0.358372059">
         </testcase>
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; hides read metrics when the caller only has decision permission" time="0.079593134">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; confirms a leave cancellation proposal with cancellation-specific labels" time="0.322066086">
         </testcase>
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; shows an error notification when the decision fails" time="0.182348942">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; confirms a manager leave decision only from the decision card" time="0.335454211">
         </testcase>
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; paginates approval requests and resets to the first page when searching" time="1.239447697">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; shows the correct confirmation and result for a rejected leave request" time="0.395894005">
         </testcase>
-        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; clamps the current page when a decision removes requests from the last page" time="0.354765433">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; does not execute a proposal when the user types confirmation in chat" time="0.53706779">
         </testcase>
-    </testsuite>
-    <testsuite name="src/pages/CalendarPage.test.tsx" timestamp="2026-12-10T09:34:26.056Z" hostname="badef31c08b0" tests="2" failures="0" errors="0" skipped="0" time="1.685303576">
-        <testcase classname="src/pages/CalendarPage.test.tsx" name="CalendarPage &gt; filters calendar events by employee name or code and exposes sorting controls" time="1.450623734">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; allows retrying an unknown execution result without confirming the proposal twice" time="0.339456047">
         </testcase>
-        <testcase classname="src/pages/CalendarPage.test.tsx" name="CalendarPage &gt; shows approved leave and holidays on the selected day" time="0.227107989">
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; retries confirmation when the first confirmation response is lost" time="0.294325752">
+        </testcase>
+        <testcase classname="src/components/AgentChatWidget.test.tsx" name="AgentChatWidget &gt; cancels a pending proposal without executing it" time="0.204781264">
         </testcase>
     </testsuite>
-    <testsuite name="src/pages/DashboardPage.test.tsx" timestamp="2026-12-10T09:34:26.058Z" hostname="badef31c08b0" tests="3" failures="0" errors="0" skipped="0" time="1.562428265">
-        <testcase classname="src/pages/DashboardPage.test.tsx" name="DashboardPage &gt; labels HR balance as the signed-in user’s balance" time="0.90671861">
+    <testsuite name="src/components/AppShell.test.tsx" timestamp="2026-12-10T10:20:49.730Z" hostname="89f0d87c2a90" tests="3" failures="0" errors="0" skipped="0" time="0.336001991">
+        <testcase classname="src/components/AppShell.test.tsx" name="AppShell permission navigation &gt; shows approval navigation for an Employee with both read and decide scopes" time="0.218176131">
         </testcase>
-        <testcase classname="src/pages/DashboardPage.test.tsx" name="DashboardPage &gt; counts only the manager’s approval inbox, excluding their own pending request" time="0.483751399">
+        <testcase classname="src/components/AppShell.test.tsx" name="AppShell permission navigation &gt; hides approval navigation for a Manager without the decision permission" time="0.047267441">
         </testcase>
-        <testcase classname="src/pages/DashboardPage.test.tsx" name="DashboardPage &gt; counts only the employee’s own pending requests" time="0.164295158">
-        </testcase>
-    </testsuite>
-    <testsuite name="src/pages/DepartmentsPage.test.tsx" timestamp="2026-12-10T09:34:26.061Z" hostname="badef31c08b0" tests="1" failures="0" errors="0" skipped="0" time="1.420734386">
-        <testcase classname="src/pages/DepartmentsPage.test.tsx" name="DepartmentsPage &gt; creates a department and refreshes the list" time="1.41071241">
+        <testcase classname="src/components/AppShell.test.tsx" name="AppShell permission navigation &gt; shows the read-only employee list only with employees.read:All" time="0.067220364">
         </testcase>
     </testsuite>
-    <testsuite name="src/pages/EmployeesPage.test.tsx" timestamp="2026-12-10T09:34:26.063Z" hostname="badef31c08b0" tests="12" failures="0" errors="0" skipped="0" time="6.511120724">
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; loads employee summary in one request instead of three count queries" time="0.649532008">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; paginates employee rows and returns to the first page when filtering" time="2.812638622">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; supports changing the number of employees per page" time="0.800378742">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; requests the matching API page when navigating through employee pages" time="0.47018798">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; sorts employees by name in ascending and descending order" time="0.428384086">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; filters employees by the selected department name" time="0.129321419">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; does not offer HR as a role in the normal employee creation form" time="0.251407362">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; hides direct-manager assignment for Manager profiles" time="0.262674135">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; shows role management only for active Manager profiles when the caller has roles.manage" time="0.162459292">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; loads the allowlisted Manager role and grants it to an eligible employee" time="0.195737422">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; allows Manager revocation only through the role dialog action" time="0.154722704">
-        </testcase>
-        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; shows the employee code as system-generated instead of editable input" time="0.188085794">
+    <testsuite name="src/components/ToastProvider.test.tsx" timestamp="2026-12-10T10:20:49.733Z" hostname="89f0d87c2a90" tests="1" failures="0" errors="0" skipped="0" time="0.138228753">
+        <testcase classname="src/components/ToastProvider.test.tsx" name="ToastProvider &gt; deduplicates identical messages while the first toast is visible" time="0.135210032">
         </testcase>
     </testsuite>
-    <testsuite name="src/pages/LeaveRequestsPage.test.tsx" timestamp="2026-12-10T09:34:26.072Z" hostname="badef31c08b0" tests="11" failures="0" errors="0" skipped="0" time="4.186200951">
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; sends the selected page size to the leave requests API" time="0.859497392">
+    <testsuite name="src/hooks/usePagedBlock.test.ts" timestamp="2026-12-10T10:20:49.736Z" hostname="89f0d87c2a90" tests="8" failures="0" errors="0" skipped="0" time="1.047071529">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; can reuse one API block for two UI pages when explicitly enabled" time="0.091718313">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; resolves employee name or code to employee IDs before searching the organization leave list" time="1.076196215">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; requests the exact UI page size by default" time="0.113707301">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; sorts the currently loaded page by employee name and code" time="0.557034753">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; requests the selected UI page directly when entering page three" time="0.111395877">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; opens request details in an accessible dialog and closes with Escape" time="0.397104611">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; does not request more than 100 records for a UI page size of 100" time="0.112431231">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; loads request and history together and renders the timeline details" time="0.332895321">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; does not reuse the count from a different filter" time="0.110056601">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows an empty history state when the request has no history records" time="0.279066887">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; keeps the known count when the UI page size changes" time="0.116967648">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows a history loading error without hiding request details" time="0.430576605">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; evicts the least recently used block after four blocks have been cached" time="0.330121893">
         </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; marks report export unavailable instead of offering a non-working action" time="0.095780561">
-        </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows a loading state while leave requests are being fetched" time="0.03807325">
-        </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows the request loading error" time="0.065673206">
-        </testcase>
-        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows the empty state when no leave requests exist" time="0.049239492">
+        <testcase classname="src/hooks/usePagedBlock.test.ts" name="usePagedBlock &gt; exposes a failed block request without remaining in loading state" time="0.056108633">
         </testcase>
     </testsuite>
-    <testsuite name="src/pages/LoginPage.test.tsx" timestamp="2026-12-10T09:34:26.081Z" hostname="badef31c08b0" tests="2" failures="0" errors="0" skipped="0" time="2.574960904">
-        <testcase classname="src/pages/LoginPage.test.tsx" name="LoginPage &gt; submits credentials, shows success notification, and navigates to the app" time="1.572967196">
+    <testsuite name="src/pages/ApprovalsPage.test.tsx" timestamp="2026-12-10T10:20:49.743Z" hostname="89f0d87c2a90" tests="7" failures="0" errors="0" skipped="0" time="5.252877969">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; approves a pending request and refreshes the inbox" time="1.966063607">
         </testcase>
-        <testcase classname="src/pages/LoginPage.test.tsx" name="LoginPage &gt; shows an authentication error without navigating away" time="0.986967473">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; sends the selected page size to the approval inbox API" time="0.501560408">
         </testcase>
-    </testsuite>
-    <testsuite name="src/pages/ManagerTeamPage.test.tsx" timestamp="2026-12-10T09:34:26.083Z" hostname="badef31c08b0" tests="4" failures="0" errors="0" skipped="0" time="2.275212128">
-        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; loads and displays only the manager team returned by the team service" time="0.304657297">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; resolves employee name or code to employee IDs before searching the inbox" time="0.644996477">
         </testcase>
-        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; sends the selected UI page size unchanged to the employees API" time="0.61823519">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; hides read metrics when the caller only has decision permission" time="0.137228982">
         </testcase>
-        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; filters the manager team and opens a read-only employee detail dialog" time="1.230951897">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; shows an error notification when the decision fails" time="0.264557012">
         </testcase>
-        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; shows an empty state when the manager has no assigned active employees" time="0.110209826">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; paginates approval requests and resets to the first page when searching" time="1.280607697">
         </testcase>
-    </testsuite>
-    <testsuite name="src/pages/PoliciesPage.test.tsx" timestamp="2026-12-10T09:34:26.087Z" hostname="badef31c08b0" tests="15" failures="0" errors="0" skipped="0" time="4.974066113">
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; shows only the three built-in leave types and has no create-type action" time="0.908344729">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; offers version creation only for balance-deducting policies" time="0.294283697">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; shows the current policies by default and opens history for one leave type" time="0.350345212">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; shows all versions grouped by leave type when history view is selected" time="0.282933413">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; allows current-year policy versions from the current business date onward" time="0.502068639">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; opens a new current-year version after the latest scheduled version" time="0.403155339">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; sets a future policy version to the first day of its policy year" time="0.338310997">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; saves a new future-year policy version with the selected quota and January 1 effective date" time="0.487528722">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; defaults to the next policy year when the current year has no later effective date" time="0.227160996">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; submits a policy save only once when the form is submitted repeatedly" time="0.218380944">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; allows editing a current or future policy version from its history" time="0.388531422">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; allows deleting an unused future-effective version in the current policy year" time="0.231241824">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; does not offer editing or deleting a policy version that is already effective" time="0.167731747">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; hides edit and delete actions for applied versions in the all-history view" time="0.07273608">
-        </testcase>
-        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; restores a deleted built-in policy" time="0.09308071">
+        <testcase classname="src/pages/ApprovalsPage.test.tsx" name="ApprovalsPage &gt; clamps the current page when a decision removes requests from the last page" time="0.450301704">
         </testcase>
     </testsuite>
-    <testsuite name="src/pages/RequestLeavePage.test.tsx" timestamp="2026-12-10T09:34:26.099Z" hostname="badef31c08b0" tests="2" failures="0" errors="0" skipped="0" time="2.65942765">
-        <testcase classname="src/pages/RequestLeavePage.test.tsx" name="RequestLeavePage &gt; submits a valid annual leave request and navigates to the request list" time="2.075022429">
+    <testsuite name="src/pages/CalendarPage.test.tsx" timestamp="2026-12-10T10:20:49.750Z" hostname="89f0d87c2a90" tests="2" failures="0" errors="0" skipped="0" time="1.81797007">
+        <testcase classname="src/pages/CalendarPage.test.tsx" name="CalendarPage &gt; filters calendar events by employee name or code and exposes sorting controls" time="1.525892564">
         </testcase>
-        <testcase classname="src/pages/RequestLeavePage.test.tsx" name="RequestLeavePage &gt; blocks submission when the selected dates contain no working days" time="0.572037789">
-        </testcase>
-    </testsuite>
-    <testsuite name="src/services/apiClient.test.ts" timestamp="2026-12-10T09:34:26.102Z" hostname="badef31c08b0" tests="2" failures="0" errors="0" skipped="0" time="0.015174301">
-        <testcase classname="src/services/apiClient.test.ts" name="getApiErrorMessage &gt; prefers field validation errors over the generic Problem Details detail" time="0.009327084">
-        </testcase>
-        <testcase classname="src/services/apiClient.test.ts" name="getApiErrorMessage &gt; uses the detail when the API has no field validation errors" time="0.001031385">
+        <testcase classname="src/pages/CalendarPage.test.tsx" name="CalendarPage &gt; shows approved leave and holidays on the selected day" time="0.285722935">
         </testcase>
     </testsuite>
-    <testsuite name="src/services/hrService.test.ts" timestamp="2026-12-10T09:34:26.104Z" hostname="badef31c08b0" tests="4" failures="0" errors="0" skipped="0" time="0.036675351">
-        <testcase classname="src/services/hrService.test.ts" name="getEmployeeOverviewPage &gt; uses the combined overview endpoint for page data and summary in API mode" time="0.014064938">
+    <testsuite name="src/pages/DashboardPage.test.tsx" timestamp="2026-12-10T10:20:49.752Z" hostname="89f0d87c2a90" tests="3" failures="0" errors="0" skipped="0" time="1.44079457">
+        <testcase classname="src/pages/DashboardPage.test.tsx" name="DashboardPage &gt; labels HR balance as the signed-in user’s balance" time="0.751636374">
         </testcase>
-        <testcase classname="src/services/hrService.test.ts" name="getEmployeePage &gt; sends page and pageSize as query parameters" time="0.003653605">
+        <testcase classname="src/pages/DashboardPage.test.tsx" name="DashboardPage &gt; counts only the manager’s approval inbox, excluding their own pending request" time="0.468897976">
         </testcase>
-        <testcase classname="src/services/hrService.test.ts" name="getEmployeePage &gt; uses the shared employees endpoint for direct reports and never sends a manager ID" time="0.008339626">
-        </testcase>
-        <testcase classname="src/services/hrService.test.ts" name="getEmployeePage &gt; normalizes page and pageSize to the API limits" time="0.002392282">
+        <testcase classname="src/pages/DashboardPage.test.tsx" name="DashboardPage &gt; counts only the employee’s own pending requests" time="0.213432003">
         </testcase>
     </testsuite>
-    <testsuite name="src/services/leaveService.test.ts" timestamp="2026-12-10T09:34:26.108Z" hostname="badef31c08b0" tests="21" failures="0" errors="0" skipped="0" time="0.135051006">
-        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; sends an approval decision through the PATCH endpoint" time="0.039968275">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; sends a rejection decision through the PATCH endpoint" time="0.001548405">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; loads the permission-scoped leave summary in one request" time="0.016786645">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; loads balances and catalog with two requests instead of three" time="0.010744951">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="getLeaveRequests &gt; resolves the signed-in employee’s manager as the actual approver" time="0.005732639">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="getLeaveRequests &gt; uses a neutral label when the approver is outside the visible directory" time="0.001145238">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="paged leave display lookups &gt; reuses employee directory and leave-type lookups across pages for the same HR user" time="0.002530558">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; returns only the fixed three types and represents a deleted type as restorable" time="0.010450334">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; resolves the policy version that is effective on the requested date" time="0.001816557">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; returns policy versions ordered by effective date and excludes legacy dates outside the policy year" time="0.003132717">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; numbers policy versions separately for each leave type and policy year" time="0.00243492">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; does not display a legacy prior-year policy as current but keeps it available for appending" time="0.00195207">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; restores a missing ANNUAL type and creates its 12-day default policy" time="0.002648321">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; appends a policy version with PUT without updating the leave type" time="0.002756859">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; creates the first policy for a future year with POST" time="0.00310146">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; allows policy changes for the current business year from today onward" time="0.007745434">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; rejects an effective date in the previous year when editing a future policy" time="0.005945257">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave policy version editing &gt; rejects editing an already-effective policy before calling either service" time="0.00194293">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave policy version editing &gt; allows editing a future-effective policy version when it has no allocation references" time="0.002486143">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave request detail service &gt; loads request and history from one encoded detail endpoint" time="0.002198889">
-        </testcase>
-        <testcase classname="src/services/leaveService.test.ts" name="leave request detail service &gt; returns an empty history when detail response has no history entries" time="0.000936196">
+    <testsuite name="src/pages/DepartmentsPage.test.tsx" timestamp="2026-12-10T10:20:49.755Z" hostname="89f0d87c2a90" tests="1" failures="0" errors="0" skipped="0" time="0.715531201">
+        <testcase classname="src/pages/DepartmentsPage.test.tsx" name="DepartmentsPage &gt; creates a department and refreshes the list" time="0.710603518">
         </testcase>
     </testsuite>
-    <testsuite name="src/utils/authorization.test.ts" timestamp="2026-12-10T09:34:26.125Z" hostname="badef31c08b0" tests="6" failures="0" errors="0" skipped="0" time="0.090682538">
-        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; đọc và hợp nhất permission/scope từ JWT version 1" time="0.037577154">
+    <testsuite name="src/pages/EmployeesPage.test.tsx" timestamp="2026-12-10T10:20:49.757Z" hostname="89f0d87c2a90" tests="12" failures="0" errors="0" skipped="0" time="7.771876361">
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; loads employee summary in one request instead of three count queries" time="0.738173228">
         </testcase>
-        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; từ chối claim có authorization version không hỗ trợ" time="0.002118872">
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; paginates employee rows and returns to the first page when filtering" time="2.709104056">
         </testcase>
-        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; fail closed khi token hoặc permission JSON sai định dạng" time="0.01112768">
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; supports changing the number of employees per page" time="0.818565315">
         </testcase>
-        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; so khớp permission và scope không phân biệt chữ hoa/chữ thường" time="0.011605821">
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; requests the matching API page when navigating through employee pages" time="0.636640212">
         </testcase>
-        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; yêu cầu read scope tương ứng với decision scope" time="0.010450074">
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; sorts employees by name in ascending and descending order" time="0.613425654">
         </testcase>
-        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; không cấp quyền khi thiếu grant" time="0.00105433">
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; filters employees by the selected department name" time="0.232810431">
+        </testcase>
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; does not offer HR as a role in the normal employee creation form" time="0.370308934">
+        </testcase>
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; hides direct-manager assignment for Manager profiles" time="0.528372868">
+        </testcase>
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; shows role management only for active Manager profiles when the caller has roles.manage" time="0.320213407">
+        </testcase>
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; loads the allowlisted Manager role and grants it to an eligible employee" time="0.302597408">
+        </testcase>
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; allows Manager revocation only through the role dialog action" time="0.207839215">
+        </testcase>
+        <testcase classname="src/pages/EmployeesPage.test.tsx" name="EmployeesPage filtering, sorting and pagination &gt; shows the employee code as system-generated instead of editable input" time="0.287620687">
         </testcase>
     </testsuite>
-    <testsuite name="src/utils/businessTime.test.ts" timestamp="2026-12-10T09:34:26.130Z" hostname="badef31c08b0" tests="5" failures="0" errors="0" skipped="0" time="0.025797225">
-        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; uses Vietnam business date before and after midnight UTC+07" time="0.01040659">
+    <testsuite name="src/pages/LeaveRequestsPage.test.tsx" timestamp="2026-12-10T10:20:49.769Z" hostname="89f0d87c2a90" tests="11" failures="0" errors="0" skipped="0" time="4.675945975">
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; sends the selected page size to the leave requests API" time="1.117530592">
         </testcase>
-        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; moves to the next business year at midnight in Vietnam" time="0.004486165">
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; resolves employee name or code to employee IDs before searching the organization leave list" time="0.963973729">
         </testcase>
-        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; parses and formats date-only values without using the browser timezone" time="0.001774358">
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; sorts the currently loaded page by employee name and code" time="0.543234686">
         </testcase>
-        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; rejects malformed and impossible calendar dates" time="0.00130109">
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; opens request details in an accessible dialog and closes with Escape" time="0.512239868">
         </testcase>
-        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; rejects invalid Date values when resolving or formatting a business date" time="0.0020324">
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; loads request and history together and renders the timeline details" time="0.451376207">
+        </testcase>
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows an empty history state when the request has no history records" time="0.339100876">
+        </testcase>
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows a history loading error without hiding request details" time="0.418959261">
+        </testcase>
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; marks report export unavailable instead of offering a non-working action" time="0.092098446">
+        </testcase>
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows a loading state while leave requests are being fetched" time="0.065394938">
+        </testcase>
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows the request loading error" time="0.090341324">
+        </testcase>
+        <testcase classname="src/pages/LeaveRequestsPage.test.tsx" name="LeaveRequestsPage &gt; shows the empty state when no leave requests exist" time="0.074114299">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/pages/LoginPage.test.tsx" timestamp="2026-12-10T10:20:49.780Z" hostname="89f0d87c2a90" tests="2" failures="0" errors="0" skipped="0" time="2.748266274">
+        <testcase classname="src/pages/LoginPage.test.tsx" name="LoginPage &gt; submits credentials, shows success notification, and navigates to the app" time="1.865022787">
+        </testcase>
+        <testcase classname="src/pages/LoginPage.test.tsx" name="LoginPage &gt; shows an authentication error without navigating away" time="0.874976435">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/pages/ManagerTeamPage.test.tsx" timestamp="2026-12-10T10:20:49.784Z" hostname="89f0d87c2a90" tests="4" failures="0" errors="0" skipped="0" time="1.692268486">
+        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; loads and displays only the manager team returned by the team service" time="0.269747295">
+        </testcase>
+        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; sends the selected UI page size unchanged to the employees API" time="0.488035527">
+        </testcase>
+        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; filters the manager team and opens a read-only employee detail dialog" time="0.855443135">
+        </testcase>
+        <testcase classname="src/pages/ManagerTeamPage.test.tsx" name="ManagerTeamPage &gt; shows an empty state when the manager has no assigned active employees" time="0.071186312">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/pages/PoliciesPage.test.tsx" timestamp="2026-12-10T10:20:49.789Z" hostname="89f0d87c2a90" tests="15" failures="0" errors="0" skipped="0" time="2.509815929">
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; shows only the three built-in leave types and has no create-type action" time="0.358725973">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; offers version creation only for balance-deducting policies" time="0.111637522">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; shows the current policies by default and opens history for one leave type" time="0.159778699">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; shows all versions grouped by leave type when history view is selected" time="0.081010457">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; allows current-year policy versions from the current business date onward" time="0.17418905">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; opens a new current-year version after the latest scheduled version" time="0.177828563">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; sets a future policy version to the first day of its policy year" time="0.175917052">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; saves a new future-year policy version with the selected quota and January 1 effective date" time="0.33211972">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; defaults to the next policy year when the current year has no later effective date" time="0.133496316">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; submits a policy save only once when the form is submitted repeatedly" time="0.117283065">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; allows editing a current or future policy version from its history" time="0.284807883">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; allows deleting an unused future-effective version in the current policy year" time="0.131086284">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; does not offer editing or deleting a policy version that is already effective" time="0.129522776">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; hides edit and delete actions for applied versions in the all-history view" time="0.063666292">
+        </testcase>
+        <testcase classname="src/pages/PoliciesPage.test.tsx" name="PoliciesPage &gt; restores a deleted built-in policy" time="0.072509229">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/pages/RequestLeavePage.test.tsx" timestamp="2026-12-10T10:20:49.805Z" hostname="89f0d87c2a90" tests="2" failures="0" errors="0" skipped="0" time="2.154655015">
+        <testcase classname="src/pages/RequestLeavePage.test.tsx" name="RequestLeavePage &gt; submits a valid annual leave request and navigates to the request list" time="1.806132111">
+        </testcase>
+        <testcase classname="src/pages/RequestLeavePage.test.tsx" name="RequestLeavePage &gt; blocks submission when the selected dates contain no working days" time="0.342965508">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/services/apiClient.test.ts" timestamp="2026-12-10T10:20:49.809Z" hostname="89f0d87c2a90" tests="2" failures="0" errors="0" skipped="0" time="0.007221412">
+        <testcase classname="src/services/apiClient.test.ts" name="getApiErrorMessage &gt; prefers field validation errors over the generic Problem Details detail" time="0.003900367">
+        </testcase>
+        <testcase classname="src/services/apiClient.test.ts" name="getApiErrorMessage &gt; uses the detail when the API has no field validation errors" time="0.00032414">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/services/hrService.test.ts" timestamp="2026-12-10T10:20:49.812Z" hostname="89f0d87c2a90" tests="4" failures="0" errors="0" skipped="0" time="0.047439263">
+        <testcase classname="src/services/hrService.test.ts" name="getEmployeeOverviewPage &gt; uses the combined overview endpoint for page data and summary in API mode" time="0.021714656">
+        </testcase>
+        <testcase classname="src/services/hrService.test.ts" name="getEmployeePage &gt; sends page and pageSize as query parameters" time="0.003154491">
+        </testcase>
+        <testcase classname="src/services/hrService.test.ts" name="getEmployeePage &gt; uses the shared employees endpoint for direct reports and never sends a manager ID" time="0.013828777">
+        </testcase>
+        <testcase classname="src/services/hrService.test.ts" name="getEmployeePage &gt; normalizes page and pageSize to the API limits" time="0.002993016">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/services/leaveService.test.ts" timestamp="2026-12-10T10:20:49.817Z" hostname="89f0d87c2a90" tests="21" failures="0" errors="0" skipped="0" time="0.106378954">
+        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; sends an approval decision through the PATCH endpoint" time="0.017047874">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; sends a rejection decision through the PATCH endpoint" time="0.001191555">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; loads the permission-scoped leave summary in one request" time="0.005638334">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave request summary and decisions &gt; loads balances and catalog with two requests instead of three" time="0.011563693">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="getLeaveRequests &gt; resolves the signed-in employee’s manager as the actual approver" time="0.005077139">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="getLeaveRequests &gt; uses a neutral label when the approver is outside the visible directory" time="0.001153099">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="paged leave display lookups &gt; reuses employee directory and leave-type lookups across pages for the same HR user" time="0.003625048">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; returns only the fixed three types and represents a deleted type as restorable" time="0.00774881">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; resolves the policy version that is effective on the requested date" time="0.001541709">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; returns policy versions ordered by effective date and excludes legacy dates outside the policy year" time="0.003043197">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; numbers policy versions separately for each leave type and policy year" time="0.002926569">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; does not display a legacy prior-year policy as current but keeps it available for appending" time="0.002133661">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; restores a missing ANNUAL type and creates its 12-day default policy" time="0.004077702">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; appends a policy version with PUT without updating the leave type" time="0.002875502">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; creates the first policy for a future year with POST" time="0.002269692">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; allows policy changes for the current business year from today onward" time="0.008957823">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="built-in leave policies &gt; rejects an effective date in the previous year when editing a future policy" time="0.006433772">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave policy version editing &gt; rejects editing an already-effective policy before calling either service" time="0.001915292">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave policy version editing &gt; allows editing a future-effective policy version when it has no allocation references" time="0.002604475">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave request detail service &gt; loads request and history from one encoded detail endpoint" time="0.002868382">
+        </testcase>
+        <testcase classname="src/services/leaveService.test.ts" name="leave request detail service &gt; returns an empty history when detail response has no history entries" time="0.00472731">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/utils/authorization.test.ts" timestamp="2026-12-10T10:20:49.837Z" hostname="89f0d87c2a90" tests="6" failures="0" errors="0" skipped="0" time="0.020733078">
+        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; đọc và hợp nhất permission/scope từ JWT version 1" time="0.009185364">
+        </testcase>
+        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; từ chối claim có authorization version không hỗ trợ" time="0.000899731">
+        </testcase>
+        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; fail closed khi token hoặc permission JSON sai định dạng" time="0.001612026">
+        </testcase>
+        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; so khớp permission và scope không phân biệt chữ hoa/chữ thường" time="0.001942185">
+        </testcase>
+        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; yêu cầu read scope tương ứng với decision scope" time="0.002412537">
+        </testcase>
+        <testcase classname="src/utils/authorization.test.ts" name="authorization helpers &gt; không cấp quyền khi thiếu grant" time="0.000517317">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/utils/businessTime.test.ts" timestamp="2026-12-10T10:20:49.842Z" hostname="89f0d87c2a90" tests="5" failures="0" errors="0" skipped="0" time="0.013147681">
+        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; uses Vietnam business date before and after midnight UTC+07" time="0.00527393">
+        </testcase>
+        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; moves to the next business year at midnight in Vietnam" time="0.001146609">
+        </testcase>
+        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; parses and formats date-only values without using the browser timezone" time="0.000837646">
+        </testcase>
+        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; rejects malformed and impossible calendar dates" time="0.000789613">
+        </testcase>
+        <testcase classname="src/utils/businessTime.test.ts" name="business time utilities &gt; rejects invalid Date values when resolving or formatting a business date" time="0.001376961">
         </testcase>
     </testsuite>
 </testsuites>
