@@ -10,7 +10,7 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
 | Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
-| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — source HEAD **`a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`** (đối chiếu 10/12/2026); chưa merge vào master. |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — code baseline **`a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`** (đối chiếu 10/12/2026); các commit tiếp theo chỉ cập nhật tài liệu; chưa merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
