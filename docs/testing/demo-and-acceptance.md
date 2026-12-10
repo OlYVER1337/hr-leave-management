@@ -475,15 +475,19 @@ Người dùng sẽ thực hiện lượt chạy trên clone mới và database 
 
 ### 7.12. Agent Service và Agent chat widget — kiểm thử ngày 10/12/2026
 
-Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD `b1a8a709648c0773d4fe82e7ea0d99e208055e24` ngày 10/12/2026; chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
+Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` ngày 10/12/2026; chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
 
-**Kết quả kiểm thử tự động trên HEAD ngày 10/12/2026** (terminal output do người dùng cung cấp):
+**Kết quả kiểm thử do người dùng cung cấp ngày 10/12/2026:**
 
-- SHA mục tiêu: `b1a8a709648c0773d4fe82e7ea0d99e208055e24`.
-- Test riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile`: **1/1 passed**.
-- `dotnet test src\agent-service\AgentService.slnx`: **282/282 passed, 0 failed, 0 skipped**; build thành công.
-- Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu vào repository.
-- Kết quả này chỉ xác nhận Agent Service trên SHA nêu trên, không phải full regression HR/Leave/Web hoặc bằng chứng triển khai/nghiệm thu production.
+| Solution / revision | Lệnh | Kết quả | Build |
+|---|---|---:|---|
+| Agent — `b1a8a709648c0773d4fe82e7ea0d99e208055e24` | `dotnet test src\agent-service\AgentService.slnx` | **282/282 passed**, 0 failed, 0 skipped | Thành công |
+| HR — `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` | `dotnet test src\hr-service\HrService.slnx` | **245/245 passed**, 0 failed, 0 skipped | Thành công |
+| Leave — `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` | `dotnet test src\leave-service\LeaveService.slnx` | **182/182 passed**, 0 failed, 0 skipped | Thành công |
+
+Test formatter riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile` đạt **1/1** trong Agent suite. Tổng số là **709/709 tests** qua ba solution; đây là các lượt chạy riêng, không phải một lệnh regression thống nhất trên cùng SHA. Agent được test ở `b1a8a70`; các commit từ đó đến `a8e7b24` chỉ thay đổi tài liệu, không thay đổi source/test Agent. Hai solution HR và Leave được test sau `git pull --ff-only` tại HEAD nhánh `a8e7b24`.
+
+Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu vào repository. Các kết quả này chưa bao gồm Web tests/build, migration smoke test trên database mới hoặc clean-environment deployment/end-to-end sign-off.
 
 **Kết quả kiểm tra thủ công được người dùng cung cấp ngày 09/12/2026** (không có log, ảnh Network, request/response capture, image/container digest hoặc SHA binary được lưu; đây là kết quả exploratory do người dùng báo cáo, không phải bằng chứng kiểm thử có thể tái lập):
 
@@ -495,7 +499,7 @@ Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD
 - Số dư cá nhân năm 2026: ANNUAL còn 9 ngày, SICK còn 8 ngày; chính sách 2027 trả ANNUAL 12 ngày/năm, SICK 10 ngày/năm.
 - Chào hỏi hoạt động; câu hỏi ngoài nghiệp vụ như phép tính đơn giản bị từ chối.
 
-**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Regression test cho formatter đã pass và toàn bộ AgentService suite đạt 282/282 trên SHA nêu trên. Tuy nhiên, kết quả automated test không thay thế việc kiểm tra lại runtime/widget sau khi rebuild.
+**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Regression test cho formatter đã pass và toàn bộ AgentService suite đạt 282/282 trên SHA `b1a8a709648c0773d4fe82e7ea0d99e208055e24`; HR đạt 245/245 và Leave đạt 182/182 tại HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`. Tuy nhiên, kết quả automated test không thay thế việc kiểm tra lại runtime/widget sau khi rebuild.
 
 **Lệnh tái lập kiểm thử trên branch hiện tại:**
 
