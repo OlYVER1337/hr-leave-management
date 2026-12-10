@@ -20,7 +20,7 @@ Agent Service nằm trên nhánh feature `fix/agent-leave-conversation-flow`, hi
 - Leave Service sau thay đổi Calendar: **140/140 tests passed**, 0 failed/0 skipped; chạy trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`.
 - Workforce trên SHA đo `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000 employees / 5.000 requests / 25 managers: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai không có HTTP errors. Raw/summary JSON nằm trong `docs/testing/evidence/dynamic-authorization/`.
 - Regression HR/Leave/Web **398/398** là lượt chạy thống nhất gần nhất trước PR #27/#29, trên SHA `edd71414809d155261498836763ab44000e712e5`; không gộp nó với Leave 140/140 thành một lượt chạy cùng revision.
-- Agent source HEAD `90b5c71449dcd0e95bc74113872909c45ddfbf3f`: **chưa có log test/build được xác minh**. Chạy `dotnet test src\agent-service\AgentService.slnx` trên đúng HEAD trước khi dùng kết quả làm bằng chứng nghiệm thu.
+- Agent source HEAD `b1a8a709648c0773d4fe82e7ea0d99e208055e24`: **282/282 tests passed**, 0 failed/0 skipped; build thành công trên `dotnet test src\agent-service\AgentService.slnx` ngày 10/12/2026. Đây là terminal output do người dùng cung cấp; log/TRX chưa được lưu trong repository.
 
 **Việc chưa xác nhận:** triển khai từ môi trường sạch, full end-to-end demo trên database mới và sign-off cuối kỳ. Checklist thực hiện tại [Handoff](docs/HANDOFF.md) và [Demo & acceptance](docs/testing/demo-and-acceptance.md). Chưa có bằng chứng triển khai hoặc nghiệm thu production.
 
