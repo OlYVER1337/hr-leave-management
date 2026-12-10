@@ -1,0 +1,68 @@
+﻿{
+    "run":  "Employee-to-Manager approval acceptance",
+    "dateUtc":  "2026-12-10T09:40:34.0016061Z",
+    "revision":  "b4b90a9704cf5a01e0b4321f24eeb16151f6dd3c",
+    "composeProject":  "hr-leave-acceptance-20261210",
+    "envFile":  ".env.e2e (credentials omitted)",
+    "result":  "Passed",
+    "checks":  [
+                   {
+                       "name":  "HR-Employee-Manager login",
+                       "result":  "PASS"
+                   },
+                   {
+                       "name":  "HR departments and leave catalog",
+                       "result":  "PASS"
+                   },
+                   {
+                       "name":  "Employee annual balance",
+                       "result":  "PASS",
+                       "availableBefore":  12.0
+                   },
+                   {
+                       "name":  "Request business validation",
+                       "result":  "PASS",
+                       "workingDays":  1
+                   },
+                   {
+                       "name":  "Create request",
+                       "result":  "PASS",
+                       "httpStatus":  201,
+                       "status":  "Pending"
+                   },
+                   {
+                       "name":  "Manager team inbox",
+                       "result":  "PASS"
+                   },
+                   {
+                       "name":  "Approve and balance accounting",
+                       "result":  "PASS",
+                       "status":  "Approved",
+                       "usedDelta":  1,
+                       "pendingDelta":  0,
+                       "availableDelta":  -1
+                   },
+                   {
+                       "name":  "Employee request reject",
+                       "result":  "PASS",
+                       "finalStatus":  "Rejected",
+                       "historyEvents":  2
+                   },
+                   {
+                       "name":  "Employee request cancel",
+                       "result":  "PASS",
+                       "finalStatus":  "Cancelled",
+                       "historyEvents":  2
+                   },
+                   {
+                       "name":  "Reject/cancel balance release",
+                       "result":  "PASS",
+                       "usedDelta":  0,
+                       "pendingDelta":  0,
+                       "availableDelta":  0
+                   }
+               ],
+    "failureStage":  null,
+    "failureType":  null,
+    "rejectCancelResult":  "Passed"
+}

@@ -1,0 +1,18 @@
+﻿{
+    "HR":  {
+               "Response":  "ok",
+               "HttpStatus":  200
+           },
+    "Leave":  {
+                  "Response":  "ok",
+                  "HttpStatus":  200
+              },
+    "Agent":  {
+                  "Response":  "ready",
+                  "HttpStatus":  200
+              },
+    "Web":  {
+                "Response":  "ok",
+                "HttpStatus":  200
+            }
+}

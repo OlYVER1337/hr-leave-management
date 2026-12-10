@@ -1,0 +1,120 @@
+﻿{
+    "runDate":  "2026-12-10",
+    "revision":  "b4b90a9704cf5a01e0b4321f24eeb16151f6dd3c",
+    "worktreeChangesPresent":  true,
+    "environment":  {
+                        "composeProject":  "hr-leave-acceptance-20261210",
+                        "envFile":  ".env.e2e (secret values omitted)"
+                    },
+    "serviceHealth":  {
+                          "HR":  {
+                                     "Response":  "ok",
+                                     "HttpStatus":  200
+                                 },
+                          "Leave":  {
+                                        "Response":  "ok",
+                                        "HttpStatus":  200
+                                    },
+                          "Agent":  {
+                                        "Response":  "ready",
+                                        "HttpStatus":  200
+                                    },
+                          "Web":  {
+                                      "Response":  "ok",
+                                      "HttpStatus":  200
+                                  }
+                      },
+    "automatedTests":  {
+                           "backend":  [
+                                           {
+                                               "suite":  "agent-service",
+                                               "total":  282,
+                                               "passed":  282,
+                                               "failed":  0,
+                                               "notExecuted":  0
+                                           },
+                                           {
+                                               "suite":  "hr-service",
+                                               "total":  245,
+                                               "passed":  245,
+                                               "failed":  0,
+                                               "notExecuted":  0
+                                           },
+                                           {
+                                               "suite":  "leave-service",
+                                               "total":  182,
+                                               "passed":  182,
+                                               "failed":  0,
+                                               "notExecuted":  0
+                                           }
+                                       ],
+                           "web":  {
+                                       "suite":  "web",
+                                       "total":  138,
+                                       "passed":  138,
+                                       "failed":  0,
+                                       "skipped":  0
+                                   },
+                           "webBuild":  "Passed",
+                           "totalPassed":  847,
+                           "totalFailed":  0,
+                           "totalSkipped":  0
+                       },
+    "businessWorkflowResult":  "Passed",
+    "businessWorkflowChecks":  10,
+    "stack":  [
+                  {
+                      "service":  "agent-service",
+                      "state":  "running",
+                      "health":  "healthy"
+                  },
+                  {
+                      "service":  "hr-service",
+                      "state":  "running",
+                      "health":  "healthy"
+                  },
+                  {
+                      "service":  "leave-service",
+                      "state":  "running",
+                      "health":  "healthy"
+                  },
+                  {
+                      "service":  "redis",
+                      "state":  "running",
+                      "health":  "healthy"
+                  },
+                  {
+                      "service":  "sqlserver",
+                      "state":  "running",
+                      "health":  "healthy"
+                  },
+                  {
+                      "service":  "web",
+                      "state":  "running",
+                      "health":  ""
+                  }
+              ],
+    "images":  [
+                   {
+                       "service":  "hr-service",
+                       "image":  "hr-leave-acceptance-20261210-hr-service:latest",
+                       "imageId":  "sha256:5cbee4f2f9b1e31df5d27103db9c0843bf939ba194d541c3983af4a2940eae3a"
+                   },
+                   {
+                       "service":  "leave-service",
+                       "image":  "hr-leave-acceptance-20261210-leave-service:latest",
+                       "imageId":  "sha256:a6abcf34cce09115529fb9b1bc560c8a0a2de8868feece0b1211299b521257d8"
+                   },
+                   {
+                       "service":  "agent-service",
+                       "image":  "hr-leave-acceptance-20261210-agent-service:latest",
+                       "imageId":  "sha256:68733158f07cd731e5848a954ef020148e93a425fe35b4398aab77968eb91e4c"
+                   },
+                   {
+                       "service":  "web",
+                       "image":  "hr-leave-acceptance-20261210-web:latest",
+                       "imageId":  "sha256:ad73c5ffdf146414662da0f712f68a34af99a181cf3a30148f439dea64a1f27c"
+                   }
+               ],
+    "agentGeminiConversationTested":  false
+}

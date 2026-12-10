@@ -1,0 +1,22 @@
+﻿[
+    {
+        "ExitCode":  0,
+        "Suite":  "Agent"
+    },
+    {
+        "ExitCode":  0,
+        "Suite":  "HR"
+    },
+    {
+        "ExitCode":  0,
+        "Suite":  "Leave"
+    },
+    {
+        "ExitCode":  0,
+        "Suite":  "Web"
+    },
+    {
+        "ExitCode":  0,
+        "Suite":  "WebBuild"
+    }
+]
