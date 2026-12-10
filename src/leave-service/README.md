@@ -75,9 +75,14 @@ reconciliation để chủ động đồng bộ balance cho toàn bộ nhân vi�
 ## Quy tắc nghiệp vụ
 
 - Employee phải active và leave type phải active khi tạo đơn.
+- Ngày bắt đầu (`StartDate`) phải lớn hơn hoặc bằng ngày nghiệp vụ hiện tại theo
+  UTC+07:00 (`Asia/Ho_Chi_Minh`). Ngày hiện tại được phép; ngày bắt đầu trong
+  quá khứ bị từ chối. Leave Service kiểm tra điều kiện này trước khi gọi HR hoặc
+  repository, vì vậy gọi API trực tiếp không thể bỏ qua quy tắc.
+- Ngày kết thúc (`EndDate`) không được trước ngày bắt đầu; khoảng ngày tối đa
+  366 ngày.
 - Backend tính ngày làm việc từ thứ Hai đến thứ Sáu, loại trừ holidays do HR quản lý.
-- Request phải có ít nhất một ngày làm việc; ngày kết thúc không trước ngày bắt đầu.
-- Khoảng ngày tối đa 366 ngày; lý do bắt buộc, tối đa 1.000 ký tự.
+- Request phải có ít nhất một ngày làm việc; lý do bắt buộc, tối đa 1.000 ký tự.
 - Request qua nhiều năm được chia thành yearly allocation; mỗi allocation lưu phiên bản policy đã áp dụng theo ngày tạo request.
 - Không cho các đơn Pending/Approved của cùng nhân viên chồng ngày.
 - Create giữ chỗ bằng cách tăng `Pending`; Approve chuyển `Pending` sang `Used`;
@@ -97,7 +102,8 @@ trong header `X-Total-Count`. Thiếu hoặc sai tham số phân trang trả HTT
 
 Các status thường gặp: 401 khi token không hợp lệ; 403 khi thiếu permission/scope;
 404 khi không tồn tại hoặc ngoài data scope; 409 khi có conflict nghiệp vụ/trạng
-thái/concurrency; 422 khi validation nghiệp vụ thất bại; 503 khi HR dependency
+thái/concurrency; 422 khi validation nghiệp vụ thất bại (ví dụ ngày bắt đầu nghỉ
+trước ngày nghiệp vụ hiện tại); 503 khi HR dependency
 không khả dụng.
 
 ## Kiểm thử
