@@ -484,10 +484,11 @@ Code revision được rà soát trên nhánh `fix/agent-leave-conversation-flow
 | Agent — `b1a8a709648c0773d4fe82e7ea0d99e208055e24` | `dotnet test src\agent-service\AgentService.slnx` | **282/282 passed**, 0 failed, 0 skipped | Thành công |
 | HR — `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` | `dotnet test src\hr-service\HrService.slnx` | **245/245 passed**, 0 failed, 0 skipped | Thành công |
 | Leave — `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` | `dotnet test src\leave-service\LeaveService.slnx` | **182/182 passed**, 0 failed, 0 skipped | Thành công |
+| Web — commit lockfile `1740d004e06e92d818780f02d9bc524fdfdede3f` (SHA checkout chưa được ghi) | `npm ci && npm audit && npm test -- --run && npm run build` | **138/138 passed**, 21 files; audit exit code 0 | `tsc --noEmit` và Vite 6.4.5 build thành công (2.297 modules) |
 
-Test formatter riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile` đạt **1/1** trong Agent suite. Tổng số là **709/709 tests** qua ba solution; đây là các lượt chạy riêng, không phải một lệnh regression thống nhất trên cùng SHA. Agent được test ở `b1a8a70`; các commit từ đó đến `a8e7b24` chỉ thay đổi tài liệu, không thay đổi source/test Agent. Hai solution HR và Leave được test sau `git pull --ff-only` tại HEAD nhánh `a8e7b24`.
+Test formatter riêng `RunAsync_FormatsFilteredEmployeeLeaveRequestsWithoutEmployeeProfile` đạt **1/1** trong Agent suite. Tổng số là **847/847 tests** qua bốn lượt chạy riêng, không phải một lệnh regression thống nhất trên cùng SHA. Agent được test ở `b1a8a70`; các commit từ đó đến `a8e7b24` chỉ thay đổi tài liệu, không thay đổi source/test Agent. Hai solution HR và Leave được test sau `git pull --ff-only` tại HEAD nhánh `a8e7b24`.
 
-Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu vào repository. Các kết quả này chưa bao gồm Web tests/build, migration smoke test trên database mới hoặc clean-environment deployment/end-to-end sign-off.
+Console output được cung cấp trong cuộc trao đổi; file log/TRX chưa được lưu vào repository. Web tests/build đã được xác minh ở lượt chạy riêng nêu trên. Migration smoke test trên database mới, clean-environment deployment và end-to-end sign-off vẫn chưa được xác minh.
 
 **Kết quả kiểm tra thủ công được người dùng cung cấp ngày 09/12/2026** (không có log, ảnh Network, request/response capture, image/container digest hoặc SHA binary được lưu; đây là kết quả exploratory do người dùng báo cáo, không phải bằng chứng kiểm thử có thể tái lập):
 
