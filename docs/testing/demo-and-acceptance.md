@@ -1,6 +1,34 @@
 # Kịch bản demo, kết quả kiểm thử và checklist nghiệm thu
 
-> **Snapshot ngày 30/11/2026 — sau PR #27 và #29:** code baseline master sau PR #29 là merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Role Assignment UI Manager đã merge qua PR #27; Calendar read optimization và Workforce benchmark provenance đã merge qua PR #29. Leave Service sau thay đổi Calendar đạt **140/140 tests**, 0 failed/0 skipped, trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f` (các commit tài liệu/evidence sau đó không đổi source). Workforce benchmark dùng SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000/5.000/25: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai 0 HTTP errors và 0 interrupted iterations. HR 179/179 và Web 111/111 là kết quả PR #27 trên feature head; Leave 135/135 là lượt trước PR #27. Regression HR/Leave/Web 398/398 trên cùng SHA `edd71414809d155261498836763ab44000e712e5` vẫn là lượt full-suite thống nhất gần nhất trước PR #27/#29, không gộp các kết quả khác revision. Approval arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`. **Clean-environment deployment và end-to-end sign-off vẫn đang chờ người dùng thực hiện**; chưa có xác nhận production. Không có CI/CD theo quyết định dự án.
+> **Snapshot ngày 30/11/2026 — sau PR #27 và #29:** code baseline master sau PR #29 là merge commit `d4181233af13de47ec0754b6b77f4b77480ef163`. Role Assignment UI Manager đã merge qua PR #27; Calendar read optimization và Workforce benchmark provenance đã merge qua PR #29. Leave Service sau thay đổi Calendar đạt **140/140 tests**, 0 failed/0 skipped, trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f` (các commit tài liệu/evidence sau đó không đổi source). Workforce benchmark dùng SHA đo workload `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000/5.000/25: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai 0 HTTP errors và 0 interrupted iterations. HR 179/179 và Web 111/111 là kết quả PR #27 trên feature head; Leave 135/135 là lượt trước PR #27. Regression HR/Leave/Web 398/398 trên cùng SHA `edd71414809d155261498836763ab44000e712e5` vẫn là lượt full-suite thống nhất gần nhất trước PR #27/#29, không gộp các kết quả khác revision. Approval arrival-rate 50/s × 300 giây ngày 26/11 vẫn là phép đo trên SHA riêng `d34ca9100f1db34261b7792dcc2058855bcd29aa`. **Tại snapshot 30/11/2026, clean-environment deployment và end-to-end sign-off chưa được thực hiện; kết quả cập nhật ngày 10/12/2026 được ghi tại Mục 0 bên dưới.** Không có CI/CD theo quyết định dự án.
+
+
+## 0. Clean-environment deployment và end-to-end sign-off (10/12/2026)
+
+Đã dựng và kiểm thử thủ công trên Compose project cô lập `hr-leave-e2e`, sử dụng file cấu hình local `.env.e2e`. Project có các service SQL Server, Redis, HR Service, Leave Service, Agent Service và Web; cấu hình dùng project name riêng để tách container, network và named volumes khỏi stack mặc định.
+
+| Thành phần | Kết quả quan sát |
+|---|---|
+| SQL Server | Container `Healthy` |
+| Redis | Container `Healthy` |
+| HR Service | Container `Healthy`; `GET /health` trả `Healthy` |
+| Leave Service | Container `Healthy`; `GET /health` trả `Healthy` |
+| Agent Service | Container `Healthy`; `GET /health/ready` trả `ready` |
+| Web | Container `Started`; người dùng xác nhận giao diện và các luồng trình duyệt hoạt động |
+
+Người dùng xác nhận hoàn tất các luồng nghiệp vụ được đưa vào checklist E2E:
+- Employee đăng nhập, xem số dư phép và tạo đơn nghỉ.
+- Manager xem đơn thuộc phạm vi quản lý và xử lý phê duyệt/từ chối.
+- HR quản lý nhân viên và chính sách nghỉ phép.
+- AI Agent tra cứu, đề xuất thao tác và chỉ thực thi sau khi xác nhận trên thẻ hành động.
+
+File `.env.e2e` được quy tắc `.env.*` trong `.gitignore` bỏ qua; không đưa secret vào repository. Đây là bằng chứng dựng môi trường local cô lập và kiểm thử E2E thủ công, **không phải deployment hoặc sign-off production**. Để dừng stack mà vẫn giữ dữ liệu test, dùng:
+
+```powershell
+docker compose -p hr-leave-e2e --env-file .env.e2e down
+```
+
+Không thêm `-v` nếu cần giữ named volumes của môi trường E2E.
 
 ## 1. Kết quả kiểm thử hồi quy và tích hợp (lịch sử — 03/11/2026)
 

@@ -22,7 +22,9 @@ Agent Service nằm trên nhánh feature `fix/agent-leave-conversation-flow`, hi
 - Regression HR/Leave/Web **398/398** là lượt chạy thống nhất gần nhất trước PR #27/#29, trên SHA `edd71414809d155261498836763ab44000e712e5`; không gộp nó với Leave 140/140 thành một lượt chạy cùng revision.
 - Regression Agent/HR/Leave/Web đạt tổng cộng **847/847 tests** qua bốn lượt chạy riêng (không phải một full regression trên cùng SHA): Agent 282/282 tại `b1a8a709648c0773d4fe82e7ea0d99e208055e24`; HR 245/245 và Leave 182/182 tại `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794`; Web **138/138** trên Node 20 sau cập nhật `ws@8.23.0` ở commit `1740d004e06e92d818780f02d9bc524fdfdede3f`. Web có 21 test files; `npm audit` kết thúc với exit code 0, TypeScript check và Vite production build đều thành công. SHA chính xác của checkout local khi chạy Web không có trong terminal output. Log/TRX chưa được lưu trong repository.
 
-**Việc chưa xác nhận:** triển khai từ môi trường sạch, full end-to-end demo trên database mới và sign-off cuối kỳ. Checklist thực hiện tại [Handoff](docs/HANDOFF.md) và [Demo & acceptance](docs/testing/demo-and-acceptance.md). Chưa có bằng chứng triển khai hoặc nghiệm thu production.
+**Đã xác nhận ngày 10/12/2026:** dựng môi trường local bằng Compose project cô lập `hr-leave-e2e`; SQL Server/Redis healthy, HR/Leave healthy, Agent ready, Web started; người dùng đã nghiệm thu thủ công các luồng Employee, Manager, HR và AI Agent. Chi tiết tại [Handoff](docs/HANDOFF.md) và [Demo & acceptance](docs/testing/demo-and-acceptance.md).
+
+**Chưa xác nhận:** triển khai hoặc nghiệm thu production. E2E local không thay thế production validation.
 
 Các khoảng trống và thứ tự hoàn thiện được theo dõi tại [Backlog](docs/planning/BACKLOG.md). Mô tả kiến trúc, database, authorization và API chi tiết nằm trong [docs index](docs/README.md).
 
