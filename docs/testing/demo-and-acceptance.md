@@ -475,7 +475,7 @@ Người dùng sẽ thực hiện lượt chạy trên clone mới và database 
 
 ### 7.12. Agent Service và Agent chat widget — kiểm thử ngày 10/12/2026
 
-Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` ngày 10/12/2026; chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
+Code revision được rà soát trên nhánh `fix/agent-leave-conversation-flow` là `a8e7b24013a0ea331ac8ad7965fbe3fccea0e794` ngày 10/12/2026; các commit sau đó chỉ cập nhật tài liệu, chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
 
 **Kết quả kiểm thử do người dùng cung cấp ngày 10/12/2026:**
 
