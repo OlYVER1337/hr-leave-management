@@ -88,14 +88,21 @@ HR lookup hồ sơ nhân viên theo employees.read và lookup IDs để xác đ�
 ### Tạo đơn
 
 1. Leave Service xác minh JWT/permission.
-2. Gọi HR authoritative lookup để kiểm tra Employee active và LeaveType active.
-3. Lấy holiday list, tính ngày làm việc (weekday trừ ngày lễ).
-4. Với loại deduct balance, lấy toàn bộ policy version authoritative cho từng năm liên quan; chọn phiên bản mới nhất có `EffectiveFrom <= ngày tạo đơn` theo UTC+07.
-5. Chia request qua năm thành yearly allocations; mỗi allocation lưu `PolicyVersionId` và `PolicyDaysAtCreation`, đồng thời ghi snapshot ApproverId/DepartmentId từ HR.
-6. Trong transaction `SERIALIZABLE`, kiểm tra overlap Pending/Approved; tạo hoặc đọc balance, refresh `PolicyDays` từ policy version lấy được, tính `Entitled = max(PolicyDays, Used + Pending)`, kiểm tra Available và tăng Pending.
-7. Cùng transaction lưu LeaveRequest, YearAllocations và LeaveRequestHistory (Created), sau đó commit và trả balance rows liên quan.
+2. Trước khi gọi HR hoặc repository, Leave Service lấy ngày nghiệp vụ từ
+   `TimeProvider` theo UTC+07:00 (`Asia/Ho_Chi_Minh`) và kiểm tra request:
+   `StartDate >= business today`, `EndDate >= StartDate`, range tối đa 366
+   ngày và reason hợp lệ. Ngày hiện tại được phép; ngày bắt đầu trong quá khứ
+   bị từ chối bằng validation error (HTTP 422).
+3. Gọi HR authoritative lookup để kiểm tra Employee active và LeaveType active.
+4. Lấy holiday list, tính ngày làm việc (weekday trừ ngày lễ).
+5. Với loại deduct balance, lấy toàn bộ policy version authoritative cho từng năm liên quan; chọn phiên bản mới nhất có `EffectiveFrom <= ngày tạo đơn` theo UTC+07.
+6. Chia request qua năm thành yearly allocations; mỗi allocation lưu `PolicyVersionId` và `PolicyDaysAtCreation`, đồng thời ghi snapshot ApproverId/DepartmentId từ HR.
+7. Trong transaction `SERIALIZABLE`, kiểm tra overlap Pending/Approved; tạo hoặc đọc balance, refresh `PolicyDays` từ policy version lấy được, tính `Entitled = max(PolicyDays, Used + Pending)`, kiểm tra Available và tăng Pending.
+8. Cùng transaction lưu LeaveRequest, YearAllocations và LeaveRequestHistory (Created), sau đó commit và trả balance rows liên quan.
 
-Request có range tối đa 366 ngày; reason bắt buộc, tối đa 1.000 ký tự. Request không có working day bị từ chối.
+Request phải có ít nhất một ngày làm việc; range tối đa 366 ngày; reason bắt buộc,
+tối đa 1.000 ký tự. Quy tắc ngày bắt đầu được thực thi ở backend nên không thể
+bỏ qua bằng cách gọi API trực tiếp; kiểm tra ngày ở frontend chỉ hỗ trợ UX.
 
 ### Approve / reject
 
@@ -147,7 +154,12 @@ Leave Service gọi HR với `authoritative=true` khi lấy leave types/policies
 
 HR Leave Policy dùng business calendar UTC+07:00. Policy chỉ được tạo version cho năm hiện tại hoặc tương lai; `EffectiveFrom` không được trước ngày hiện tại (hoặc 01/01 của policy year nếu ngày hiện tại còn trước mốc đó) và không vượt khỏi năm policy. PUT policy tạo version mới. PUT `/edit` chỉ sửa version còn ở tương lai (`EffectiveFrom > business today`) và giữ nguyên năm, loại nghỉ, ngày hiệu lực. DELETE chỉ cho version tương lai và phải xác nhận Leave không có allocation tham chiếu. Policy version đã effective là historical/current và không được edit/delete.
 
-Leave Request validation, default year của Leave Balance và business date/year trong `leaveService.ts` đều dùng UTC+07 (`Asia/Ho_Chi_Minh`). Cần duy trì kiểm thử ở ranh giới 31/12–01/01 và rà soát các màn hình frontend khác để không dùng browser-local time cho nghiệp vụ.
+Leave Request validation so sánh `StartDate` với ngày nghiệp vụ hiện tại theo
+UTC+07 (`Asia/Ho_Chi_Minh`); ngày bắt đầu hôm nay được phép, ngày quá khứ bị từ
+chối. Default year của Leave Balance và business date/year trong `leaveService.ts`
+cũng dùng UTC+07. Client đặt min-date để hỗ trợ người dùng, nhưng Leave Service
+luôn kiểm tra lại. Cần duy trì kiểm thử ở ranh giới 31/12–01/01 và không dùng
+browser-local time cho các quyết định nghiệp vụ.
 
 ## 10. Giới hạn và non-goals V1
 
