@@ -129,7 +129,7 @@ Body mẫu cho POST/PUT:
 
 ### 2.5. Agent session và đề xuất thao tác
 
-Agent không có quyền nghiệp vụ độc lập. Khi tạo phiên, HR lấy toàn bộ permission/scope hiệu lực của nhân viên đang đăng nhập và đưa vào Agent JWT. Phiên chỉ được tạo cho nhân viên active có ít nhất một quyền nghỉ phép được Agent hỗ trợ: `leaves.read:Self/Team/All`, `leaves.create:Self`, `leaves.cancel:Self` hoặc `leaves.decide:Team/All`. Mỗi lần xác thực phiên, HR so sánh grants trong token với quyền hiện hành; nếu quyền thay đổi, phiên Agent bị thu hồi.
+Agent không có quyền nghiệp vụ độc lập. Khi tạo phiên, HR lấy toàn bộ permission/scope hiệu lực của nhân viên đang đăng nhập và đưa vào Agent JWT. Phiên chỉ được tạo cho nhân viên active có ít nhất một quyền nghỉ phép được Agent hỗ trợ: `leaves.read:Self/Team/All`, `leaves.create:Self`, `leaves.cancel:Self` hoặc `leaves.decide:Team/All`. Mỗi lần xác thực phiên, HR so sánh grants trong token với quyền hiện hành; nếu quyền thay đổi, phiên Agent bị thu hồi. Human JWT chỉ dùng để tạo/thu hồi session; `POST /api/v1/agent/chat`, `/mcp`, execute và Agent downstream allowlist routes yêu cầu Agent JWT có `aud=agent` và `token_use=agent`.
 
 | Method / route | Authorization | Mô tả |
 |---|---|---|
@@ -280,7 +280,7 @@ Response cần xác nhận thao tác:
       }
     }
 
-Có bốn tool đề xuất nhưng ánh xạ vào ba `actionType`: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION` (duyệt đơn mới nhất và duyệt/từ chối đơn cụ thể cùng dùng `LEAVE_DECISION`). Web cần hiển thị thông tin đề xuất và chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; không dùng message chat làm xác nhận.
+MCP công bố **17 tool** gồm **13 tool chỉ đọc** và **4 tool đề xuất**: `propose_create_leave_request`, `propose_cancel_leave_request`, `propose_approve_latest_leave_request`, `propose_leave_decision`. Bốn tool đề xuất ánh xạ vào ba `actionType`: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION` (duyệt đơn mới nhất và duyệt/từ chối đơn cụ thể cùng dùng `LEAVE_DECISION`). Danh mục kỹ thuật và giới hạn từng tool được duy trì tại [Agent design](architecture/AGENT_DESIGN.md). Web chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; tin nhắn chat không phải xác nhận.
 
 ### Execute
 

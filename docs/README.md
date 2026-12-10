@@ -12,7 +12,7 @@ Mục lục này tách **yêu cầu ban đầu**, **mô tả hệ thống đã t
 ## 2. Kiến trúc, bảo mật và API
 
 - [System design](architecture/SYSTEM_DESIGN.md): service boundary, data ownership, request flow, consistency, failure mode và giới hạn vận hành.
-- [Agent design](architecture/AGENT_DESIGN.md): Agent Service trên feature branch, 17 MCP tools, quyền/session, các luồng tra cứu và đề xuất create/cancel/approve/reject.
+- [Agent design](architecture/AGENT_DESIGN.md): nguồn kỹ thuật chính cho 17 MCP tools (13 read-only, 4 đề xuất), quyền/session, bằng chứng phân quyền và rủi ro vận hành.
 - [Database design](architecture/DATABASE_DESIGN.md): HR_DB/Leave_DB schema, Dynamic RBAC, indexes, constraints, migrations và seed data.
 - [Dynamic Authorization Design](architecture/AUTHORIZATION_DESIGN.md): permissions, scopes, JWT, UserRole assignment, escalation protection và Team rules.
 - [API reference](API_REFERENCE.md): route, permission/scope, pagination, payload và lỗi HTTP.

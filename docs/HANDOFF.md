@@ -1,6 +1,6 @@
 # Tài liệu bàn giao hệ thống HR Leave Management
 
-*Cập nhật: 09/12/2026*
+*Cập nhật: 10/12/2026*
 
 Tài liệu dành cho người tiếp nhận source, dựng môi trường, kiểm thử, demo và kiểm tra giới hạn trước khi nghiệm thu. Nội dung tách biệt **tính năng đã có**, **bằng chứng đã chạy** và **việc chưa được xác minh**.
 
@@ -10,7 +10,7 @@ Tài liệu dành cho người tiếp nhận source, dựng môi trường, ki�
 |---|---|
 | Repository | [OlYVER1337/hr-leave-management](https://github.com/OlYVER1337/hr-leave-management) |
 | Code baseline HR/Leave sau PR #29 | **d4181233af13de47ec0754b6b77f4b77480ef163** (squash merge ngày 30/11/2026) |
-| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — code revision **`9233fbba0038f803236b2d3168acf710c3246d71`** (09/12/2026); các commit tài liệu sau đó không đổi source Agent; chưa merge vào master. |
+| Agent code baseline trên nhánh làm việc | `fix/agent-leave-conversation-flow` — source HEAD **`90b5c71449dcd0e95bc74113872909c45ddfbf3f`** (đối chiếu 10/12/2026); chưa merge vào master. |
 | Hợp nhất Employees/direct reports | [PR #19](https://github.com/OlYVER1337/hr-leave-management/pull/19), merge commit **30720e176106cc3357ff028ddc9a6ebdce95a93b** |
 | Sửa phân trang Manager | [PR #20](https://github.com/OlYVER1337/hr-leave-management/pull/20), merge commit **918b9193049915b4ded9aef70536386e813f3014** |
 | Đồng bộ pageSize toàn bộ danh sách | [PR #21](https://github.com/OlYVER1337/hr-leave-management/pull/21), merge commit **de15fd4169ea8db3cc702f95f7922ca4ab9a1e8c** |
@@ -421,22 +421,13 @@ Các gap đã xác nhận và thứ tự ưu tiên phải đối chiếu [Backlo
 
 ## Agent Service — trạng thái code hiện tại trên nhánh feature
 
-- **Agent code revision:** `9233fbba0038f803236b2d3168acf710c3246d71`; đây là source trên feature branch, chưa merge vào master. HEAD của branch đã tiến thêm các commit cập nhật tài liệu.
-- Agent host chạy trong container riêng, cổng local `8083`; stack `hrbench` expose `18083`. Web gọi qua Nginx `/agent-api`.
-- Agent dùng Gemini (`GEMINI_API_KEY`, mặc định model `gemini-3.1-flash-lite`) qua `IChatClient`, MCP HTTP Stateless; hiện công bố **17 tools**. Không còn tool `get_today`: thời gian UTC+07 được chèn vào system prompt.
-- Nhóm tool gồm ngày lễ/lịch HR; lịch nghỉ cá nhân và kiểm tra khoảng nghỉ; chính sách/số dư; tìm hồ sơ và thống kê nhân sự; tra cứu đơn cá nhân/nhân viên khác, chi tiết/lịch sử, summary; inbox phê duyệt; bốn tool đề xuất create/cancel/approve/decision.
-- `search_employee_leave_requests` mặc định trả tối đa 10, giới hạn 20; có nhánh `recent=true` cho yêu cầu đơn gần đây/mới nhất. `get_my_leave_requests` mặc định 10, tối đa 20. `get_leave_request_summary` trả cả số đơn và số nhân viên duy nhất theo trạng thái.
-- `check_my_leave_window` dành cho yêu cầu kiểm tra khoảng nghỉ độc lập; `propose_create_leave_request` tự kiểm tra điều kiện nghiệp vụ nên không cần gọi `check_my_leave_window` trước.
-- Danh sách đơn không hiển thị UUID. ID vẫn được giữ nội bộ giữa các tool để đọc chi tiết hoặc chuẩn bị thao tác.
-- HR_DB lưu `AgentSessions` và `PendingAgentActions`; Agent không có database riêng. Leave_DB vẫn sở hữu LeaveRequests, balances, allocations và history.
-- Agent JWT có audience `agent`, claim `token_use=agent`, `sid` và grants hiện hành. Middleware kiểm tra session với HR; backend HR/Leave tiếp tục kiểm tra permission/scope và trạng thái. Không suy ra quyền từ nhãn Role.
-- Widget không hoạt động trong Demo mode. API mode hiển thị khung chat; balance có bảng số liệu, kết quả tra cứu dùng result card, thao tác dùng pending-action card.
-- Tạo/hủy/duyệt/từ chối không thực thi từ câu chat. Người dùng phải bấm nút trên thẻ; kết quả không xác định được đối soát bằng chính action hiện tại, không tạo đề xuất mới.
-- Giới hạn orchestration mặc định là 8 vòng suy luận và 8 tool calls; chat nhận 1–20 message, tối đa 2.000 ký tự/message. Chat rate limit là token bucket 12 request ban đầu, bổ sung 12 request/phút theo employee ID trên từng process; không phải quota phân tán giữa replicas.
+- **Source:** nhánh `fix/agent-leave-conversation-flow`, HEAD được rà soát `90b5c71449dcd0e95bc74113872909c45ddfbf3f`; chưa merge vào `master`.
+- **Phạm vi:** 17 MCP tools (13 chỉ đọc, 4 đề xuất thao tác). Phạm vi ban đầu tập trung tạo đơn; cancel/approve/reject là phần mở rộng sau đó.
+- **Runtime/security:** Gemini + MCP HTTP Stateless; Human JWT chỉ tạo/thu hồi session; Agent JWT `aud=agent`, `token_use=agent` cho chat/MCP/execute. HR kiểm tra session và grants hiện hành.
+- **Vận hành:** chat limiter 12 token ban đầu + 12/phút theo employee ID, process-local; chưa có global limiter. Không gửi dữ liệu nhân viên thật qua Gemini Free Tier.
+- **Tài liệu kỹ thuật duy nhất:** [Agent design](architecture/AGENT_DESIGN.md) là nguồn chính cho tool inventory, luồng, session, authorization evidence và rủi ro.
 
-**Bằng chứng kiểm thử:** Agent Service đạt **281/281**, 0 failed/0 skipped, build 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lượt chạy này, code được cập nhật để ẩn UUID và bổ sung regression test; HEAD hiện tại chưa có kết quả test/build mới.
-
-
+**Kiểm thử trên HEAD:** chưa có kết quả Pass/Failed/Skipped hoặc log/TRX được xác minh cho `90b5c71449dcd0e95bc74113872909c45ddfbf3f`. Chạy `dotnet test src\agent-service\AgentService.slnx` trên đúng revision trước khi nghiệm thu; không dùng số liệu từ SHA cũ.
 
 ## 10. Đối chiếu đầu ra theo đề tài thực tập
 

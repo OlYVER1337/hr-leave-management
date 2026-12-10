@@ -1,11 +1,12 @@
 # Thiết kế tích hợp Agent — implementation hiện tại
 
-**Nguồn đối chiếu:** mã Agent trên nhánh `fix/agent-leave-conversation-flow`, code revision `9233fbba0038f803236b2d3168acf710c3246d71` (09/12/2026). Các commit tài liệu được tạo sau code revision này; SHA trên không phải HEAD tài liệu hiện tại. Agent chưa được merge vào `master` và chưa có bằng chứng triển khai production.
+**Nguồn đối chiếu:** mã Agent trên nhánh `fix/agent-leave-conversation-flow`, source HEAD `90b5c71449dcd0e95bc74113872909c45ddfbf3f` (đối chiếu ngày 10/12/2026). Nhánh Agent chưa merge vào `master`; đây là trạng thái mã nguồn trên Git, không phải xác nhận triển khai production.
 
-**Trạng thái kiểm thử gần nhất do người dùng cung cấp:** Agent Service **281/281 passed**, 0 failed, 0 skipped; build thành công trong 12,2 giây tại revision `2b48e0485238a3073e30d1071dba33129e98c865`. Sau lần chạy này, code tiếp tục được sửa để ẩn UUID đơn nghỉ khỏi phản hồi và bổ sung regression test; code revision `9233fbba0038f803236b2d3168acf710c3246d71` chưa có kết quả test/build xác nhận. Suite hiện dự kiến tăng thêm một test so với lượt 281; không xem kết quả cũ là bằng chứng pass cho HEAD mới.
+**Kiểm thử tự động trên source HEAD:** chưa có kết quả được xác minh cho SHA nêu trên. Lệnh cần chạy từ repository root: `dotnet test src\agent-service\AgentService.slnx`. Trong lần rà soát ngày 10/12/2026, môi trường kiểm tra không có .NET SDK hoặc checkout local; GitHub không trả về workflow run/status check gắn với SHA này. Vì vậy Passed/Failed/Skipped chưa được đo và không có console log/TRX được lưu. Không dùng kết quả ở revision cũ làm bằng chứng cho HEAD.
 
-**Phạm vi:** trợ lý nhân sự dùng Gemini qua Agent Service và MCP; đọc nghiệp vụ HR/Leave trong phạm vi quyền hiện hành; chuẩn bị đề xuất tạo/hủy/duyệt/từ chối đơn nghỉ. Không có RAG, vector database hoặc database riêng cho Agent.
+**Phạm vi hiện tại:** Agent dùng Gemini qua Agent Service và MCP Stateless, công bố **17 MCP tools** gồm **13 tool chỉ đọc** và **4 tool đề xuất thao tác**: tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất, và duyệt/từ chối một đơn đã xác định. Không có RAG, vector database hoặc database riêng cho Agent.
 
+**Lịch sử phạm vi:** PR #31 được mở ngày 01/12/2026 với luồng ban đầu tập trung vào đề xuất tạo đơn nghỉ. Phạm vi được mở rộng sau đó: migration `20261204050000_AllowLeaveCancelAgentActions` bổ sung đề xuất hủy; migration `20261204100000_AddLeaveDecisionAgentActions` bổ sung đề xuất duyệt/từ chối. Vì vậy cancel/approve/reject là phần mở rộng sau phạm vi tạo đơn ban đầu, không phải phạm vi ban đầu của Agent.
 ---
 
 ## 1. Mục tiêu và phạm vi
@@ -114,7 +115,7 @@ Host mặc định `Agent:MaxIterations=8`, `Agent:MaxToolCalls=8` và `Agent:Te
 4. HR lưu AgentSessions, ghi AuthzAuditLog và cấp Agent JWT chứa `aud=agent`, `token_use=agent`, `sid` và permission/scope hiện hành.
 5. Web giữ token trong memory, gửi Bearer token cho Agent chat/execute và HR action endpoints.
 
-Thời hạn mặc định: Agent token 15 phút; PendingAgentAction 5 phút. Mỗi request Agent được kiểm tra session với HR và so sánh grants trong token với grants hiện hành. Session bị thu hồi khi logout, tài khoản deactivate hoặc quyền thay đổi; đổi mật khẩu/Role assignment cũng có luồng revoke chủ động. Token hết hạn, session bị revoke hoặc grants không khớp thì request bị từ chối.
+Thời hạn mặc định: Agent token 15 phút; PendingAgentAction 5 phút. **Human JWT chỉ dùng để gọi HR `POST /api/v1/agent-sessions` và `POST /api/v1/agent-sessions/revoke`.** Chat, MCP `/mcp`, execute và các downstream Agent allowlist routes bắt buộc Agent JWT có `aud=agent` và `token_use=agent`; không có fallback dùng Human access token qua proxy. `AgentSessionMiddleware` từ chối token sai/thiếu `token_use=agent` bằng HTTP 401 rồi gọi HR `GET /api/v1/agent-sessions/current` ở mỗi request. HR `AgentSessionService.IsCurrentAsync` kiểm tra session còn hiệu lực, đọc effective grants hiện tại và so sánh với grants trong token; nếu grants thay đổi, HR thu hồi toàn bộ Agent session. Bằng chứng test trong source gồm `IsCurrentAsync_RevokesAllSessionsWhenEffectivePermissionsChange`, `IsCurrentAsync_RejectsActiveSessionWhenManagerApprovalGrantWasRemoved`, `IsCurrentAsync_ReturnsFalseWhenSessionHasBeenRevoked` và `AgentSessionMiddlewareTests.InvokeAsync_RejectsRevokedOrUnauthorizedAgentSession`. Hành vi này đã được triển khai và có test; tuy nhiên, chưa có test run được xác minh trên HEAD hiện tại.
 
 Lưu ý: khả năng tra cứu nhân viên khác/thống kê nhân sự vẫn cần employees.read Team/All riêng; quyền tạo Agent session không tự cấp employees.read.
 
@@ -183,8 +184,8 @@ Không có database thứ ba cho Agent. Không lưu bản sao dữ liệu nghi�
 - Calendar và kiểm tra trùng của Agent bị giới hạn Self ở Leave Service; Team/All trong token không làm lộ lịch cá nhân của người khác.
 - HR timeout/session không hợp lệ hoặc permission thiếu thì fail closed.
 - Prompt injection: lý do, note và dữ liệu HR/Leave được xem là dữ liệu, không phải chỉ dẫn.
-- Chat endpoint có rate limit 12 token ban đầu + 12 token/phút theo employee ID, process-local.
-- Gemini Developer API nhận nội dung hội thoại và phần dữ liệu tool cần thiết. Free Tier có điều kiện sử dụng dữ liệu riêng; không gửi dữ liệu nhân viên thật qua API key Free Tier.
+- Chat endpoint có rate limit 12 token ban đầu + 12 token/phút theo employee ID, process-local. Quan sát vận hành do người triển khai cung cấp ghi nhận đỉnh khoảng **14/15 RPM** ở project/tier Gemini đang dùng; đây là số quan sát tại thời điểm rà soát, không phải SLA hoặc giới hạn áp dụng cho mọi project/model. Quota thực tế phải xem trong AI Studio theo project và model.
+- Gemini Developer API nhận nội dung hội thoại và phần dữ liệu tool cần thiết. Bảng giá/điều khoản công khai của Google ghi rõ nội dung Free Tier có thể được dùng để cải thiện sản phẩm, còn Paid Tier ghi không dùng cho mục đích này ([Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), đối chiếu 10/12/2026). Do tool result có thể chứa dữ liệu nhân viên/đơn nghỉ, chỉ dùng dữ liệu giả trên Free Tier; không gửi dữ liệu nhân viên thật hoặc dữ liệu nhạy cảm.
 
 ## 11. Cấu hình và chạy
 
@@ -213,6 +214,20 @@ Trong Compose, Agent Service expose host port 8083 và Nginx proxy `/agent-api/*
 
 ## 13. Kiểm thử hồi quy cần chạy
 
+### Bằng chứng phân quyền theo source và test
+
+Các mục dưới đây là **bằng chứng mức code/test và mã trạng thái theo API contract**, không phải log của những lượt gọi HTTP đã nghiệm thu trên HEAD.
+
+| Ca kiểm tra | Enforcement và kiểm thử trong source | Mã trạng thái theo contract |
+|---|---|---|
+| Employee chỉ có `leaves.read:Self`, không có `leaves.decide` | Controller gắn policy `LeavesDecide` cho inbox/decision; `LeaveRequestService.GetPendingPagedAsync` từ chối khi `CanDecide=false`. `LeaveVisibilityRepositoryTests.GetVisibleById_EnforcesSelfTeamAndAllScopes` xác nhận Self không đọc được đơn của nhân viên khác. | Gọi inbox/decision không có grant: **403**. Chi tiết đơn ngoài Self: **404** để không tiết lộ record. Đơn của chính mình vẫn có thể đọc nếu có `leaves.read:Self`. |
+| Manager có `leaves.read:Team` và đơn thuộc direct report hiện tại | `LeaveRequestService.GetVisibleByIdAsync` / `GetVisiblePagedAsync` lấy Team membership hiện tại từ HR. `LeaveVisibilityRepositoryTests.GetVisibleById_IncludesHistoryAndEnforcesRequestVisibility` và `ListVisiblePage_EmployeeFilterIsIntersectedWithGrantedScope` kiểm tra dữ liệu trong Team được nhìn thấy. | Detail/list trong Team: **200** khi request hợp lệ. |
+| Manager có Team nhưng đơn thuộc nhân viên ngoài Team hiện tại | Repository lọc theo Team IDs hiện hành; `ApproverId` snapshot không làm đơn ngoài Team trở nên visible. Test `GetVisibleById_EnforcesSelfTeamAndAllScopes` và `GetVisibleById_IncludesHistoryAndEnforcesRequestVisibility` xác nhận trường hợp ngoài Team bị ẩn. | Detail ngoài Team: **404**. List đã lọc ngoài Team: **200** với danh sách rỗng nếu không có dòng phù hợp. |
+
+`AgentDownstreamClient` chuyển tiếp Bearer token của request hiện tại tới API nghiệp vụ. Để so sánh MCP với gọi API trực tiếp, cần dùng **cùng Agent JWT** (`aud=agent`, `token_use=agent`) và cùng downstream route/parameters; gọi bằng Human access token không phải phép so sánh hợp lệ vì các Agent routes yêu cầu Agent token.
+
+**Còn thiếu để hoàn tất B1:** repository chưa lưu request/response log, status code quan sát thực tế hoặc ảnh Network cho ba kịch bản; chưa có bảng đối chiếu HTTP trực tiếp và kết quả gọi qua MCP trên cùng token. Cần chạy thủ công, lưu ngày, source SHA, grants, route, status, correlation ID và hai kết quả cạnh nhau trước khi ghi là đã nghiệm thu.
+
 | Nhóm | Nội dung cần xác minh |
 |---|---|
 | Agent Service | 17 tools được công bố; kiểm tra từng tool gọi đúng API và scope; request validation; Agent session hiện hành; rate limit; lỗi Gemini/MCP; MaxIterations. |
@@ -231,5 +246,5 @@ Không đánh dấu test pass nếu chưa chạy trên đúng SHA cần bàn gia
 - Không có role hoặc permission riêng do Agent quản lý; Agent sử dụng permission/scope từ HR JWT.
 - Không có tool ghi LeaveRequest trực tiếp; thao tác ghi cần PendingAction và confirm button.
 - Không có report builder tùy ý, phân tích theo nhóm trường tùy biến hoặc truy vấn SQL tự do.
-- Rate limit hiện ở từng tiến trình, chưa dùng quota chia sẻ giữa replicas.
+- Rate limit hiện ở từng tiến trình, chưa dùng quota chia sẻ giữa replicas. Quyết định hiện tại là **chưa triển khai global/provider-wide limiter**; nhiều nhân viên hoặc nhiều replica có thể cộng dồn vượt RPM project và gặp HTTP 429. Bucket 12/phút trong ứng dụng không phải quota toàn hệ thống và không bảo đảm nằm dưới quota Gemini.
 - Chưa có xác nhận production hardening, retention policy riêng cho payload PendingAction hoặc kiểm thử tải nhiều replica.

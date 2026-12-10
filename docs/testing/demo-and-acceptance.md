@@ -475,17 +475,16 @@ Người dùng sẽ thực hiện lượt chạy trên clone mới và database 
 
 ### 7.12. Agent Service và Agent chat widget — 09/12/2026
 
-Code Agent được đối chiếu tại revision `9233fbba0038f803236b2d3168acf710c3246d71` trên nhánh `fix/agent-leave-conversation-flow`; các commit tài liệu được tạo sau đó, chưa merge vào `master`. Chi tiết implementation xem [Agent design](../architecture/AGENT_DESIGN.md). MCP công bố **17 tools**. Agent hỗ trợ tra cứu HR/Leave theo quyền hiện hành và bốn nhóm thao tác ghi (tạo, hủy, duyệt đơn mới nhất, duyệt/từ chối đơn được chỉ định) thông qua PendingAgentAction. Agent không có database riêng.
+Source được rà soát trên nhánh `fix/agent-leave-conversation-flow`, HEAD `90b5c71449dcd0e95bc74113872909c45ddfbf3f` ngày 10/12/2026; chưa merge vào `master`. MCP công bố **17 tools** gồm 13 tool chỉ đọc và 4 tool đề xuất. Chi tiết implementation, phạm vi và bằng chứng phân quyền xem [Agent design](../architecture/AGENT_DESIGN.md).
 
-**Kết quả kiểm thử gần nhất do người dùng cung cấp:**
+**Trạng thái kiểm thử tự động trên HEAD ngày 10/12/2026:**
 
-| Suite | Kết quả | Revision |
-|---|---:|---|
-| Agent Service | 281/281 passed, 0 failed, 0 skipped; build 12,2 giây | `2b48e0485238a3073e30d1071dba33129e98c865` |
+- SHA mục tiêu: `90b5c71449dcd0e95bc74113872909c45ddfbf3f`.
+- Lệnh cần chạy: `dotnet test src\agent-service\AgentService.slnx`.
+- Kết quả: chưa chạy/xác minh trên HEAD trong lần rà soát này; Passed/Failed/Skipped chưa đo; không có console log hoặc TRX được lưu.
+- Không dùng số liệu test từ revision cũ để kết luận HEAD đã đạt. Chỉ ghi pass sau khi chạy đúng SHA và lưu log/TRX kèm ngày.
 
-Đây là lượt chạy sau khi loại tool ngày `get_today`, nhưng **trước** thay đổi ẩn UUID trong danh sách đơn và regression test đi kèm. Vì vậy, kết quả 281/281 không chứng minh code revision `9233fbba` đã pass. Cần chạy lại Agent Service suite trên branch hiện tại trước khi đánh dấu hoàn tất. Web suite 130/130 được ghi nhận ở revision cũ hơn và không đại diện cho Web HEAD hiện tại.
-
-**Bằng chứng kiểm tra thủ công do người dùng cung cấp ngày 09/12/2026** (không kèm image/container SHA nên không gắn với một binary cụ thể):
+**Kết quả kiểm tra thủ công được người dùng cung cấp ngày 09/12/2026** (không có log, ảnh Network, request/response capture, image/container digest hoặc SHA binary được lưu; đây là kết quả exploratory do người dùng báo cáo, không phải bằng chứng kiểm thử có thể tái lập):
 
 - Thống kê nhân sự toàn hệ thống: 4 nhân viên, 4 đang hoạt động, 0 ngừng hoạt động, 1 quản lý đang hoạt động.
 - Thống kê theo phòng ban: Demo 3, HR 1; lọc nhân viên HR đang hoạt động trả 1.
@@ -495,7 +494,7 @@ Code Agent được đối chiếu tại revision `9233fbba0038f803236b2d3168acf
 - Số dư cá nhân năm 2026: ANNUAL còn 9 ngày, SICK còn 8 ngày; chính sách 2027 trả ANNUAL 12 ngày/năm, SICK 10 ngày/năm.
 - Chào hỏi hoạt động; câu hỏi ngoài nghiệp vụ như phép tính đơn giản bị từ chối.
 
-**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Đã thêm regression test cho formatter và bảo vệ UUID. Cần chạy lại test và xác minh runtime sau khi rebuild Agent; chưa có bằng chứng runtime cho bản ẩn UUID.
+**Thay đổi sau lượt kiểm tra thủ công:** formatter danh sách đơn đã bỏ UUID khỏi nội dung hiển thị; AgentResponseProtector hiện che GUID trong phản hồi; ID vẫn được giữ nội bộ để chaining tool như xem chi tiết/hủy/duyệt. Source có regression test tương ứng, nhưng chưa có log xác nhận test chạy trên HEAD hoặc runtime sau rebuild.
 
 **Kiểm thử lại trên branch hiện tại:**
 

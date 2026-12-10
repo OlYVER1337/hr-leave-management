@@ -14,13 +14,13 @@ Employees/direct reports đã dùng chung API `GET /api/v1/employees?directRepor
 
 Leave Service lưu requests, balances, yearly allocations và histories trong Leave_DB. Nhân viên có thể khởi tạo/đồng bộ balance theo HR catalog authoritative; request lưu PolicyVersionId và PolicyDaysAtCreation. Entitled được tính bằng `max(PolicyDays, Used + Pending)` để giữ usage lịch sử khi quota giảm. Chưa có API HR bulk reconciliation cho toàn bộ nhân viên. Lịch sử thao tác được trả kèm response của `GET /api/v1/leave-requests/{id}`; không có endpoint history riêng.
 
-Agent Service là backend thứ ba trên nhánh `fix/agent-leave-conversation-flow`, dùng Gemini và MCP Stateless để cung cấp **17 MCP tools HR/Leave**. Agent hỗ trợ tra cứu số dư cá nhân, đơn nghỉ/lịch sử, nhân viên, thống kê theo trạng thái/phòng ban, chính sách, lịch HR và inbox phê duyệt. Tạo/hủy/duyệt/từ chối đều qua PendingAgentAction và chỉ thực thi sau khi người dùng bấm xác nhận trên thẻ. Ngày hiện tại được chèn vào system prompt theo UTC+07; không còn tool `get_today`. UUID đơn không hiển thị trong danh sách trả cho người dùng. Agent không sở hữu database riêng: HR_DB lưu AgentSessions/PendingAgentActions, Leave_DB tiếp tục sở hữu dữ liệu nghỉ phép.
+Agent Service nằm trên nhánh feature `fix/agent-leave-conversation-flow`, hiện công bố **17 MCP tools (13 chỉ đọc, 4 đề xuất)**. Tài liệu kỹ thuật, phạm vi lịch sử, session, bằng chứng phân quyền và rủi ro vận hành được tập trung tại [Agent design](docs/architecture/AGENT_DESIGN.md).
 
 **Bằng chứng gần nhất đã ghi nhận:**
 - Leave Service sau thay đổi Calendar: **140/140 tests passed**, 0 failed/0 skipped; chạy trên source HEAD `c4ed2d5f3a4201ae4bd5febf4192dcb7fc344b5f`.
 - Workforce trên SHA đo `e147249170e1ccc08aa7070bafbb48d8bfef8342`, fixture 1.000 employees / 5.000 requests / 25 managers: 50 VU đạt 459,92 RPS, P95 20,07 ms; 100 VU đạt 850,78 RPS, P95 43,68 ms; cả hai không có HTTP errors. Raw/summary JSON nằm trong `docs/testing/evidence/dynamic-authorization/`.
 - Regression HR/Leave/Web **398/398** là lượt chạy thống nhất gần nhất trước PR #27/#29, trên SHA `edd71414809d155261498836763ab44000e712e5`; không gộp nó với Leave 140/140 thành một lượt chạy cùng revision.
-- Agent Service **281/281 tests passed**, 0 failed/0 skipped, build 12,2 giây tại source SHA `2b48e0485238a3073e30d1071dba33129e98c865`. Đây là lượt chạy trước thay đổi ẩn UUID; Agent HEAD hiện tại chưa có kết quả test mới sau thay đổi đó và regression test bổ sung.
+- Agent source HEAD `90b5c71449dcd0e95bc74113872909c45ddfbf3f`: **chưa có log test/build được xác minh**. Chạy `dotnet test src\agent-service\AgentService.slnx` trên đúng HEAD trước khi dùng kết quả làm bằng chứng nghiệm thu.
 
 **Việc chưa xác nhận:** triển khai từ môi trường sạch, full end-to-end demo trên database mới và sign-off cuối kỳ. Checklist thực hiện tại [Handoff](docs/HANDOFF.md) và [Demo & acceptance](docs/testing/demo-and-acceptance.md). Chưa có bằng chứng triển khai hoặc nghiệm thu production.
 
