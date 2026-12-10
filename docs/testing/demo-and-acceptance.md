@@ -194,11 +194,14 @@ khoảng 1.39 GiB trong lượt này, nên cũng cần tính memory cache/buffer
 2. **HR — chính sách:** mở Chính sách nghỉ phép; trình bày loại nghỉ, hạn mức
    theo năm và tab ngày lễ. Giải thích ngày lễ bị loại khi tính số ngày làm việc.
 3. **Employee — tạo yêu cầu:** đăng nhập Employee; xem tổng quan và số dư; tạo
-   đơn nghỉ hợp lệ với khoảng ngày làm việc và lý do; xác nhận đơn có trạng thái
-   Chờ duyệt.
-4. **Employee — kiểm tra quy tắc:** thử gửi lại khoảng ngày trùng với đơn đang
-   Pending/Approved hoặc yêu cầu vượt số dư; backend phải từ chối và giao diện
-   giữ thông báo lỗi. Dùng dữ liệu demo an toàn, không ảnh hưởng dữ liệu thật.
+   đơn nghỉ hợp lệ với ngày bắt đầu từ hôm nay trở đi theo UTC+07
+   (`Asia/Ho_Chi_Minh`), khoảng có ngày làm việc và lý do; xác nhận đơn có
+   trạng thái Chờ duyệt. Ngày bắt đầu ngay hôm nay được phép.
+4. **Employee — kiểm tra quy tắc:** thử tạo đơn có ngày bắt đầu là hôm qua
+   (dù ngày kết thúc ở tương lai); Leave Service phải từ chối bằng validation
+   HTTP 422. Sau đó thử khoảng trùng với đơn Pending/Approved hoặc yêu cầu vượt
+   số dư; backend phải từ chối và giao diện giữ thông báo lỗi. Dùng dữ liệu demo
+   an toàn, không ảnh hưởng dữ liệu thật.
 5. **Manager — phê duyệt:** đăng nhập Manager; mở Hộp thư phê duyệt; xác nhận
    chỉ thấy đơn thuộc phạm vi được giao; xem chi tiết trong hộp thoại rồi duyệt
    hoặc từ chối một đơn với ghi chú tùy chọn.
@@ -266,8 +269,9 @@ Các đường dẫn ở cột bằng chứng trỏ tới source, test hoặc t�
 | [x] | Chính sách nghỉ cơ bản | HR quản lý loại chuẩn, hạn mức năm và ngày lễ | `/policies`; [Redis report](../performance/redis-performance.md) |
 | [ ] | Phiên bản policy | Năm hiện tại và năm tương lai được thêm phiên bản mới; năm đã kết thúc chỉ xem. Ngày hiệu lực không được trước ngày nghiệp vụ hiện tại hoặc vượt khỏi năm policy. Phiên bản đã hiệu lực không bị ghi đè, chỉnh sửa hoặc xóa; phiên bản tương lai có thể chỉnh nội dung mà giữ nguyên năm, loại nghỉ và ngày hiệu lực. Request chọn version theo `EffectiveFrom`. | HR `LeaveCatalogServiceTests`, `LeaveCatalogService.UpdateLeavePolicyAsync`, `EditLeavePolicyVersionAsync`; Leave `LeaveRequestServiceTests`; regression mới trên feature branch cần được chạy/gắn SHA khi nghiệm thu |
 | [ ] | Số dư cá nhân | GET và POST self-synchronize đều đồng bộ PolicyDays từ HR authoritative; Entitled được suy ra để không âm khi quota giảm | `LeaveBalanceServiceTests`, `LeavePersistenceIntegrationTests`, `LeaveBalancesController`; Leave Service suite đạt 140/140 trên source SHA `c4ed2d5`; kiểm tra end-to-end trên database sạch vẫn đang chờ |
-| [x] | Tạo đơn hợp lệ | Ngày kết thúc không trước ngày bắt đầu; chỉ tính ngày làm việc; tạo trạng thái Pending | `RequestLeavePage`; Leave tests; demo API |
-| [x] | Đơn không hợp lệ | Đơn trùng ngày, ngày không hợp lệ, số dư thiếu và tổng ngày bằng 0 bị từ chối | Leave service tests |
+| [x] | Tạo đơn hợp lệ | Ngày bắt đầu từ ngày nghiệp vụ hiện tại trở đi theo UTC+07; ngày hôm nay được phép; EndDate không trước StartDate; chỉ tính ngày làm việc; tạo trạng thái Pending | `RequestLeavePage`; `LeaveBusinessTimeTests`; Leave tests |
+| [x] | Chặn ngày bắt đầu trong quá khứ | Ngày bắt đầu trước business today bị từ chối trước khi gọi HR/repository; không thể bỏ qua bằng API trực tiếp | `LeaveRequestServiceTests.CreateAsync_RejectsPastStartDateBeforeCallingHr`; `LeaveBusinessTimeTests.StartDate_UsesBusinessDay_NotUtcDay` |
+| [x] | Đơn không hợp lệ | Đơn trùng ngày, sai thứ tự ngày, ngày bắt đầu quá khứ, số dư thiếu và tổng ngày bằng 0 bị từ chối | Leave service tests; validation HTTP 422 |
 | [x] | Hủy đơn | Employee chỉ hủy đơn Pending của mình; số dư và lịch sử cập nhật cùng giao dịch | Leave persistence integration tests |
 | [x] | Phê duyệt/từ chối | Chỉ người duyệt hợp lệ xử lý; đơn chỉ chuyển trạng thái một lần; có history | Approvals page; Leave persistence tests; demo API approve |
 | [x] | Concurrency | Hai yêu cầu vượt số dư hoặc hai quyết định cạnh tranh không làm sai số dư/trạng thái | [Leave TRX](./evidence/dotnet/leave/leave-service.trx) |
