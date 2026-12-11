@@ -1,33 +1,17 @@
-{
-  "scenario": "HR creates an employee; the employee submits annual leave through Agent; HR rejects the same request through Agent",
-  "employee": {
-    "code": "EMP-43BD7444D39E4792",
-    "role": "Employee",
-    "createdBy": "HR",
-    "syntheticTestAccount": true
-  },
-  "leaveRequest": {
-    "id": "41c9409e-0f6e-4bb9-9bd8-d27d15ec5016",
-    "type": "ANNUAL",
-    "startDate": "2026-12-11",
-    "workingDays": 1,
-    "reason": "tham gia buổi kiểm thử nghiệm thu nội bộ",
-    "employeeAgent": {
-      "proposalStatus": "awaiting_confirmation",
-      "actionType": "LEAVE_CREATE",
-      "confirmed": true,
-      "executionStatus": "succeeded"
-    },
-    "hrAgent": {
-      "lookupFoundMatchingPendingRequest": true,
-      "proposalStatus": "awaiting_confirmation",
-      "actionType": "LEAVE_DECISION",
-      "decision": "reject",
-      "confirmed": true,
-      "executionStatus": "succeeded"
-    },
-    "verifiedFinalStatus": "Rejected",
-    "verifiedStatusValue": 2
-  },
-  "credentialsOrTokensSaved": false
+﻿{
+    "credentialsOrTokensSaved":  false,
+    "hrDecision":  "reject",
+    "employeeExecutionStatus":  "succeeded",
+    "employeeConfirmed":  true,
+    "leaveRequestId":  "a9e414a9-6414-4eec-bbde-b3c8682ddd89",
+    "employeeProposalStatus":  "awaiting_confirmation",
+    "revision":  "eab97adfe09ef6e6375d51f36b47c30d5716eed4",
+    "finalStatus":  "Rejected",
+    "hrConfirmed":  true,
+    "hrExecutionStatus":  "succeeded",
+    "date":  "2027-02-05",
+    "hrProposalStatus":  "awaiting_confirmation",
+    "geminiModel":  "gemini-3.5-flash-lite",
+    "employeeCode":  "EMP-629E4934934545F4",
+    "finalStatusValue":  2
 }

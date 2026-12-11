@@ -1,7 +1,7 @@
 ﻿{
-    "runDate":  "2026-12-10",
-    "revision":  "b4b90a9704cf5a01e0b4321f24eeb16151f6dd3c",
-    "worktreeChangesPresent":  true,
+    "runDate":  "2026-12-11",
+    "revision":  "eab97adfe09ef6e6375d51f36b47c30d5716eed4",
+    "worktreeChangesPresent":  false,
     "environment":  {
                         "composeProject":  "hr-leave-acceptance-20261210",
                         "envFile":  ".env.e2e (secret values omitted)"
@@ -116,5 +116,5 @@
                        "imageId":  "sha256:ad73c5ffdf146414662da0f712f68a34af99a181cf3a30148f439dea64a1f27c"
                    }
                ],
-    "agentGeminiConversationTested":  false
+    "agentGeminiConversationTested":  true
 }
