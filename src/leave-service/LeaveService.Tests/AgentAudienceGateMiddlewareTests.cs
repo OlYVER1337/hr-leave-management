@@ -1,6 +1,8 @@
 using System.Net;
 using System.Security.Claims;
+using LeaveService.Api.Authorization;
 using LeaveService.Api.Middleware;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -194,7 +196,7 @@ public sealed class AgentAudienceGateMiddlewareTests
             new SingleClientFactory(client),
             NullLogger<AgentAudienceGateMiddleware>.Instance);
 
-        var context = CreateAgentContext(method, path);
+        var context = CreateAgentContext(method, path, hasAgentAccessiblePolicy: false);
         await middleware.InvokeAsync(context);
 
         Assert.False(nextCalled);
@@ -222,7 +224,7 @@ public sealed class AgentAudienceGateMiddlewareTests
             new SingleClientFactory(client),
             NullLogger<AgentAudienceGateMiddleware>.Instance);
 
-        var context = CreateAgentContext(HttpMethods.Get, path);
+        var context = CreateAgentContext(HttpMethods.Get, path, hasAgentAccessiblePolicy: false);
         await middleware.InvokeAsync(context);
 
         Assert.False(nextCalled);
@@ -247,7 +249,7 @@ public sealed class AgentAudienceGateMiddlewareTests
             },
             new SingleClientFactory(client),
             NullLogger<AgentAudienceGateMiddleware>.Instance);
-        var context = CreateAgentContext(HttpMethods.Post, "/api/v1/leave-requests/summary");
+        var context = CreateAgentContext(HttpMethods.Post, "/api/v1/leave-requests/summary", hasAgentAccessiblePolicy: false);
 
         await middleware.InvokeAsync(context);
 
@@ -256,7 +258,7 @@ public sealed class AgentAudienceGateMiddlewareTests
         Assert.Null(sessionHandler.LastRequestPath);
     }
 
-    private static DefaultHttpContext CreateAgentContext(string method, string path)
+    private static DefaultHttpContext CreateAgentContext(string method, string path, bool hasAgentAccessiblePolicy = true)
     {
         var context = new DefaultHttpContext();
         context.Request.Method = method;
@@ -265,6 +267,16 @@ public sealed class AgentAudienceGateMiddlewareTests
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("token_use", "agent")],
             "Test"));
+        if (hasAgentAccessiblePolicy)
+        {
+            context.SetEndpoint(new Endpoint(
+                _ => Task.CompletedTask,
+                new EndpointMetadataCollection(new AuthorizeAttribute
+                {
+                    Policy = AgentPolicies.Accessible
+                }),
+                "agent-accessible"));
+        }
         return context;
     }
 
