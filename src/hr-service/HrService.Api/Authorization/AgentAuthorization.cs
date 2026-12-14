@@ -40,6 +40,7 @@ public static class AgentAuthenticationDefaults
 
 public static class AgentPolicies
 {
+    public const string Accessible = "agent:accessible";
     public const string Session = "agent:session";
     public const string CreateLeave = "agent:leave-create";
     public const string CancelLeave = "agent:leave-cancel";
@@ -56,20 +57,29 @@ public sealed class AgentSessionAuthorizationHandler(
         AuthorizationHandlerContext context,
         AgentSessionRequirement requirement)
     {
+        if (context.User.FindFirstValue("token_use") != "agent")
+        {
+            context.Succeed(requirement);
+            return;
+        }
+
         var employeeIdValue = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? context.User.FindFirstValue("sub");
         var sidValue = context.User.FindFirstValue("sid");
-        if (context.User.FindFirstValue("token_use") != "agent" ||
-            !Guid.TryParse(employeeIdValue, out var employeeId) ||
-            !Guid.TryParse(sidValue, out var sid))
+        if (!Guid.TryParse(employeeIdValue, out var employeeId) ||
+            !Guid.TryParse(sidValue, out var sid) ||
+            sid == Guid.Empty)
         {
             return;
         }
 
+        var cancellationToken = (context.Resource as HttpContext)?.RequestAborted
+            ?? CancellationToken.None;
         var current = await agentSessionService.IsCurrentAsync(
             employeeId,
             sid,
-            AuthorizationClaimReader.Read(context.User));
+            AuthorizationClaimReader.Read(context.User),
+            cancellationToken);
         if (current)
             context.Succeed(requirement);
     }
@@ -82,6 +92,9 @@ public static class AgentAuthorizationExtensions
         services.AddScoped<IAuthorizationHandler, AgentSessionAuthorizationHandler>();
         services.AddAuthorization(options =>
         {
+            options.AddPolicy(AgentPolicies.Accessible, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new AgentSessionRequirement()));
             options.AddPolicy(AgentPolicies.Session, policy =>
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
@@ -90,19 +103,16 @@ public static class AgentAuthorizationExtensions
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
                     .AddRequirements(
-                        new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.create", "Self")));
             options.AddPolicy(AgentPolicies.CancelLeave, policy =>
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
                     .AddRequirements(
-                        new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.cancel", "Self")));
             options.AddPolicy(AgentPolicies.DecideLeave, policy =>
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
                     .AddRequirements(
-                        new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.decide", "Team", "All")));
         });
         return services;
