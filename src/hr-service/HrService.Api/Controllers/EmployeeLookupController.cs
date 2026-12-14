@@ -13,6 +13,7 @@ namespace HrService.Api.Controllers;
 public sealed class EmployeeLookupController(EmployeeService employeeService) : ControllerBase
 {
     [HttpPost("batch")]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     [Authorize(Policy = PermissionPolicies.EmployeesRead)]
     public async Task<ActionResult<IReadOnlyList<EmployeeLookupResponse>>> GetBatch(
         [FromBody] Guid[] ids,
@@ -34,6 +35,7 @@ public sealed class EmployeeLookupController(EmployeeService employeeService) : 
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     [Authorize(Policy = PermissionPolicies.EmployeesRead)]
     public async Task<ActionResult<EmployeeLookupResponse>> GetById(
         Guid id,
