@@ -12,6 +12,7 @@ namespace HrService.Api.Controllers;
 public sealed class HolidaysController(LeaveCatalogService catalogService) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     public async Task<ActionResult<IReadOnlyList<HolidayResponse>>> GetAll(
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
