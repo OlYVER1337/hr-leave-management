@@ -44,7 +44,17 @@ builder.Services
     .AddJwtBearer(AgentTokenAuthentication.AgentScheme, options =>
     {
         ConfigureJwt(options, issuer, "agent", signingKey);
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                if (context.Principal?.FindFirst("token_use")?.Value != "agent")
+                    context.Fail("Agent tokens must contain token_use=agent.");
+                return Task.CompletedTask;
+            }
+        };
     });
+builder.Services.AddAgentAuthorization();
 builder.Services.AddLeavePermissionAuthorization();
 builder.Services.AddHttpClient("AgentSessionValidation", client =>
 {
@@ -62,6 +72,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await dbContext.Database.MigrateAsync();
 }
 
+app.UseRouting();
 app.UseMiddleware<HrCallMetricsMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
