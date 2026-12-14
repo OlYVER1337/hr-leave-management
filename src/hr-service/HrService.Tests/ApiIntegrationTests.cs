@@ -432,6 +432,7 @@ public sealed class ApiIntegrationTests
                         TestAuthenticationHandler.SchemeName,
                         _ => { });
                     services.AddPermissionAuthorization();
+                    services.AddAgentAuthorization();
                     services.AddScoped<DepartmentService>();
                     services.AddScoped<EmployeeService>();
                     services.AddScoped<LeaveCatalogService>();
