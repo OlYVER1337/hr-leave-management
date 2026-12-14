@@ -12,6 +12,7 @@ namespace HrService.Api.Controllers;
 public sealed class LeaveTypesController(LeaveCatalogService catalogService) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     public async Task<ActionResult<IReadOnlyList<LeaveTypeResponse>>> GetAll(
         [FromQuery] bool includeInactive,
         [FromQuery] bool authoritative,
@@ -29,6 +30,7 @@ public sealed class LeaveTypesController(LeaveCatalogService catalogService) : C
     }
 
     [HttpGet("{id:int}")]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     public async Task<ActionResult<LeaveTypeResponse>> GetById(
         int id,
         [FromQuery] bool authoritative,
