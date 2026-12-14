@@ -14,8 +14,7 @@ namespace LeaveService.Api.Controllers;
 public sealed class LeaveRequestsController(LeaveRequestService leaveRequestService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    [Authorize(Policy = AgentPolicies.LeavesRead)]
     public async Task<ActionResult<IReadOnlyList<LeaveRequestResponse>>> GetVisible(
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,
@@ -69,8 +68,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpGet("calendar")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    [Authorize(Policy = AgentPolicies.LeavesRead)]
     public async Task<ActionResult<IReadOnlyList<LeaveCalendarItemResponse>>> GetCalendar(
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
@@ -93,8 +91,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpPost("check-window")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    [Authorize(Policy = AgentPolicies.LeavesRead)]
     public async Task<ActionResult<LeaveWindowCheckResponse>> CheckWindow(
         [FromBody] LeaveWindowCheckRequest request,
         CancellationToken cancellationToken)
@@ -111,8 +108,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpGet("{id:guid}")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesRead)]
+    [Authorize(Policy = AgentPolicies.LeavesRead)]
     public async Task<ActionResult<LeaveRequestResponse>> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -134,8 +130,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpGet("mine")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesReadSelfOrAll)]
+    [Authorize(Policy = AgentPolicies.LeavesReadSelfOrAll)]
     public async Task<ActionResult<IReadOnlyList<LeaveRequestResponse>>> GetMine(
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,
@@ -167,8 +162,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpPost("validate")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
+    [Authorize(Policy = AgentPolicies.LeavesCreate)]
     public async Task<ActionResult<LeaveRequestValidationResponse>> Validate(
         [FromBody] CreateLeaveRequest request,
         CancellationToken cancellationToken)
@@ -184,8 +178,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpPost]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesCreate)]
+    [Authorize(Policy = AgentPolicies.LeavesCreate)]
     public async Task<ActionResult<LeaveRequestResponse>> Create(
         [FromBody] CreateLeaveRequest request,
         CancellationToken cancellationToken)
@@ -223,9 +216,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
-    [Authorize(Policy = LeavePermissionPolicies.LeavesDecide)]
     [HttpGet("pending-approval")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
+    [Authorize(Policy = AgentPolicies.LeavesDecide)]
     public async Task<ActionResult<IReadOnlyList<LeaveRequestResponse>>> GetPendingApproval(
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,
@@ -266,9 +258,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         return Ok(paged.Items);
     }
 
-    [Authorize(Policy = LeavePermissionPolicies.LeavesSummary)]
     [HttpGet("summary")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
+    [Authorize(Policy = AgentPolicies.LeavesSummary)]
     public async Task<ActionResult<LeaveRequestSummaryResponse>> GetSummary(
         CancellationToken cancellationToken,
         [FromQuery] DateOnly? from = null,
@@ -291,9 +282,8 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
         return Ok(summary);
     }
 
-    [Authorize(Policy = LeavePermissionPolicies.LeavesDecide)]
     [HttpPatch("{id:guid}/decision")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
+    [Authorize(Policy = AgentPolicies.LeavesDecide)]
     public async Task<ActionResult<LeaveRequestResponse>> Decide(
         Guid id,
         [FromBody] LeaveDecisionCommand request,
@@ -320,8 +310,7 @@ public sealed class LeaveRequestsController(LeaveRequestService leaveRequestServ
     }
 
     [HttpPost("{id:guid}/cancel")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesCancel)]
+    [Authorize(Policy = AgentPolicies.LeavesCancel)]
     public async Task<ActionResult<LeaveRequestResponse>> Cancel(
         Guid id,
         [FromBody] CancelLeaveRequest request,

@@ -14,8 +14,7 @@ public sealed class LeaveBalancesController(
     LeaveBalanceService leaveBalanceService) : ControllerBase
 {
     [HttpGet("mine")]
-    [Authorize(Policy = AgentPolicies.Accessible)]
-    [Authorize(Policy = LeavePermissionPolicies.LeavesReadSelfOrAll)]
+    [Authorize(Policy = AgentPolicies.LeavesReadSelfOrAll)]
     public async Task<ActionResult<IReadOnlyList<LeaveBalanceResponse>>> GetMine(
         [FromQuery] int? year,
         CancellationToken cancellationToken)

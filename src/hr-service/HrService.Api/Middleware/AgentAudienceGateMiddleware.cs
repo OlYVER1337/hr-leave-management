@@ -25,5 +25,9 @@ public sealed class AgentAudienceGateMiddleware(RequestDelegate next)
     private static bool IsAgentEndpoint(Endpoint? endpoint) =>
         endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data =>
             string.Equals(data.Policy, AgentPolicies.Accessible, StringComparison.Ordinal) ||
-            string.Equals(data.Policy, AgentPolicies.Session, StringComparison.Ordinal)) == true;
+            data.Policy?.StartsWith(AgentPolicies.AccessiblePrefix, StringComparison.Ordinal) == true ||
+            string.Equals(data.Policy, AgentPolicies.AgentSession, StringComparison.Ordinal) ||
+            string.Equals(data.Policy, AgentPolicies.CreateLeave, StringComparison.Ordinal) ||
+            string.Equals(data.Policy, AgentPolicies.CancelLeave, StringComparison.Ordinal) ||
+            string.Equals(data.Policy, AgentPolicies.DecideLeave, StringComparison.Ordinal)) == true;
 }

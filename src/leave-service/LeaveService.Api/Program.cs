@@ -56,6 +56,7 @@ builder.Services
     });
 builder.Services.AddAgentAuthorization();
 builder.Services.AddLeavePermissionAuthorization();
+builder.Services.AddAgentAuthorization();
 builder.Services.AddHttpClient("AgentSessionValidation", client =>
 {
     var hrServiceUrl = builder.Configuration["Services:Hr"]

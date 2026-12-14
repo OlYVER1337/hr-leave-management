@@ -1,4 +1,5 @@
 using System.Reflection;
+using LeaveService.Api.Authorization;
 using LeaveService.Api.Controllers;
 using LeaveService.Application.Dtos;
 using LeaveService.Application.Services;
@@ -12,24 +13,25 @@ public sealed class LeavePermissionMigrationTests
 {
     // Các endpoint nghỉ phép phải dùng permission policy mới thay vì role legacy.
     [Theory]
-    [InlineData(nameof(LeaveRequestsController.GetVisible), "permission:leaves.read")]
-    [InlineData(nameof(LeaveRequestsController.GetCalendar), "permission:leaves.read")]
-    [InlineData(nameof(LeaveRequestsController.GetById), "permission:leaves.read")]
-    [InlineData(nameof(LeaveRequestsController.GetMine), "permission:leaves.read:self-or-all")]
-    [InlineData(nameof(LeaveRequestsController.GetSummary), "permission:leaves.summary")]
-    [InlineData(nameof(LeaveRequestsController.Decide), "permission:leaves.decide")]
-    [InlineData(nameof(LeaveRequestsController.Create), "permission:leaves.create")]
-    [InlineData(nameof(LeaveRequestsController.GetPendingApproval), "permission:leaves.decide")]
-    [InlineData(nameof(LeaveRequestsController.Cancel), "permission:leaves.cancel")]
+    [InlineData(nameof(LeaveRequestsController.GetVisible), AgentPolicies.LeavesRead)]
+    [InlineData(nameof(LeaveRequestsController.GetCalendar), AgentPolicies.LeavesRead)]
+    [InlineData(nameof(LeaveRequestsController.GetById), AgentPolicies.LeavesRead)]
+    [InlineData(nameof(LeaveRequestsController.GetMine), AgentPolicies.LeavesReadSelfOrAll)]
+    [InlineData(nameof(LeaveRequestsController.GetSummary), AgentPolicies.LeavesSummary)]
+    [InlineData(nameof(LeaveRequestsController.Decide), AgentPolicies.LeavesDecide)]
+    [InlineData(nameof(LeaveRequestsController.Create), AgentPolicies.LeavesCreate)]
+    [InlineData(nameof(LeaveRequestsController.GetPendingApproval), AgentPolicies.LeavesDecide)]
+    [InlineData(nameof(LeaveRequestsController.Cancel), AgentPolicies.LeavesCancel)]
     public void LeaveEndpoint_UsesPermissionPolicyWithoutLegacyRole(
         string actionName,
         string expectedPolicy)
     {
         var method = typeof(LeaveRequestsController).GetMethod(actionName);
         Assert.NotNull(method);
-        var authorization = method!.GetCustomAttributes<AuthorizeAttribute>(inherit: true).ToArray();
-        Assert.Contains(authorization, attribute =>
-            attribute.Policy == expectedPolicy && attribute.Roles is null);
+        var authorization = method!.GetCustomAttributes<AuthorizeAttribute>(inherit: false).ToArray();
+        var actionPolicies = authorization.Where(attribute => !string.IsNullOrWhiteSpace(attribute.Policy)).ToArray();
+        Assert.Single(actionPolicies);
+        Assert.Equal(expectedPolicy, actionPolicies[0].Policy);
         Assert.DoesNotContain(authorization, attribute => !string.IsNullOrWhiteSpace(attribute.Roles));
     }
 
@@ -40,9 +42,10 @@ public sealed class LeavePermissionMigrationTests
         var method = typeof(LeaveBalancesController).GetMethod(nameof(LeaveBalancesController.GetMine));
         Assert.NotNull(method);
 
-        var authorization = method!.GetCustomAttributes<AuthorizeAttribute>(inherit: true).ToArray();
-        Assert.Contains(authorization, attribute =>
-            attribute.Policy == "permission:leaves.read:self-or-all" && attribute.Roles is null);
+        var authorization = method!.GetCustomAttributes<AuthorizeAttribute>(inherit: false).ToArray();
+        var actionPolicies = authorization.Where(attribute => !string.IsNullOrWhiteSpace(attribute.Policy)).ToArray();
+        Assert.Single(actionPolicies);
+        Assert.Equal(AgentPolicies.LeavesReadSelfOrAll, actionPolicies[0].Policy);
     }
 
     // Application service không nhận cờ IsHr vì quyền phải lấy từ effective permission.

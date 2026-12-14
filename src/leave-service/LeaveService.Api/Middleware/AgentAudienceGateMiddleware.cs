@@ -67,7 +67,8 @@ public sealed class AgentAudienceGateMiddleware(
 
     private static bool IsAgentAccessibleEndpoint(Endpoint? endpoint) =>
         endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data =>
-            string.Equals(data.Policy, AgentPolicies.Accessible, StringComparison.Ordinal)) == true;
+            string.Equals(data.Policy, AgentPolicies.Accessible, StringComparison.Ordinal) ||
+            data.Policy?.StartsWith(AgentPolicies.AccessiblePrefix, StringComparison.Ordinal) == true) == true;
 
     private static async Task WriteProblemAsync(HttpContext context, int statusCode, string detail)
     {

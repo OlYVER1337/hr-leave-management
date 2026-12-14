@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 namespace HrService.Api.Controllers;
 
 [ApiController]
-[Authorize(Policy = AgentPolicies.Session)]
 [Route("api/v1/agent-actions")]
 public sealed class PendingAgentActionsController(
     PendingAgentActionService actionService) : ControllerBase
@@ -65,6 +64,7 @@ public sealed class PendingAgentActionsController(
     }
 
     [HttpPost("{id:guid}/confirm")]
+    [Authorize(Policy = AgentPolicies.AgentSession)]
     public async Task<IActionResult> Confirm(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetAgentIdentity(out var employeeId, out var sid))
@@ -75,6 +75,7 @@ public sealed class PendingAgentActionsController(
     }
 
     [HttpPost("{id:guid}/cancel")]
+    [Authorize(Policy = AgentPolicies.AgentSession)]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetAgentIdentity(out var employeeId, out var sid))
@@ -85,6 +86,7 @@ public sealed class PendingAgentActionsController(
     }
 
     [HttpPost("{id:guid}/execution/claim")]
+    [Authorize(Policy = AgentPolicies.AgentSession)]
     public async Task<ActionResult<AgentActionExecutionClaimResponse>> ClaimExecution(
         Guid id,
         CancellationToken cancellationToken)
@@ -116,6 +118,7 @@ public sealed class PendingAgentActionsController(
     }
 
     [HttpPost("{id:guid}/result")]
+    [Authorize(Policy = AgentPolicies.AgentSession)]
     public async Task<IActionResult> SetResult(
         Guid id,
         [FromBody] AgentActionResultRequest request,

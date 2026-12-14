@@ -11,7 +11,11 @@ public sealed class AgentAudienceGateMiddlewareTests
 {
     [Theory]
     [InlineData(AgentPolicies.Accessible)]
-    [InlineData(AgentPolicies.Session)]
+    [InlineData(AgentPolicies.AccessibleEmployeesRead)]
+    [InlineData(AgentPolicies.AgentSession)]
+    [InlineData(AgentPolicies.CreateLeave)]
+    [InlineData(AgentPolicies.CancelLeave)]
+    [InlineData(AgentPolicies.DecideLeave)]
     public async Task AllowsAgentEndpointWithAgentPolicyMetadata(string policy)
     {
         var nextCalled = false;

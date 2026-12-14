@@ -273,7 +273,7 @@ public sealed class AgentAudienceGateMiddlewareTests
                 _ => Task.CompletedTask,
                 new EndpointMetadataCollection(new AuthorizeAttribute
                 {
-                    Policy = AgentPolicies.Accessible
+                    Policy = AgentPolicies.LeavesRead
                 }),
                 "agent-accessible"));
         }

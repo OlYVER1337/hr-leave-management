@@ -276,12 +276,19 @@ PR #13 bổ sung workload `constant-vus` trong `scripts/load-test/approval-susta
 
 ## 15. Agent endpoint access bằng Authorization Policy
 
-Agent không dùng danh sách URL/method viết thủ công trong `AgentAudienceGateMiddleware`. Endpoint được phép Agent truy cập phải khai báo `[Authorize(Policy = AgentPolicies.Accessible)]`; endpoint không khai báo policy này mặc định bị Agent Gate từ chối.
+Agent không dùng danh sách URL/method viết thủ công trong `AgentAudienceGateMiddleware`. Mỗi endpoint chỉ khai báo **một policy**. Khi endpoint đồng thời cần Agent Access và permission nghiệp vụ, dùng policy ghép có tiền tố `agent:accessible:`; `AgentAccessiblePolicyProvider` lấy policy permission hiện có và kết hợp requirement tương ứng.
 
-- HR Service: `AgentPolicies.Accessible` tái sử dụng `AgentSessionRequirement` và `AgentSessionAuthorizationHandler`. HR JWT đi qua requirement này để tiếp tục được kiểm tra permission; Agent JWT phải vượt qua `AgentSessionService.IsCurrentAsync` để xác minh session, trạng thái nhân viên và effective grants hiện tại.
-- HR endpoint chỉ dành cho Agent tiếp tục dùng `AgentPolicies.Session`. Các action policy `CreateLeave`, `CancelLeave`, `DecideLeave` chỉ kiểm tra permission riêng; controller-level Session policy thực hiện xác minh session.
-- Leave Service: `AgentPolicies.Accessible` là metadata marker. Middleware kiểm tra metadata và gọi HR `GET /api/v1/agent-sessions/current` cho Agent JWT; HR tiếp tục là nguồn xác thực Session.
+Ví dụ:
+- HR: `[Authorize(Policy = AgentPolicies.AccessibleEmployeesRead)]` ghép Agent Session validation với `PermissionPolicies.EmployeesRead`.
+- Leave: `[Authorize(Policy = AgentPolicies.LeavesRead)]` ghép Agent Access marker với `LeavePermissionPolicies.LeavesRead`.
+- Endpoint chỉ có kiểm tra nghiệp vụ nội bộ hoặc inline scope validation có thể dùng `[Authorize(Policy = AgentPolicies.Accessible)]`.
+
+Chi tiết:
+- HR Service: composed policy thêm `AgentSessionRequirement` và tái sử dụng `AgentSessionAuthorizationHandler`. HR JWT được requirement cho qua để tiếp tục qua permission policy; Agent JWT phải vượt qua `AgentSessionService.IsCurrentAsync` để xác minh session, trạng thái nhân viên và effective grants hiện tại.
+- Leave Service: composed policy bọc policy permission hiện có. Middleware nhận diện policy theo tiền tố `agent:accessible:`, sau đó gọi HR `GET /api/v1/agent-sessions/current` cho Agent JWT; HR tiếp tục là nguồn xác thực Session.
+- Endpoint chỉ dành cho Agent, như `GET /api/v1/agent-sessions/current`, dùng policy riêng `AgentPolicies.AgentSession`. Các action của `PendingAgentActionsController` cũng chỉ có một policy ở cấp action: `CreateLeave`, `CancelLeave`, `DecideLeave` kết hợp Agent Bearer scheme, Session requirement và permission tương ứng; `Confirm`, `Cancel`, `Claim`, `Result` dùng `AgentSession` để yêu cầu Agent Session. Không còn Session policy ở cấp Controller nên không chạy kiểm tra Session hai lần.
+- Các policy `CreateLeave`, `CancelLeave`, `DecideLeave` tự kết hợp kiểm tra Agent Session và permission; từng action chỉ cần một `[Authorize]`.
 - Cả hai Gate middleware chạy sau Routing và Authentication, trước Authorization. Gate chỉ xác định endpoint có được Agent truy cập; permission/scope policy vẫn quyết định dữ liệu và thao tác nghiệp vụ.
 - Agent Bearer JWT phải có `aud=agent` và `token_use=agent`; `token_use` được kiểm tra sau khi chữ ký, issuer và audience đã được xác thực.
-- Không gắn `AgentAccessible` ở cấp Controller nếu Controller có action không dành cho Agent.
-- Thêm endpoint Agent mới chỉ cần gắn Policy trên action; không cần sửa URL allowlist trong middleware.
+- Không gắn policy Agent ở cấp Controller nếu Controller có action không dành cho Agent.
+- Thêm endpoint Agent mới chỉ cần chọn policy ghép tương ứng hoặc policy `Accessible`; không cần sửa URL allowlist trong middleware.
