@@ -11,6 +11,7 @@ namespace HrService.Api.Controllers;
 public sealed class LeaveTeamScopeController(EmployeeService employeeService) : ControllerBase
 {
     [HttpGet("managers/{managerId:guid}/employee-ids")]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     public async Task<ActionResult<IReadOnlyList<Guid>>> GetTeamEmployeeIds(
         Guid managerId,
         CancellationToken cancellationToken)
