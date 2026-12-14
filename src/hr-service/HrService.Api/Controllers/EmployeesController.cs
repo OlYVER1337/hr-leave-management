@@ -13,7 +13,7 @@ namespace HrService.Api.Controllers;
 public sealed class EmployeesController(EmployeeService employeeService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Policy = PermissionPolicies.EmployeesRead)]
+    [Authorize(Policy = AgentPolicies.AccessibleEmployeesRead)]
     public async Task<ActionResult<IReadOnlyList<EmployeeResponse>>> GetAll(
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,
@@ -60,7 +60,7 @@ public sealed class EmployeesController(EmployeeService employeeService) : Contr
     }
 
     [HttpGet("department-summary")]
-    [Authorize(Policy = PermissionPolicies.EmployeesRead)]
+    [Authorize(Policy = AgentPolicies.AccessibleEmployeesRead)]
     public async Task<ActionResult<EmployeeDepartmentSummaryResponse>> GetDepartmentSummary(
         [FromQuery] string? role = null,
         [FromQuery] bool? isActive = null,
@@ -80,7 +80,7 @@ public sealed class EmployeesController(EmployeeService employeeService) : Contr
     }
 
     [HttpGet("overview")]
-    [Authorize(Policy = PermissionPolicies.EmployeesRead)]
+    [Authorize(Policy = AgentPolicies.AccessibleEmployeesRead)]
     public async Task<ActionResult<EmployeeOverviewResponse>> GetOverview(
         [FromQuery, Range(1, int.MaxValue)] int? page,
         [FromQuery, Range(1, 100)] int? pageSize,

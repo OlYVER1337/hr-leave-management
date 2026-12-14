@@ -12,6 +12,7 @@ namespace HrService.Api.Controllers;
 public sealed class LeaveCatalogController(LeaveCatalogService catalogService) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     public async Task<ActionResult<LeaveCatalogResponse>> Get(
         [FromQuery] int? year,
         [FromQuery] bool includeInactive,

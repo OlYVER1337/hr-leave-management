@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using LeaveService.Api.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LeaveService.Api.Middleware;
@@ -17,7 +19,7 @@ public sealed class AgentAudienceGateMiddleware(
             return;
         }
 
-        if (!IsAllowed(context.Request.Method, context.Request.Path))
+        if (!IsAgentAccessibleEndpoint(context.GetEndpoint()))
         {
             await WriteProblemAsync(context, StatusCodes.Status403Forbidden, "Agent token is not allowed for this endpoint.");
             return;
@@ -63,54 +65,10 @@ public sealed class AgentAudienceGateMiddleware(
         await next(context);
     }
 
-    private static bool IsAllowed(string method, PathString path) =>
-        (HttpMethods.IsGet(method) &&
-         (path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/pending-approval", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/summary", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-balances/mine", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/mine", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/calendar", StringComparison.OrdinalIgnoreCase) ||
-          IsLeaveRequestDetailsPath(path))) ||
-        (HttpMethods.IsPatch(method) && IsLeaveRequestDecisionPath(path)) ||
-        (HttpMethods.IsPost(method) &&
-         (path.Equals("/api/v1/leave-requests/check-window", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests/validate", StringComparison.OrdinalIgnoreCase) ||
-          path.Equals("/api/v1/leave-requests", StringComparison.OrdinalIgnoreCase) ||
-          IsLeaveRequestCancelPath(path)));
-
-    private static bool IsLeaveRequestDecisionPath(PathString path)
-    {
-        if (!path.StartsWithSegments("/api/v1/leave-requests", out var remainder))
-            return false;
-
-        var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments is { Length: 2 } &&
-               Guid.TryParse(segments[0], out var requestId) &&
-               requestId != Guid.Empty &&
-               string.Equals(segments[1], "decision", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsLeaveRequestCancelPath(PathString path)
-    {
-        if (!path.StartsWithSegments("/api/v1/leave-requests", out var remainder))
-            return false;
-
-        var segments = remainder.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments is { Length: 2 } &&
-               Guid.TryParse(segments[0], out var requestId) &&
-               requestId != Guid.Empty &&
-               string.Equals(segments[1], "cancel", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsLeaveRequestDetailsPath(PathString path)
-    {
-        if (!path.StartsWithSegments("/api/v1/leave-requests", out var remainder))
-            return false;
-
-        return Guid.TryParse(remainder.Value?.Trim('/'), out var requestId) &&
-               requestId != Guid.Empty;
-    }
+    private static bool IsAgentAccessibleEndpoint(Endpoint? endpoint) =>
+        endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data =>
+            string.Equals(data.Policy, AgentPolicies.Accessible, StringComparison.Ordinal) ||
+            data.Policy?.StartsWith(AgentPolicies.AccessiblePrefix, StringComparison.Ordinal) == true) == true;
 
     private static async Task WriteProblemAsync(HttpContext context, int statusCode, string detail)
     {

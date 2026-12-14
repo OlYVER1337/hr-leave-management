@@ -1,4 +1,5 @@
 using System.Reflection;
+using HrService.Api.Authorization;
 using HrService.Api.Controllers;
 using HrService.Application.Dtos;
 using HrService.Application.Services;
@@ -63,8 +64,8 @@ public sealed class PermissionMigrationTests
     public void EmployeeLookupEndpoints_UseEmployeeReadPermissionPolicies()
     {
         var lookup = typeof(EmployeeLookupController);
-        AssertPolicy(lookup, nameof(EmployeeLookupController.GetById), "permission:employees.read");
-        AssertPolicy(lookup, nameof(EmployeeLookupController.GetBatch), "permission:employees.read");
+        AssertPolicy(lookup, nameof(EmployeeLookupController.GetById), AgentPolicies.AccessibleEmployeesRead);
+        AssertPolicy(lookup, nameof(EmployeeLookupController.GetBatch), AgentPolicies.AccessibleEmployeesRead);
 
         // Direct report listing uses EmployeesController.GetAll with directReportsOnly.
         Assert.Null(lookup.GetMethod("GetTeam"));

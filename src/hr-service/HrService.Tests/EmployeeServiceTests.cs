@@ -24,7 +24,7 @@ public sealed class EmployeeServiceTests
         var authorization = method!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
             .Cast<AuthorizeAttribute>();
         Assert.Contains(authorization, attribute =>
-            attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
+            attribute.Policy == AgentPolicies.AccessibleEmployeesRead && attribute.Roles is null);
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class EmployeeServiceTests
         var authorization = method!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
             .Cast<AuthorizeAttribute>();
         Assert.Contains(authorization, attribute =>
-            attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
+            attribute.Policy == AgentPolicies.AccessibleEmployeesRead && attribute.Roles is null);
     }
 
     // Kết quả nhân viên phải là hợp của Self và Team, không vượt phạm vi được cấp.
@@ -178,7 +178,7 @@ public sealed class EmployeeServiceTests
             .Cast<AuthorizeAttribute>();
 
         Assert.Contains(authorization, attribute =>
-            attribute.Policy == PermissionPolicies.EmployeesRead && attribute.Roles is null);
+            attribute.Policy == AgentPolicies.AccessibleEmployeesRead && attribute.Roles is null);
 
         var directReportsFilter = method.GetParameters()
             .SingleOrDefault(parameter => parameter.Name == "directReportsOnly");

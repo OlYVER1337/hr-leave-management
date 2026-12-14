@@ -14,6 +14,7 @@ public sealed class LeavePoliciesController(
     LeavePolicyVersionDeletionService deletionService) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = AgentPolicies.Accessible)]
     public async Task<ActionResult<IReadOnlyList<LeavePolicyResponse>>> GetAll(
         [FromQuery] int? year,
         [FromQuery] DateOnly? asOfDate,

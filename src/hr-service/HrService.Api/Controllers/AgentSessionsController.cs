@@ -26,7 +26,7 @@ public sealed class AgentSessionsController(AgentSessionService agentSessionServ
     }
 
     [HttpGet("current")]
-    [Authorize(Policy = AgentPolicies.Session)]
+    [Authorize(Policy = AgentPolicies.AgentSession)]
     public IActionResult ValidateCurrentSession() => NoContent();
 
     [HttpPost("revoke")]
