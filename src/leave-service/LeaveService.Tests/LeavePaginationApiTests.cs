@@ -293,6 +293,8 @@ public sealed class LeavePaginationApiTests
                             TestAuthenticationHandler.SchemeName,
                             _ => { });
                     services.AddLeavePermissionAuthorization();
+                    services.AddLeavePermissionAuthorization();
+services.AddAgentAuthorization();
                     services.AddScoped<LeaveRequestService>();
                     services.AddScoped<LeaveBalanceService>();
                     services.AddSingleton<ILeaveRequestRepository>(repository.Object);

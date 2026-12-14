@@ -2,6 +2,7 @@ using HrService.Api.Authorization;
 using HrService.Api.Controllers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using System.Reflection;
 using Xunit;
 
 namespace HrService.Tests;

@@ -141,16 +141,19 @@ public static class AgentAuthorizationExtensions
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
                     .AddRequirements(
+                        new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.create", "Self")));
             options.AddPolicy(AgentPolicies.CancelLeave, policy =>
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
                     .AddRequirements(
+                        new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.cancel", "Self")));
             options.AddPolicy(AgentPolicies.DecideLeave, policy =>
                 policy.AddAuthenticationSchemes(AgentAuthenticationDefaults.Scheme)
                     .RequireAuthenticatedUser()
                     .AddRequirements(
+                        new AgentSessionRequirement(),
                         new PermissionRequirement("leaves.decide", "Team", "All")));
         });
         return services;
