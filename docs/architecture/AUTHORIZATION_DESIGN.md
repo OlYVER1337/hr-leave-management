@@ -272,3 +272,16 @@ PR #13 bổ sung workload `constant-vus` trong `scripts/load-test/approval-susta
 | 150 VU × 5 phút | 43.622 | 145,41/s | 46,40 ms | 0% |
 
 150 VU là mức cuối cùng của riêng workload `constant-vus` trong đợt đánh giá 25/11. Kết quả này là benchmark local, không chứng minh production capacity; SHA của lượt 150 VU không trùng PR head tại thời điểm rà soát, HR/Leave image IDs chưa được thu thập và summary JSON không thay thế raw k6 observations. Đây không phải cặp benchmark arrival-rate 50/100 VU ngày 26/11: cặp mới dùng source SHA `d34ca9100f1db34261b7792dcc2058855bcd29aa`, cùng immutable image IDs, 5.000 × 20 seed và hoàn tất 15.000/15.000 approvals ở mỗi pool với 0 dropped/0 errors. Xem [benchmark results, Mục 15](../testing/dynamic-authorization-benchmark-results.md#15-approval-constant-arrival-rate--kết-quả-xác-nhận-cuối-cùng-26112026). Chưa có CPU/RAM và SQL telemetry đồng bộ để kết luận bottleneck hoặc production capacity.
+
+
+## 15. Agent endpoint access bằng Authorization Policy
+
+Agent không dùng danh sách URL/method viết thủ công trong `AgentAudienceGateMiddleware`. Endpoint được phép Agent truy cập phải khai báo `[Authorize(Policy = AgentPolicies.Accessible)]`; endpoint không khai báo policy này mặc định bị Agent Gate từ chối.
+
+- HR Service: `AgentPolicies.Accessible` tái sử dụng `AgentSessionRequirement` và `AgentSessionAuthorizationHandler`. HR JWT đi qua requirement này để tiếp tục được kiểm tra permission; Agent JWT phải vượt qua `AgentSessionService.IsCurrentAsync` để xác minh session, trạng thái nhân viên và effective grants hiện tại.
+- HR endpoint chỉ dành cho Agent tiếp tục dùng `AgentPolicies.Session`. Các action policy `CreateLeave`, `CancelLeave`, `DecideLeave` chỉ kiểm tra permission riêng; controller-level Session policy thực hiện xác minh session.
+- Leave Service: `AgentPolicies.Accessible` là metadata marker. Middleware kiểm tra metadata và gọi HR `GET /api/v1/agent-sessions/current` cho Agent JWT; HR tiếp tục là nguồn xác thực Session.
+- Cả hai Gate middleware chạy sau Routing và Authentication, trước Authorization. Gate chỉ xác định endpoint có được Agent truy cập; permission/scope policy vẫn quyết định dữ liệu và thao tác nghiệp vụ.
+- Agent Bearer JWT phải có `aud=agent` và `token_use=agent`; `token_use` được kiểm tra sau khi chữ ký, issuer và audience đã được xác thực.
+- Không gắn `AgentAccessible` ở cấp Controller nếu Controller có action không dành cho Agent.
+- Thêm endpoint Agent mới chỉ cần gắn Policy trên action; không cần sửa URL allowlist trong middleware.
