@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => ({
   executeAgentAction: vi.fn(),
 }));
 
-vi.mock('../services/config', () => ({ DEMO_MODE: false }));
+vi.mock('../services/config', () => ({
+  DEMO_MODE: false,
+  AGENT_CHAT_TRANSCRIPT_STORAGE_KEY: 'hr_agent_chat_transcript_v1',
+}));
 
 vi.mock('../services/agentService', () => ({
   createAgentSession: mocks.createAgentSession,
@@ -24,11 +27,106 @@ vi.mock('../services/agentService', () => ({
 describe('AgentChatWidget', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     mocks.createAgentSession.mockResolvedValue({
       agentToken: 'in-memory-agent-token',
       sid: 'session-1',
       expiresAtUtc: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
     });
+  });
+
+  it('preserves the current chat transcript after remounting within the browser session', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat
+      .mockResolvedValueOnce({ status: 'completed', text: 'Đã ghi nhớ mã nhân viên ABC.' })
+      .mockResolvedValueOnce({ status: 'completed', text: 'Đã tra cứu nhân viên ABC.' });
+
+    const firstRender = render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Ghi nhớ mã nhân viên ABC');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Đã ghi nhớ mã nhân viên ABC.')).toBeInTheDocument();
+    });
+
+    firstRender.unmount();
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+
+    expect(screen.getByText('Ghi nhớ mã nhân viên ABC')).toBeInTheDocument();
+    expect(screen.getByText('Đã ghi nhớ mã nhân viên ABC.')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Cho tôi xem nhân viên này');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    await waitFor(() => {
+      expect(mocks.sendAgentChat).toHaveBeenCalledTimes(2);
+    });
+    expect(mocks.sendAgentChat.mock.calls[1][1]).toEqual(
+      expect.arrayContaining([
+        { role: 'user', content: 'Ghi nhớ mã nhân viên ABC' },
+        { role: 'assistant', content: 'Đã ghi nhớ mã nhân viên ABC.' },
+        { role: 'user', content: 'Cho tôi xem nhân viên này' },
+      ]),
+    );
+  });
+
+  it('renders managed employees as visual cards instead of a long markdown line', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: '**Danh sách nhân viên toàn hệ thống**\n**Số nhân viên trả về: 3/3**\n- Mã nhân viên: HR001 | Họ tên: Nguyen Nhat Minh | Email: minh1234564567@gmail.com | Vai trò: HR | Ngày vào làm: 2026-12-01 | Trạng thái: Đang hoạt động | Phòng ban: HR | Quản lý trực tiếp: Không có\n- Mã nhân viên: Manager001 | Họ tên: Nguyen Van A | Email: examble@gmail.com | Vai trò: Manager | Ngày vào làm: 2026-12-01 | Trạng thái: Đang hoạt động | Phòng ban: Demo | Quản lý trực tiếp: Không có\n- Mã nhân viên: Employee001 | Họ tên: Nguyen Van B | Email: examble01@gmail.com | Vai trò: Employee | Ngày vào làm: 2026-12-01 | Trạng thái: Đang hoạt động | Phòng ban: Demo | Quản lý trực tiếp: Nguyen Van A',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Liệt kê toàn bộ nhân viên');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByRole('group', { name: 'Danh sách nhân viên toàn hệ thống' })).toBeInTheDocument();
+    expect(screen.getByText('HR001')).toBeInTheDocument();
+    expect(screen.getByText('Nguyen Van B')).toBeInTheDocument();
+    expect(screen.getByText('examble01@gmail.com')).toBeInTheDocument();
+    expect(screen.getAllByText('Nguyen Van A').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Hiển thị 3/3 nhân viên')).toBeInTheDocument();
+  });
+
+  it('parses employee lines written by the model as "CODE - Họ tên: ... - Email: ..." without losing the name', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat.mockResolvedValue({
+      status: 'completed',
+      text: '**Danh sách nhân viên:**\n**Hiển thị 2/2 nhân viên**\n- HR001 - Họ tên: Nguyen Nhat Minh - Email: minh1234564567@gmail.com - Vai trò: HR - Ngày vào làm: 2026-12-01 - Trạng thái: Đang hoạt động - Phòng ban: HR - Quản lý trực tiếp: Không có\nEmployee001 - Họ tên: Nguyen Van B - Email: examble01@gmail.com - Vai trò: Employee - Trạng thái: Ngừng hoạt động - Phòng ban: Demo',
+    });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Danh sách nhân viên');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByText('Nguyen Nhat Minh')).toBeInTheDocument();
+    expect(screen.getByText('Nguyen Van B')).toBeInTheDocument();
+    expect(screen.getByText('minh1234564567@gmail.com')).toBeInTheDocument();
+    expect(screen.getByText('Hiển thị 2/2 nhân viên')).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có tên')).not.toBeInTheDocument();
+  });
+
+  it('allows retrying a failed chat message', async () => {
+    const user = userEvent.setup();
+    mocks.sendAgentChat
+      .mockRejectedValueOnce(new Error('Không thể kết nối trợ lý.'))
+      .mockResolvedValueOnce({ status: 'completed', text: 'Đã phản hồi sau khi thử lại.' });
+
+    render(<AgentChatWidget />);
+    await user.click(screen.getByRole('button', { name: 'Mở trợ lý' }));
+    await user.type(screen.getByRole('textbox', { name: 'Tin nhắn cho trợ lý' }), 'Thử lại tin nhắn này');
+    await user.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể kết nối trợ lý.');
+    await user.click(screen.getByRole('button', { name: 'Thử lại' }));
+
+    expect(await screen.findByText('Đã phản hồi sau khi thử lại.')).toBeInTheDocument();
+    expect(mocks.sendAgentChat).toHaveBeenCalledTimes(2);
   });
 
   it('opens and closes the chat from the floating bubble', async () => {

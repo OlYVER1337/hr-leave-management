@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
     <PackageReference Include="Google.GenAI" Version="2.2.0" />
+    <PackageReference Include="StackExchange.Redis" Version="2.7.27" />
   </ItemGroup>
 
   <ItemGroup>

@@ -13,6 +13,7 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -46,7 +47,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins(webOrigin)
         .WithMethods("GET", "POST", "OPTIONS")
-        .WithHeaders("Authorization", "Content-Type", "Idempotency-Key")));
+        .WithHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-ID")));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -64,7 +65,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddAuthorization();
-builder.Services.AddRateLimiter(AgentChatRateLimitPolicy.Configure);
+var redisConnectionString = builder.Configuration["Redis:ConnectionString"];
+if (!string.IsNullOrWhiteSpace(redisConnectionString))
+{
+    builder.Services.AddSingleton<IConnectionMultiplexer>(
+        _ => ConnectionMultiplexer.Connect(redisConnectionString));
+    builder.Services.AddSingleton<IAgentChatRateLimitStore, RedisAgentChatRateLimitStore>();
+}
+else
+{
+    builder.Services.AddSingleton<IAgentChatRateLimitStore, InMemoryAgentChatRateLimitStore>();
+}
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 // Dùng Gemini API qua adapter IChatClient để giữ nguyên AgentChatLoop và MCP tools.
@@ -94,6 +105,7 @@ builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
         mcpEndpoint,
         serviceProvider.GetRequiredService<ILoggerFactory>()));
 builder.Services.AddSingleton<AgentPromptBuilder>();
+builder.Services.AddScoped<AgentToolResultRouter>();
 builder.Services.AddScoped<AgentChatLoop>();
 builder.Services.AddMcpServer()
     .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
@@ -103,9 +115,10 @@ var app = builder.Build();
 
 app.UseRouting();
 app.UseCors();
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseAuthentication();
-app.UseRateLimiter();
 app.UseMiddleware<AgentSessionMiddleware>();
+app.UseMiddleware<AgentChatRateLimitMiddleware>();
 app.UseAuthorization();
 
 app.MapGet("/health/ready", () => Results.Ok(new { status = "ready" }));
@@ -154,7 +167,7 @@ app.MapPost("/api/v1/agent/chat", async (
                 ? null
                 : new Dictionary<string, object?> { ["referenceId"] = mappedException.ReferenceId });
     }
-}).RequireAuthorization().RequireRateLimiting(AgentChatRateLimitPolicy.PolicyName);
+}).RequireAuthorization();
 
 app.MapPost("/api/v1/agent-actions/{id:guid}/execute", async (
     Guid id,

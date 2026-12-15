@@ -11,8 +11,11 @@ public sealed class AgentChatLoop(
     IAgentMcpSessionFactory mcpSessionFactory,
     AgentHostOptions options,
     AgentPromptBuilder promptBuilder,
-    ILogger<AgentChatLoop> logger)
+    ILogger<AgentChatLoop> logger,
+    AgentToolResultRouter? resultRouter = null)
 {
+    private readonly AgentToolResultRouter resultRouter = resultRouter ?? new AgentToolResultRouter(logger);
+
     public async Task<AgentChatResponse> RunAsync(
         AgentChatRequest request,
         string authorization,
@@ -62,7 +65,7 @@ public sealed class AgentChatLoop(
         var chatOptions = new ChatOptions
         {
             Tools = availableTools.Cast<AITool>().ToList(),
-            MaxOutputTokens = 256,
+            MaxOutputTokens = 512,
             Temperature = options.Temperature,
             RawRepresentationFactory = _ => new GenerateContentConfig
             {
@@ -191,21 +194,6 @@ public sealed class AgentChatLoop(
                 {
                     toolResult = AgentToolResultParser.ToolError("invalid_tool_arguments", "Tham số công cụ không hợp lệ.");
                 }
-                else if (call.Name == "propose_create_leave_request" &&
-                         AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
-                             normalizedArguments!,
-                             request.Messages.Select(message => (message.Role, message.Content))))
-                {
-                    // Do not send this guard as a tool result back to Gemini:
-                    // a model may repeat the same invalid call until the iteration limit.
-                    // Return a deterministic clarification directly to the user.
-                    logger.LogInformation(
-                        "Blocked leave proposal because the reason was missing or unsupported by recent user messages.");
-                    return new AgentChatResponse(
-                        "completed",
-                        AgentResponseProtector.Protect(
-                            "Bạn vui lòng cho biết lý do nghỉ cụ thể. Chưa tạo đề xuất."));
-                }
                 else if (toolCallSignature is not null && !attemptedToolCalls.Add(toolCallSignature))
                 {
                     var isProposal = GetPendingActionType(call.Name) is not null;
@@ -262,211 +250,23 @@ public sealed class AgentChatLoop(
                     finally
                     {
                         logger.LogInformation(
-                            "Agent tool {ToolName} finished in {DurationMs} ms.",
+                            "Agent tool {ToolName} finished in {DurationMs} ms with parameter keys {ParameterKeys}.",
                             call.Name,
-                            toolTimer.Elapsed.TotalMilliseconds);
+                            toolTimer.Elapsed.TotalMilliseconds,
+                                normalizedArguments is null
+                                    ? Array.Empty<string>()
+                                    : normalizedArguments.Keys.ToArray());
                     }
 
                     var resultText = AgentToolResultParser.ToResultText(toolResult);
-                    var expectedActionType = GetPendingActionType(call.Name);
-                    if (expectedActionType is not null &&
-                        AgentToolResultParser.TryReadPendingAction(resultText, expectedActionType, out var pendingAction) &&
-                        pendingAction is not null)
-                    {
-                        var confirmationMessage = pendingAction.ActionType switch
-                        {
-                            "LEAVE_CANCEL" => "Đề xuất hủy đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
-                            "LEAVE_DECISION" when pendingAction.Decision == "approve" => "Đề xuất duyệt đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
-                            "LEAVE_DECISION" when pendingAction.Decision == "reject" => "Đề xuất từ chối đơn nghỉ đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác.",
-                            _ => "Đề xuất nghỉ phép đã được chuẩn bị. Vui lòng kiểm tra thẻ bên dưới và xác nhận nếu thông tin chính xác."
-                        };
-                        return new AgentChatResponse(
-                            "awaiting_confirmation",
-                            confirmationMessage,
-                            pendingAction);
-                    }
-
-                    if (call.Name == "get_employee_summary")
-                    {
-                        if (AgentToolResultParser.TryReadToolError(
-                            resultText, out var employeeSummaryErrorCode, out _))
-                        {
-                            logger.LogWarning(
-                                "Employee summary tool returned a mapped error: errorCode={ErrorCode}.",
-                                employeeSummaryErrorCode);
-                            if (functionCalls.Length == 1)
-                            {
-                                return new AgentChatResponse(
-                                    "completed",
-                                    AgentResponseProtector.Protect(
-                                        AgentErrorMapper.GetToolErrorMessage(employeeSummaryErrorCode)));
-                            }
-                        }
-                        else
-                        {
-                            if (!AgentToolResultParser.TryFormatEmployeeSummaryResult(resultText, out var employeeSummaryMessage))
-                            {
-                                logger.LogWarning(
-                                    "The employee summary tool returned an unsupported payload shape: {PayloadShape}.",
-                                    AgentToolResultParser.DescribePayloadShape(resultText));
-                                throw new AgentChatLoopException(
-                                    "invalid_employee_summary_response",
-                                    "Không thể đọc thống kê nhân sự. Vui lòng thử lại.",
-                                    StatusCodes.Status502BadGateway);
-                            }
-
-                            if (functionCalls.Length == 1)
-                            {
-                                return new AgentChatResponse(
-                                    "completed",
-                                    AgentResponseProtector.Protect(employeeSummaryMessage));
-                            }
-                        }
-                    }
-
-                    if (functionCalls.Length == 1 &&
-                        call.Name == "search_employee_information" &&
-                        AgentToolResultParser.TryFormatEmployeeInformationResult(resultText, out var employeeInformationMessage))
-                    {
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(employeeInformationMessage));
-                    }
-
-                    if (functionCalls.Length == 1 &&
-                        call.Name == "search_employee_leave_requests" &&
-                        AgentToolResultParser.TryFormatAmbiguousEmployeeResult(resultText, out var employeeSelectionMessage))
-                    {
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(employeeSelectionMessage));
-                    }
-
-                    if (functionCalls.Length == 1 &&
-                        call.Name == "search_employee_leave_requests" &&
-                        AgentToolResultParser.TryFormatEmployeeLeaveRequestsResult(resultText, out var employeeLeaveRequestsMessage))
-                    {
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(employeeLeaveRequestsMessage));
-                    }
-
-                    if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _))
-                    {
-                        logger.LogWarning(
-                            "Agent tool returned mapped error: tool={ToolName}, errorCode={ErrorCode}.",
-                            call.Name,
-                            toolErrorCode);
-                        if (functionCalls.Length == 1)
-                        {
-                            return new AgentChatResponse(
-                                "completed",
-                                AgentResponseProtector.Protect(AgentErrorMapper.GetToolErrorMessage(toolErrorCode)));
-                        }
-                    }
-
-                    if (call.Name == "get_leave_request_summary")
-                    {
-                        if (!AgentToolResultParser.TryFormatLeaveRequestSummaryResult(resultText, out var leaveSummaryMessage))
-                        {
-                            logger.LogWarning(
-                                "The leave request summary tool returned an unsupported payload shape: {PayloadShape}.",
-                                AgentToolResultParser.DescribePayloadShape(resultText));
-                            throw new AgentChatLoopException(
-                                "invalid_leave_summary_response",
-                                "Không thể đọc thống kê đơn nghỉ trong phạm vi quyền hiện tại. Vui lòng thử lại.",
-                                StatusCodes.Status502BadGateway);
-                        }
-
-                        if (functionCalls.Length == 1)
-                        {
-                            return new AgentChatResponse(
-                                "completed",
-                                AgentResponseProtector.Protect(leaveSummaryMessage));
-                        }
-                    }
-
-                    if (functionCalls.Length == 1 &&
-                        call.Name == "propose_create_leave_request" &&
-                        AgentToolResultParser.TryFormatOverlappingLeaveWindow(resultText, out var overlapMessage))
-                    {
-                        return new AgentChatResponse(
-                            "completed",
-                            AgentResponseProtector.Protect(overlapMessage));
-                    }
-
-                    if (call.Name is "propose_create_leave_request" or "propose_cancel_leave_request" or "propose_leave_decision" or "propose_approve_latest_leave_request")
-                    {
-                        logger.LogError("The leave action proposal tool returned an invalid response.");
-                        throw new AgentChatLoopException(
-                            "invalid_proposal_response",
-                            "Không thể xác minh kết quả chuẩn bị đơn nghỉ. Chưa tạo đơn.",
-                            StatusCodes.Status502BadGateway);
-                    }
-
-                    if (call.Name == "get_my_balances")
-                    {
-                        if (!AgentToolResultParser.TryGetPlainToolText(resultText, out var balanceMessage))
-                        {
-                            logger.LogWarning(
-                                "The balance tool returned an unsupported payload shape: {PayloadShape}.",
-                                AgentToolResultParser.DescribePayloadShape(resultText));
-                            throw new AgentChatLoopException(
-                                "invalid_balance_response",
-                                "Không thể đọc dữ liệu số dư phép. Vui lòng thử lại.",
-                                StatusCodes.Status502BadGateway);
-                        }
-
-                        if (functionCalls.Length == 1)
-                        {
-                            return new AgentChatResponse(
-                                "completed",
-                                AgentResponseProtector.Protect(balanceMessage));
-                        }
-                    }
-
-                    if (call.Name == "check_working_day_calendar")
-                    {
-                        if (!AgentToolResultParser.TryFormatCalendarResult(resultText, out var calendarMessage))
-                        {
-                            logger.LogWarning(
-                                "The calendar tool returned an unsupported payload shape: {PayloadShape}.",
-                                AgentToolResultParser.DescribePayloadShape(resultText));
-                            throw new AgentChatLoopException(
-                                "invalid_calendar_response",
-                                "Không thể xác minh lịch làm việc cho khoảng ngày này. Vui lòng thử lại.",
-                                StatusCodes.Status502BadGateway);
-                        }
-
-                        if (functionCalls.Length == 1)
-                        {
-                            return new AgentChatResponse(
-                                "completed",
-                                AgentResponseProtector.Protect(calendarMessage));
-                        }
-                    }
-
-                    if (call.Name == "check_my_leave_window")
-                    {
-                        if (!AgentToolResultParser.TryFormatLeaveWindowResult(resultText, out var leaveWindowMessage))
-                        {
-                            logger.LogWarning(
-                                "The leave-window tool returned an unsupported payload shape: {PayloadShape}",
-                                AgentToolResultParser.DescribePayloadShape(resultText));
-                            throw new AgentChatLoopException(
-                                "invalid_leave_window_response",
-                                "Không thể xác minh lịch nghỉ trong khoảng ngày này. Vui lòng thử lại.",
-                                StatusCodes.Status502BadGateway);
-                        }
-
-                        if (functionCalls.Length == 1)
-                        {
-                            return new AgentChatResponse(
-                                "completed",
-                                AgentResponseProtector.Protect(leaveWindowMessage));
-                        }
-                    }
-
+                    logger.LogInformation(
+                        "Agent tool {ToolName} result metadata: resultStatus={ResultStatus}, resultCode={ResultCode}.",
+                        call.Name,
+                        AgentToolResultParser.TryReadToolStatus(resultText, out var resultStatus) ? resultStatus : "unknown",
+                        AgentToolResultParser.TryReadToolError(resultText, out var resultCode, out _) ? resultCode : "ok");
+                    var routedResponse = resultRouter.Route(call.Name, functionCalls.Length, resultText);
+                    if (routedResponse is not null)
+                        return routedResponse;
                 }
 
                 messages.Add(new ChatMessage(
@@ -508,6 +308,7 @@ public sealed class AgentChatLoop(
         toolName is
             "get_my_balances" or
             "get_employee_summary" or
+            "list_managed_employees" or
             "get_leave_request_summary" or
             "get_my_leave_requests" or
             "search_employee_information" or

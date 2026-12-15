@@ -157,52 +157,6 @@ public sealed class AgentToolArgumentNormalizerTests
     }
 
     [Fact]
-    public void HasUnsubstantiatedGenericReason_BlocksReasonInventedByModel()
-    {
-        var arguments = new Dictionary<string, object?>
-        {
-            ["reason"] = "Lý do việc cá nhân"
-        };
-
-        Assert.True(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
-            arguments,
-            [
-                ("user", "tôi muốn nghỉ từ ngày 2/1 đến ngày 3/1"),
-                ("user", "lý do")
-            ]));
-    }
-
-    [Fact]
-    public void HasUnsubstantiatedGenericReason_AllowsReasonExplicitlyProvidedByUser()
-    {
-        var arguments = new Dictionary<string, object?>
-        {
-            ["reason"] = "Lý do việc cá nhân"
-        };
-
-        Assert.False(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
-            arguments,
-            [
-                ("user", "tôi muốn nghỉ từ ngày 2/1 đến ngày 3/1"),
-                ("user", "lý do là việc cá nhân")
-            ]));
-    }
-
-    [Fact]
-    public void HasUnsubstantiatedGenericReason_AllowsConcreteReasonParaphrasedByModel()
-    {
-        var arguments = new Dictionary<string, object?>
-        {
-            ["reason"] = "Bị sốt"
-        };
-
-        Assert.False(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
-            arguments,
-            [("user", "Tôi cần nghỉ vì bị sốt.")]));
-    }
-
-
-    [Fact]
     public void Normalize_AddsExplicitYearEvenWhenModelOmitsOptionalYearArgument()
     {
         var result = AgentToolArgumentNormalizer.Normalize(
@@ -212,17 +166,6 @@ public sealed class AgentToolArgumentNormalizerTests
             new DateOnly(2026, 12, 8));
 
         Assert.Equal(2027, result["year"]);
-    }
-
-
-    [Fact]
-    public void HasUnsubstantiatedGenericReason_BlocksMissingReason()
-    {
-        var arguments = new Dictionary<string, object?> { ["reason"] = " " };
-
-        Assert.True(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
-            arguments,
-            [("user", "Tôi muốn nghỉ ngày mai.")]));
     }
 
 
@@ -434,24 +377,6 @@ public sealed class AgentToolArgumentNormalizerTests
     }
 
 
-    [Fact]
-    public void HasUnsubstantiatedGenericReason_DoesNotReuseReasonFromOlderLeaveRequest()
-    {
-        var arguments = new Dictionary<string, object?>
-        {
-            ["reason"] = "Lý do việc cá nhân"
-        };
-
-        Assert.True(AgentToolArgumentNormalizer.HasUnsubstantiatedGenericReason(
-            arguments,
-            [
-                ("user", "Lần trước tôi xin nghỉ vì việc cá nhân."),
-                ("user", "Kiểm tra số dư phép năm nay."),
-                ("user", "Ngày 1/1 là ngày gì?"),
-                ("user", "Tôi muốn nghỉ từ 2/1 đến 3/1."),
-                ("user", "lý do")
-            ]));
-    }
 
 
     [Fact]
@@ -595,6 +520,22 @@ public sealed class AgentToolArgumentNormalizerTests
             new DateOnly(2026, 12, 8));
 
         Assert.Equal(true, result["recent"]);
+    }
+
+    [Fact]
+    public void Normalize_DoesNotInventEmployeeQueryFromConversation()
+    {
+        var result = AgentToolArgumentNormalizer.Normalize(
+            "search_employee_information",
+            new Dictionary<string, object?>(),
+            [
+                ("user", "Ghi nhớ mã nhân viên ABC."),
+                ("assistant", "Đã ghi nhớ mã nhân viên ABC."),
+                ("user", "Cho tôi xem thông tin nhân viên này.")
+            ],
+            new DateOnly(2026, 12, 8));
+
+        Assert.False(result.ContainsKey("employeeQuery"));
     }
 
     [Fact]

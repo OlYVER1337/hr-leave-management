@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using AgentService.Api.RateLimiting;
+using AgentService.Api.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -10,6 +11,41 @@ namespace AgentService.Tests;
 
 public sealed class AgentChatRateLimitPolicyTests
 {
+    [Fact]
+    public async Task RedisBackedMiddleware_AllowsChatAndRejectsOnlyAgentChatPath()
+    {
+        var store = new RecordingStore(new AgentChatRateLimitResult(false, 37));
+        var middleware = new AgentChatRateLimitMiddleware(
+            _ => Task.CompletedTask,
+            store);
+        var chatContext = CreateContext(Guid.NewGuid(), IPAddress.Parse("192.0.2.10"));
+        chatContext.Request.Method = HttpMethods.Post;
+        chatContext.Request.Path = "/api/v1/agent/chat";
+
+        await middleware.InvokeAsync(chatContext);
+
+        Assert.Equal(StatusCodes.Status429TooManyRequests, chatContext.Response.StatusCode);
+        Assert.Equal("37", chatContext.Response.Headers["Retry-After"].ToString());
+        Assert.Equal(1, store.CallCount);
+
+        var allowedStore = new RecordingStore(new AgentChatRateLimitResult(true, 60));
+        var allowedMiddleware = new AgentChatRateLimitMiddleware(
+            context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
+                return Task.CompletedTask;
+            },
+            allowedStore);
+        var healthContext = new DefaultHttpContext();
+        healthContext.Request.Method = HttpMethods.Get;
+        healthContext.Request.Path = "/health/ready";
+
+        await allowedMiddleware.InvokeAsync(healthContext);
+
+        Assert.Equal(StatusCodes.Status204NoContent, healthContext.Response.StatusCode);
+        Assert.Equal(0, allowedStore.CallCount);
+    }
+
     [Fact]
     public async Task PartitionedLimiter_AllowsTwelveRequestsAndRejectsThirteenthWith429AndRetryAfter()
     {
@@ -115,5 +151,19 @@ public sealed class AgentChatRateLimitPolicyTests
         }
 
         return context;
+    }
+
+    private sealed class RecordingStore(AgentChatRateLimitResult result)
+        : IAgentChatRateLimitStore
+    {
+        public int CallCount { get; private set; }
+
+        public Task<AgentChatRateLimitResult> TryAcquireAsync(
+            string partitionKey,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return Task.FromResult(result);
+        }
     }
 }

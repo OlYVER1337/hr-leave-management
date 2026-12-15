@@ -183,6 +183,26 @@ internal static class AgentToolResultParser
             ? message
             : null;
 
+    internal static bool TryReadToolStatus(string result, out string status)
+    {
+        status = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            if (TryGetPropertyIgnoreCase(document.RootElement, "status", out var statusElement) &&
+                statusElement.ValueKind == JsonValueKind.String)
+            {
+                status = statusElement.GetString() ?? string.Empty;
+                return !string.IsNullOrWhiteSpace(status);
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return false;
+    }
+
     internal static bool TryReadToolError(
         string result,
         out string code,
@@ -263,6 +283,108 @@ internal static class AgentToolResultParser
                 : "Có nhiều nhân viên phù hợp với tên bạn cung cấp. Bạn muốn tra cứu đơn nghỉ của ai?\n" +
                   string.Join("\n", candidates.Select((candidate, index) => $"{index + 1}. {candidate}")) +
                   "\nVui lòng chọn theo mã nhân viên. Chưa thực hiện tra cứu đơn nghỉ.";
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryFormatManagedEmployeesResult(string result, out string responseText)
+    {
+        responseText = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "status", out var status) ||
+                status.ValueKind != JsonValueKind.String ||
+                !string.Equals(status.GetString(), "ok", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!TryGetPropertyIgnoreCase(root, "employees", out var employees) ||
+                employees.ValueKind != JsonValueKind.Array)
+                return false;
+
+            var lines = new List<string>();
+            foreach (var employee in employees.EnumerateArray())
+            {
+                if (!TryGetPropertyIgnoreCase(employee, "fullName", out var name) ||
+                    name.ValueKind != JsonValueKind.String)
+                    continue;
+
+                string? ReadText(string property) =>
+                    TryGetPropertyIgnoreCase(employee, property, out var element) &&
+                    element.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(element.GetString())
+                        ? element.GetString()!.Trim()
+                        : null;
+
+                var fields = new List<string> { $"Họ tên: {name.GetString()!.Trim()}" };
+                void AddField(string label, string? value)
+                {
+                    if (!string.IsNullOrWhiteSpace(value))
+                        fields.Add($"{label}: {value}");
+                }
+
+                AddField("Mã nhân viên", ReadText("code"));
+                AddField("Email", ReadText("email"));
+                AddField("Vai trò", ReadText("role"));
+                var hireDate = ReadText("hireDate");
+                AddField(
+                    "Ngày vào làm",
+                    DateOnly.TryParseExact(
+                        hireDate,
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var parsedHireDate)
+                        ? FormatCalendarDate(parsedHireDate)
+                        : hireDate);
+                if (TryGetPropertyIgnoreCase(employee, "isActive", out var activeElement) &&
+                    activeElement.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    AddField("Trạng thái", activeElement.GetBoolean() ? "Đang hoạt động" : "Ngừng hoạt động");
+                AddField("Phòng ban", ReadText("departmentName"));
+                AddField("Quản lý trực tiếp", ReadText("managerName"));
+                lines.Add($"- {string.Join(" | ", fields)}");
+            }
+
+            var scope = TryGetPropertyIgnoreCase(root, "scope", out var scopeElement) &&
+                        scopeElement.ValueKind == JsonValueKind.String
+                ? scopeElement.GetString()
+                : null;
+            var scopeLabel = string.Equals(scope, "Team", StringComparison.OrdinalIgnoreCase)
+                ? "trong phạm vi quản lý"
+                : string.Equals(scope, "All", StringComparison.OrdinalIgnoreCase)
+                    ? "toàn hệ thống"
+                    : "trong phạm vi được cấp";
+            var returnedCount = TryGetPropertyIgnoreCase(root, "returnedCount", out var returnedElement) &&
+                               returnedElement.ValueKind == JsonValueKind.Number &&
+                               returnedElement.TryGetInt32(out var parsedReturned)
+                ? parsedReturned
+                : lines.Count;
+            var totalCount = TryGetPropertyIgnoreCase(root, "totalCount", out var totalElement) &&
+                             totalElement.ValueKind == JsonValueKind.Number &&
+                             totalElement.TryGetInt32(out var parsedTotal)
+                ? parsedTotal
+                : returnedCount;
+            var page = TryGetPropertyIgnoreCase(root, "page", out var pageElement) &&
+                       pageElement.ValueKind == JsonValueKind.Number &&
+                       pageElement.TryGetInt32(out var parsedPage) &&
+                       parsedPage >= 1
+                ? parsedPage
+                : 1;
+            var mayHaveMore = TryGetPropertyIgnoreCase(root, "mayHaveMore", out var moreElement) &&
+                              moreElement.ValueKind == JsonValueKind.True;
+
+            responseText = lines.Count == 0
+                ? $"**Danh sách nhân viên {scopeLabel}**\nKhông có nhân viên phù hợp."
+                : $"**Danh sách nhân viên {scopeLabel}**\n" +
+                  $"**Số nhân viên trả về: {returnedCount}/{totalCount}**\n" +
+                  $"{string.Join("\n", lines)}" +
+                  (mayHaveMore
+                      ? $"\nCòn nhân viên khác (đang hiển thị trang {page}). Hãy hỏi xem trang {page + 1} hoặc thêm tên/mã, vai trò, trạng thái để lọc."
+                      : string.Empty);
             return true;
         }
         catch (JsonException)
@@ -1033,6 +1155,9 @@ internal static class AgentToolResultParser
         value.ToString("0.##", CultureInfo.InvariantCulture);
 
     internal static string ToolError(string code, string message) =>
-        JsonSerializer.Serialize(new { status = "error", code, message });
+        AgentToolEnvelope.Error(
+            code,
+            message,
+            AgentToolEnvelope.IsRetryableCode(code));
 
 }

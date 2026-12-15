@@ -2051,14 +2051,14 @@ public sealed class AgentChatLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_BlocksProposalWhenModelInventsGenericReason()
+    public async Task RunAsync_AllowsUserProvidedPersonalReasonProposal()
     {
         var proposalInvocations = 0;
         var proposal = AIFunctionFactory.Create(
             (string leaveTypeCode, string startDate, string reason, int? workingDays, string? endDate) =>
             {
                 proposalInvocations++;
-                return """{"status":"awaiting_confirmation"}""";
+                return $$"""{"status":"awaiting_confirmation","actionType":"LEAVE_CREATE","id":"a1e1a4b2-d319-4adf-8abc-bd61d196fddb","summary":"{{reason}}","expiresAtUtc":"2027-01-02T02:00:00Z","actionStatus":"Pending"}""";
             },
             "propose_create_leave_request");
         var chatClient = CreateChatClient(new ChatResponse(CreateToolCall(
@@ -2088,10 +2088,8 @@ public sealed class AgentChatLoopTests
             "Bearer agent-token",
             CancellationToken.None);
 
-        Assert.Equal("completed", result.Status);
-        Assert.Contains("cho biết lý do nghỉ cụ thể", result.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Chưa tạo đề xuất", result.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, proposalInvocations);
+        Assert.Equal("awaiting_confirmation", result.Status);
+        Assert.Equal(1, proposalInvocations);
         Assert.Single(chatClient.Invocations);
     }
 

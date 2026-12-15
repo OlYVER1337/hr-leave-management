@@ -17,6 +17,12 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
 let refreshPromise: Promise<string> | null = null;
 
+function createCorrelationId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+}
+
 function refreshAccessToken(): Promise<string> {
   if (!refreshPromise) {
     refreshPromise = axios
@@ -57,6 +63,7 @@ function createClient(baseURL: string) {
   client.interceptors.request.use((config) => {
     const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    config.headers['X-Correlation-ID'] ??= createCorrelationId();
     return config;
   });
   client.interceptors.response.use(undefined, async (error: unknown) => {

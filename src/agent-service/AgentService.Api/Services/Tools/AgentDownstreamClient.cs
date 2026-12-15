@@ -9,7 +9,7 @@ using AgentService.Application;
 
 namespace AgentService.Api.Services;
 
-public sealed class AgentDownstreamClient(
+public sealed partial class AgentDownstreamClient(
     IHttpContextAccessor httpContextAccessor,
     IHttpClientFactory httpClientFactory,
     TimeProvider timeProvider,
@@ -252,13 +252,9 @@ public sealed class AgentDownstreamClient(
                     return Error("department_not_found", $"Không tìm thấy phòng ban '{normalizedDepartmentName}'.");
                 if (matches.Length > 1)
                 {
-                    return JsonSerializer.Serialize(new
-                    {
-                        status = "error",
-                        code = "ambiguous_department",
-                        message = "Có nhiều phòng ban trùng tên; hãy yêu cầu người dùng chọn tên phòng ban chính xác.",
-                        departments = matches.Select(item => item.DepartmentName).ToArray()
-                    }, AgentHttpRequest.JsonOptions);
+                    return AgentToolEnvelope.Error(
+                        "ambiguous_department",
+                        "Có nhiều phòng ban trùng tên; hãy yêu cầu người dùng chọn tên phòng ban chính xác.");
                 }
 
                 return JsonSerializer.Serialize(new
@@ -378,49 +374,11 @@ public sealed class AgentDownstreamClient(
         if (employeeReadScope is not ("Team" or "All"))
             return Error("forbidden", "Chỉ tài khoản có phạm vi employees.read Team hoặc All mới được tra cứu thông tin nhân viên.");
 
-        AgentEmployeeInformation[] matches = [];
-        foreach (var searchTerm in new[] { query, RemoveSearchDiacritics(query) }.Distinct(StringComparer.Ordinal))
-        {
-            using var employeeRequest = AgentHttpRequest.Create(
-                HttpMethod.Get,
-                $"/api/v1/employees?page=1&pageSize=100&search={Uri.EscapeDataString(searchTerm)}&sortBy=fullName&sortDirection=asc",
-                authorization);
-            var (employeeMatches, employeeError) = await SendJsonAsync<AgentEmployeeInformation[]>(
-                AgentHttpClients.Hr, employeeRequest, cancellationToken);
-            if (employeeError is not null)
-                return ReadErrorMessage(employeeError, "Không thể tra cứu nhân viên trong phạm vi quyền hiện tại.");
-
-            matches = employeeMatches ?? [];
-            if (matches.Length > 0)
-                break;
-        }
-
-        if (matches.Length == 0)
-        {
-            return JsonSerializer.Serialize(new
-            {
-                status = "not_found",
-                message = $"Không tìm thấy nhân viên phù hợp với '{query}' trong phạm vi được phép."
-            }, AgentHttpRequest.JsonOptions);
-        }
-
-        var normalizedQuery = RemoveSearchDiacritics(query);
-        var exactMatches = matches.Where(item =>
-            string.Equals(RemoveSearchDiacritics(item.FullName), normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(item.Code, query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var employee = exactMatches.Length == 1
-            ? exactMatches[0]
-            : exactMatches.Length == 0 && matches.Length == 1 ? matches[0] : null;
-
-        if (employee is null)
-        {
-            return JsonSerializer.Serialize(new
-            {
-                status = "ambiguous",
-                message = "Có nhiều nhân viên phù hợp. Hãy yêu cầu người dùng chọn đúng nhân viên bằng mã nhân viên.",
-                candidates = matches.Take(10).Select(item => new { item.FullName, item.Code })
-            }, AgentHttpRequest.JsonOptions);
-        }
+        var resolution = await ResolveEmployeeAsync(query, authorization, cancellationToken);
+        if (resolution.Error is not null)
+            return resolution.Error;
+        if (resolution.Employee is not { } employee)
+            return resolution.Result ?? Error("invalid_response", "Không thể xác định nhân viên.");
 
         return JsonSerializer.Serialize(new
         {
@@ -485,68 +443,30 @@ public sealed class AgentDownstreamClient(
 
         if (fromDate.HasValue != toDate.HasValue)
         {
-            return JsonSerializer.Serialize(new
-            {
-                status = "needs_filter",
-                message = "Để lọc theo thời gian, vui lòng cung cấp cả ngày bắt đầu và ngày kết thúc."
-            }, AgentHttpRequest.JsonOptions);
+            return AgentToolEnvelope.Serialize(
+                "needs_filter",
+                "invalid_date_range",
+                "Để lọc theo thời gian, vui lòng cung cấp cả ngày bắt đầu và ngày kết thúc.",
+                false);
         }
 
         if (statusFilter is null && normalizedLeaveTypeCode is null && !fromDate.HasValue && !recent)
         {
-            return JsonSerializer.Serialize(new
-            {
-                status = "needs_filter",
-                message = "Vui lòng chọn trạng thái, loại nghỉ hoặc khoảng ngày. Ngoại lệ: có thể lấy tối đa 10 đơn mới nhất khi người dùng yêu cầu rõ đơn gần đây/mới nhất."
-            }, AgentHttpRequest.JsonOptions);
+            return AgentToolEnvelope.Serialize(
+                "needs_filter",
+                "missing_filter",
+                "Vui lòng chọn trạng thái, loại nghỉ hoặc khoảng ngày. Ngoại lệ: có thể lấy tối đa 10 đơn mới nhất khi người dùng yêu cầu rõ đơn gần đây/mới nhất.",
+                false);
         }
 
         if (!TryGetAuthorization(out var authorization))
             return Error("unauthorized", "Không tìm thấy agent token hợp lệ.");
 
-        AgentEmployeeSearchResult[] matches = [];
-        foreach (var searchTerm in new[] { query, RemoveSearchDiacritics(query) }.Distinct(StringComparer.Ordinal))
-        {
-            using var employeeRequest = AgentHttpRequest.Create(
-                HttpMethod.Get,
-                $"/api/v1/employees?page=1&pageSize=100&search={Uri.EscapeDataString(searchTerm)}&sortBy=fullName&sortDirection=asc",
-                authorization);
-            var (employeeMatches, employeeError) = await SendJsonAsync<AgentEmployeeSearchResult[]>(
-                AgentHttpClients.Hr, employeeRequest, cancellationToken);
-            if (employeeError is not null)
-                return ReadErrorMessage(employeeError, "Không thể tìm nhân viên trong phạm vi quyền hiện tại.");
-
-            matches = employeeMatches ?? [];
-            if (matches.Length > 0)
-                break;
-        }
-
-        if (matches.Length == 0)
-        {
-            return JsonSerializer.Serialize(new
-            {
-                status = "not_found",
-                message = $"Không tìm thấy nhân viên phù hợp với '{query}'."
-            }, AgentHttpRequest.JsonOptions);
-        }
-
-        var normalizedQuery = RemoveSearchDiacritics(query);
-        var exactMatches = matches.Where(item =>
-            string.Equals(RemoveSearchDiacritics(item.FullName), normalizedQuery, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(item.Code, query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var employee = exactMatches.Length == 1
-            ? exactMatches[0]
-            : exactMatches.Length == 0 && matches.Length == 1 ? matches[0] : null;
-
-        if (employee is null)
-        {
-            return JsonSerializer.Serialize(new
-            {
-                status = "ambiguous",
-                message = "Có nhiều nhân viên phù hợp. Hãy hỏi người dùng chọn đúng nhân viên bằng tên đầy đủ hoặc mã nhân viên.",
-                candidates = matches.Take(10).Select(item => new { item.FullName, item.Code })
-            }, AgentHttpRequest.JsonOptions);
-        }
+        var resolution = await ResolveEmployeeAsync(query, authorization, cancellationToken);
+        if (resolution.Error is not null)
+            return resolution.Error;
+        if (resolution.Employee is not { } employee)
+            return resolution.Result ?? Error("invalid_response", "Không thể xác định nhân viên.");
 
         AgentLeaveType[]? leaveTypes = null;
         int? leaveTypeId = null;
@@ -1120,38 +1040,7 @@ public sealed class AgentDownstreamClient(
             string.IsNullOrWhiteSpace(action.Summary))
             return Error("invalid_response", "HR không trả về đề xuất xử lý đơn hợp lệ.");
 
-        return JsonSerializer.Serialize(new
-        {
-            status = "awaiting_confirmation",
-            actionType = action.ActionType,
-            id = action.Id,
-            summary = action.Summary,
-            expiresAtUtc = action.ExpiresAtUtc,
-            actionStatus = action.Status,
-            decision
-        }, AgentHttpRequest.JsonOptions);
-    }
-
-    private async Task<Dictionary<Guid, string>> GetEmployeeNamesAsync(
-        IEnumerable<Guid> employeeIds,
-        string authorization,
-        CancellationToken cancellationToken)
-    {
-        var ids = employeeIds.Where(id => id != Guid.Empty).Distinct().Take(100).ToArray();
-        if (ids.Length == 0)
-            return [];
-
-        using var request = AgentHttpRequest.Create(
-            HttpMethod.Post,
-            "/api/v1/lookup/employees/batch",
-            authorization,
-            ids);
-        var (employees, _) = await SendJsonAsync<AgentEmployeeLookup[]>(
-            AgentHttpClients.Hr, request, cancellationToken);
-        return (employees ?? [])
-            .Where(employee => employee.Id != Guid.Empty && !string.IsNullOrWhiteSpace(employee.FullName))
-            .GroupBy(employee => employee.Id)
-            .ToDictionary(group => group.Key, group => group.First().FullName);
+        return SerializeAwaitingConfirmation(action, decision: decision);
     }
 
     public async Task<string> GetLeaveRequestDetailsAsync(
@@ -1316,15 +1205,7 @@ public sealed class AgentDownstreamClient(
             string.IsNullOrWhiteSpace(action.Summary))
             return Error("invalid_response", "HR không trả về đề xuất hủy đơn hợp lệ.");
 
-        return JsonSerializer.Serialize(new
-        {
-            status = "awaiting_confirmation",
-            actionType = action.ActionType,
-            id = action.Id,
-            summary = action.Summary,
-            expiresAtUtc = action.ExpiresAtUtc,
-            actionStatus = action.Status
-        }, AgentHttpRequest.JsonOptions);
+        return SerializeAwaitingConfirmation(action);
     }
 
     public async Task<string> GetMyBalancesSummaryAsync(int? year, CancellationToken cancellationToken)
@@ -1400,24 +1281,28 @@ public sealed class AgentDownstreamClient(
         var matchingTypes = FindLeaveTypesByCode(activeTypes ?? [], leaveTypeCode);
         if (matchingTypes.Length == 0)
         {
-            return JsonSerializer.Serialize(new
-            {
-                status = "error",
-                code = "leave_type_not_found",
-                message = "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
-                availableTypes = (activeTypes ?? []).Select(item => item.Name)
-            }, AgentHttpRequest.JsonOptions);
+            return AgentToolEnvelope.Serialize(
+                "error",
+                "leave_type_not_found",
+                "Không tìm thấy loại nghỉ phù hợp. Hãy hỏi người dùng chọn trong danh sách.",
+                false,
+                new Dictionary<string, object?>
+                {
+                    ["availableTypes"] = (activeTypes ?? []).Select(item => item.Name).ToArray()
+                });
         }
 
         if (matchingTypes.Length > 1)
         {
-            return JsonSerializer.Serialize(new
-            {
-                status = "error",
-                code = "ambiguous_leave_type",
-                message = "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
-                matches = matchingTypes.Select(item => item.Name)
-            }, AgentHttpRequest.JsonOptions);
+            return AgentToolEnvelope.Serialize(
+                "error",
+                "ambiguous_leave_type",
+                "Có nhiều loại nghỉ phù hợp; hãy hỏi người dùng chọn đúng loại.",
+                false,
+                new Dictionary<string, object?>
+                {
+                    ["matches"] = matchingTypes.Select(item => item.Name).ToArray()
+                });
         }
 
         var windowResult = await CheckDateWindowAsync(
@@ -1476,18 +1361,11 @@ public sealed class AgentDownstreamClient(
         if (action is null)
             return Error("invalid_response", "HR không trả về thông tin đề xuất hợp lệ.");
 
-        return JsonSerializer.Serialize(new
-        {
-            status = "awaiting_confirmation",
-            actionType = action.ActionType,
-            id = action.Id,
-            summary = string.Format(
+        var summary = string.Format(
                 CultureInfo.InvariantCulture,
                 "{0} từ {1:yyyy-MM-dd} đến {2:yyyy-MM-dd} ({3:0.##} ngày làm việc). Lý do: {4}",
-                leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim()),
-            expiresAtUtc = action.ExpiresAtUtc,
-            actionStatus = action.Status
-        }, AgentHttpRequest.JsonOptions);
+                leaveType.Name, startDate, endDate, validation.WorkingDays, reason.Trim());
+        return SerializeAwaitingConfirmation(action, summary);
     }
 
     private static AgentLeaveWindowCheckResponse? TryReadLeaveWindow(string result)
@@ -1512,87 +1390,27 @@ public sealed class AgentDownstreamClient(
         }
     }
 
-    private static string ReadErrorMessage(string error, string fallback)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(error);
-            return document.RootElement.TryGetProperty("message", out var message) &&
-                   message.ValueKind == JsonValueKind.String &&
-                   !string.IsNullOrWhiteSpace(message.GetString())
-                ? message.GetString()!
-                : fallback;
-        }
-        catch (JsonException)
-        {
-            return fallback;
-        }
-    }
-
     private static string FormatBalance(decimal value) =>
         value.ToString("0.##", CultureInfo.InvariantCulture);
 
-    private async Task<(T? Value, string? Error)> SendJsonAsync<T>(
-        string clientName,
-        HttpRequestMessage request,
-        CancellationToken cancellationToken,
-        Action<HttpResponseMessage>? onSuccess = null)
-        where T : class
+    private static string SerializeAwaitingConfirmation(
+        PendingAgentActionResponse action,
+        string? summary = null,
+        string? decision = null)
     {
-        try
+        var payload = new Dictionary<string, object?>
         {
-            using var response = await httpClientFactory
-                .CreateClient(clientName)
-                .SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                var requestUri = request.RequestUri;
-                var requestPath = requestUri is null
-                    ? "(unknown)"
-                    : requestUri.IsAbsoluteUri
-                        ? requestUri.AbsolutePath
-                        : requestUri.OriginalString.Split('?', 2)[0];
+            ["status"] = "awaiting_confirmation",
+            ["actionType"] = action.ActionType,
+            ["id"] = action.Id,
+            ["summary"] = summary ?? action.Summary,
+            ["expiresAtUtc"] = action.ExpiresAtUtc,
+            ["actionStatus"] = action.Status
+        };
+        if (decision is not null)
+            payload["decision"] = decision;
 
-                logger.LogWarning(
-                    "Agent downstream request failed: client={ClientName}, method={Method}, path={Path}, status={StatusCode}.",
-                    clientName,
-                    request.Method.Method,
-                    requestPath,
-                    (int)response.StatusCode);
-
-                var body = await response.Content.ReadAsStringAsync(cancellationToken);
-                var problemCode = ReadProblemCode(body);
-                var errorCode = AgentErrorMapper.MapDownstreamErrorCode(response.StatusCode, problemCode);
-                return (null, Error(errorCode, AgentErrorMapper.GetToolErrorMessage(errorCode)));
-            }
-
-            onSuccess?.Invoke(response);
-            var value = await response.Content.ReadFromJsonAsync<T>(AgentHttpRequest.JsonOptions, cancellationToken);
-            return value is null
-                ? (null, Error("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ."))
-                : (value, null);
-        }
-        catch (HttpRequestException exception)
-        {
-            logger.LogWarning(
-                "Downstream service {ClientName} is unavailable; exceptionType={ExceptionType}.",
-                clientName,
-                exception.GetType().Name);
-            return (null, Error("downstream_unavailable", "Dịch vụ cần thiết hiện không khả dụng."));
-        }
-        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(
-                "Downstream service {ClientName} timed out; exceptionType={ExceptionType}.",
-                clientName,
-                exception.GetType().Name);
-            return (null, Error("downstream_timeout", "Dịch vụ cần thiết phản hồi quá thời gian."));
-        }
-        catch (JsonException exception)
-        {
-            logger.LogWarning(exception, "Downstream service {ClientName} returned invalid JSON.", clientName);
-            return (null, Error("invalid_response", "Dịch vụ trả về dữ liệu không hợp lệ."));
-        }
+        return JsonSerializer.Serialize(payload, AgentHttpRequest.JsonOptions);
     }
 
     private static string NormalizeDepartmentName(string value)
@@ -1603,18 +1421,6 @@ public sealed class AgentDownstreamClient(
         if (normalized.StartsWith("phong ", StringComparison.OrdinalIgnoreCase))
             return normalized["phong ".Length..].Trim();
         return normalized;
-    }
-
-    private static string RemoveSearchDiacritics(string value)
-    {
-        var decomposed = value.Normalize(NormalizationForm.FormD);
-        var characters = decomposed
-            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-            .ToArray();
-        return new string(characters)
-            .Replace('đ', 'd')
-            .Replace('Đ', 'D')
-            .Normalize(NormalizationForm.FormC);
     }
 
     private static bool TryParseIsoDate(string? value, out DateOnly date) =>
@@ -1709,79 +1515,6 @@ public sealed class AgentDownstreamClient(
                 item.Code, code.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-    private string GetPermissionScope(string permissionCode)
-    {
-        var permissionJson = httpContextAccessor.HttpContext?.User.FindFirst("perm")?.Value;
-        if (string.IsNullOrWhiteSpace(permissionJson))
-            return "Unknown";
-
-        try
-        {
-            using var document = JsonDocument.Parse(permissionJson);
-            if (document.RootElement.ValueKind != JsonValueKind.Array)
-                return "Unknown";
-
-            var scopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var grant in document.RootElement.EnumerateArray())
-            {
-                if (grant.ValueKind != JsonValueKind.Object ||
-                    !grant.TryGetProperty("p", out var code) ||
-                    code.ValueKind != JsonValueKind.String ||
-                    !string.Equals(code.GetString(), permissionCode, StringComparison.OrdinalIgnoreCase) ||
-                    !grant.TryGetProperty("s", out var scopeValues) ||
-                    scopeValues.ValueKind != JsonValueKind.Array)
-                    continue;
-
-                foreach (var scope in scopeValues.EnumerateArray())
-                {
-                    if (scope.ValueKind == JsonValueKind.String &&
-                        !string.IsNullOrWhiteSpace(scope.GetString()))
-                        scopes.Add(scope.GetString()!);
-                }
-            }
-
-            if (scopes.Contains("All")) return "All";
-            if (scopes.Contains("Team")) return "Team";
-            if (scopes.Contains("Self")) return "Self";
-            return "None";
-        }
-        catch (JsonException)
-        {
-            return "Unknown";
-        }
-    }
-
-    private bool TryGetAuthorization(out string authorization)
-    {
-        authorization = httpContextAccessor.HttpContext?.Request.Headers.Authorization.ToString() ?? string.Empty;
-        return AuthenticationHeaderValue.TryParse(authorization, out var header) &&
-               string.Equals(header.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string? ReadProblemCode(string body)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            foreach (var propertyName in new[] { "code", "title" })
-            {
-                if (AgentToolResultParser.TryGetPropertyIgnoreCase(document.RootElement, propertyName, out var value) &&
-                    value.ValueKind == JsonValueKind.String &&
-                    !string.IsNullOrWhiteSpace(value.GetString()))
-                    return value.GetString();
-            }
-        }
-        catch (JsonException)
-        {
-            // The HTTP status remains sufficient when upstream does not return ProblemDetails.
-        }
-
-        return null;
-    }
-
-    private static string Error(string code, string message) =>
-        JsonSerializer.Serialize(new { status = "error", code, message }, AgentHttpRequest.JsonOptions);
-
     private sealed record AgentHoliday(int Id, DateOnly HolidayDate, string Name);
 
     private sealed record AgentLeavePolicy(
@@ -1819,24 +1552,12 @@ public sealed class AgentDownstreamClient(
         JsonElement Status,
         DateTime CreatedAtUtc);
 
-    private sealed record AgentEmployeeSearchResult(
-        Guid Id,
-        string Code,
-        string FullName,
-        string? Email = null,
-        string? Role = null,
-        DateOnly? HireDate = null,
-        bool? IsActive = null,
-        string? DepartmentName = null,
-        string? ManagerName = null);
-    private sealed record AgentEmployeeInformation(Guid Id, string Code, string FullName, string Email, string Role, DateOnly HireDate, bool IsActive, int DepartmentId, string DepartmentName, Guid? ManagerId, string? ManagerName);
     private sealed record AgentEmployeeOverviewResponse(AgentEmployeeSummary? Summary);
     private sealed record AgentEmployeeSummary(int Total, int Active, int Managers);
     private sealed record AgentEmployeeDepartmentSummaryResponse(
         string Scope,
         IReadOnlyList<AgentEmployeeDepartmentCount> Departments);
     private sealed record AgentEmployeeDepartmentCount(string DepartmentName, int EmployeeCount);
-    private sealed record AgentEmployeeLookup(Guid Id, string FullName);
 
     private sealed record CreatePendingLeaveDecisionActionRequest(
         Guid LeaveRequestId,

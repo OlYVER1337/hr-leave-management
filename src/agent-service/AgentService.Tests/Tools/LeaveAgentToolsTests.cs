@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Reflection;
 using AgentService.Api.Services;
+using AgentService.Application;
 using ModelContextProtocol.Server;
 using Xunit;
 
@@ -38,6 +39,22 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal(typeof(bool), parameters[3].ParameterType);
         Assert.Equal(typeof(CancellationToken), parameters[4].ParameterType);
         Assert.True(parameters[4].IsOptional);
+        Assert.Equal(typeof(AgentEmployeeRole?), parameters[1].ParameterType);
+    }
+
+    [Fact]
+    public void ListManagedEmployees_ExposesLimitAndActiveFilter()
+    {
+        var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ListManagedEmployees));
+        Assert.NotNull(method);
+        var parameters = method!.GetParameters();
+        Assert.Equal("limit", parameters[0].Name);
+        Assert.Equal(10, parameters[0].DefaultValue);
+        Assert.Equal(typeof(int), parameters[0].ParameterType);
+        Assert.Equal("isActive", parameters[1].Name);
+        Assert.Equal(typeof(bool?), parameters[1].ParameterType);
+        Assert.Equal("page", parameters[4].Name);
+        Assert.Equal(1, parameters[4].DefaultValue);
     }
 
     [Fact]
@@ -53,6 +70,7 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal("status", parameters[2].Name);
         Assert.True(parameters[2].IsOptional);
         Assert.Equal(typeof(CancellationToken), parameters[3].ParameterType);
+        Assert.Equal(typeof(AgentLeaveStatus?), parameters[2].ParameterType);
     }
 
     [Fact]
@@ -82,6 +100,7 @@ public sealed class LeaveAgentToolsTests
         var parameters = method!.GetParameters();
         Assert.Equal("leaveRequestId", parameters[0].Name);
         Assert.Equal("decision", parameters[1].Name);
+        Assert.Equal(typeof(AgentLeaveDecision), parameters[1].ParameterType);
     }
 
     [Fact]
@@ -130,13 +149,14 @@ public sealed class LeaveAgentToolsTests
         Assert.Equal(typeof(bool), parameters[6].ParameterType);
         Assert.Equal(typeof(CancellationToken), parameters[7].ParameterType);
         Assert.All(parameters.Skip(1).Take(6), parameter => Assert.True(parameter.IsOptional));
-        Assert.Equal(typeof(string), parameters[2].ParameterType);
+        Assert.Equal(typeof(AgentLeaveTypeCode?), parameters[2].ParameterType);
+        Assert.Equal(typeof(AgentLeaveStatus?), parameters[1].ParameterType);
         Assert.Equal(typeof(string), parameters[3].ParameterType);
         Assert.Equal(typeof(string), parameters[4].ParameterType);
         var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description;
         Assert.NotNull(description);
         Assert.True(description!.Contains("recent=true", StringComparison.Ordinal));
-        Assert.True(description.Contains("không gọi tool", StringComparison.OrdinalIgnoreCase));
+        Assert.True(description.Contains("hỏi người dùng", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -157,7 +177,7 @@ public sealed class LeaveAgentToolsTests
 
         var parameters = method!.GetParameters();
         Assert.Equal("status", parameters[0].Name);
-        Assert.Equal(typeof(string), parameters[0].ParameterType);
+        Assert.Equal(typeof(AgentLeaveStatus?), parameters[0].ParameterType);
         Assert.True(parameters[0].IsOptional);
         Assert.Equal("limit", parameters[1].Name);
         Assert.Equal(typeof(int), parameters[1].ParameterType);
@@ -184,7 +204,7 @@ public sealed class LeaveAgentToolsTests
         var method = typeof(LeaveAgentTools).GetMethod(nameof(LeaveAgentTools.ProposeCreateLeaveRequest));
         Assert.NotNull(method);
         Assert.Equal("leaveTypeCode", method!.GetParameters()[0].Name);
-        Assert.Equal(typeof(string), method.GetParameters()[0].ParameterType);
+        Assert.Equal(typeof(AgentLeaveTypeCode), method.GetParameters()[0].ParameterType);
     }
 
     [Fact]
@@ -229,6 +249,7 @@ public sealed class LeaveAgentToolsTests
                 "get_my_leave_calendar",
                 "get_my_leave_requests",
                 "get_pending_leave_approvals",
+                "list_managed_employees",
                 "propose_approve_latest_leave_request",
                 "propose_cancel_leave_request",
                 "propose_create_leave_request",
@@ -237,7 +258,7 @@ public sealed class LeaveAgentToolsTests
                 "search_employee_leave_requests"
             },
             toolNames);
-        Assert.Equal(17, toolNames.Length);
+        Assert.Equal(18, toolNames.Length);
         Assert.DoesNotContain("find_leave_type", toolNames);
         Assert.DoesNotContain("calculate_numbers", toolNames);
     }

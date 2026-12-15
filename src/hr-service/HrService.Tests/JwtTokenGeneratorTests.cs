@@ -55,6 +55,35 @@ public sealed class JwtTokenGeneratorTests
         Assert.DoesNotContain(jwt.Claims, claim => claim.Type == "perm");
     }
 
+    [Fact]
+    public void GenerateAgentToken_WritesAgentAudienceAndTokenUseClaims()
+    {
+        var employee = new Employee
+        {
+            FullName = "Test Agent Employee",
+            Email = "agent@example.com",
+            Role = Role.Employee
+        };
+        var authorization = new EffectiveAuthorization(
+        [
+            new EffectivePermission("leaves.read", ["Self"])
+        ]);
+        var sid = Guid.NewGuid();
+        var generator = CreateGenerator();
+
+        var token = generator.GenerateAgentToken(
+            employee,
+            authorization,
+            sid,
+            DateTimeOffset.UtcNow.AddMinutes(15));
+
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+        Assert.Contains(jwt.Audiences, audience =>
+            string.Equals(audience, "agent", StringComparison.Ordinal));
+        Assert.Equal("agent", jwt.Claims.Single(claim => claim.Type == "token_use").Value);
+        Assert.Equal(sid.ToString(), jwt.Claims.Single(claim => claim.Type == "sid").Value);
+    }
+
     private static JwtTokenGenerator CreateGenerator()
     {
         var options = Options.Create(new JwtOptions

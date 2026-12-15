@@ -4,6 +4,41 @@ namespace AgentService.Tests;
 
 public sealed class AgentToolResultParserTests
 {
+    [Fact]
+    public void TryFormatManagedEmployeesResult_IncludesNameCodeAndAllProfileFields()
+    {
+        const string result = """
+            {"status":"ok","scope":"All","page":1,"returnedCount":2,"totalCount":12,"mayHaveMore":true,
+             "employees":[
+              {"code":"HR001","fullName":"Nguyen Nhat Minh","email":"minh@example.test","role":"HR","hireDate":"2026-12-01","isActive":true,"departmentName":"HR","managerName":null},
+              {"code":"E002","fullName":"Tran Van B","email":"b@example.test","role":"Employee","hireDate":"2026-11-15","isActive":false,"departmentName":"IT","managerName":"Le Quan Ly"}]}
+            """;
+
+        var formatted = AgentToolResultParser.TryFormatManagedEmployeesResult(result, out var text);
+
+        Assert.True(formatted);
+        Assert.Contains("**Số nhân viên trả về: 2/12**", text);
+        Assert.Contains("- Họ tên: Nguyen Nhat Minh | Mã nhân viên: HR001 | Email: minh@example.test | Vai trò: HR | Ngày vào làm: 01/12/2026 | Trạng thái: Đang hoạt động | Phòng ban: HR", text);
+        Assert.Contains("Trạng thái: Ngừng hoạt động | Phòng ban: IT | Quản lý trực tiếp: Le Quan Ly", text);
+        Assert.Contains("trang 2", text);
+    }
+
+    [Fact]
+    public void Route_ReturnsFormattedManagedEmployeesWithoutLlmRewrite()
+    {
+        var router = new AgentToolResultRouter(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentChatLoop>.Instance);
+        const string result = """
+            {"status":"ok","scope":"All","page":1,"returnedCount":1,"totalCount":1,"mayHaveMore":false,
+             "employees":[{"code":"HR001","fullName":"Nguyen Nhat Minh","role":"HR"}]}
+            """;
+
+        var response = router.Route("list_managed_employees", 1, result);
+
+        Assert.NotNull(response);
+        Assert.Equal("completed", response!.Status);
+        Assert.Contains("Họ tên: Nguyen Nhat Minh | Mã nhân viên: HR001", response.Text);
+    }
 
     [Fact]
     public void TryFormatEmployeeLeaveRequestsResult_DoesNotExposeInternalRequestIds()

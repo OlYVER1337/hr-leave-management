@@ -38,9 +38,9 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 
 | Thành phần | Trách nhiệm |
 |---|---|
-| React Web | Nút chat nổi, transcript, thẻ kết quả, thẻ đề xuất và nút xác nhận/hủy/đối soát. Lưu Agent token trong component memory; gọi Agent qua `/agent-api`. |
+| React Web | Nút chat nổi, transcript, thẻ kết quả, thẻ đề xuất và nút xác nhận/hủy/đối soát. Lưu Agent token trong component memory; lưu tối đa 20 tin nhắn chat trong `sessionStorage` của phiên trình duyệt; gọi Agent qua `/agent-api`. |
 | AgentService.Api | Xác thực Agent JWT, kiểm tra session hiện hành, quản lý Agent Loop, gọi Gemini, MCP client, execute action và rate limit chat. |
-| MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 17 tool nghiệp vụ. |
+| MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 18 tool nghiệp vụ. |
 | MCP client | Lấy tool list và gọi tools; chuyển tiếp Authorization của request hiện tại. |
 | Gemini | Hiểu ngôn ngữ tự nhiên, lựa chọn tool và soạn câu trả lời tiếng Việt. Không thực hiện ghi dữ liệu trực tiếp. |
 | HR Service | Phát/thu hồi Agent session; lưu PendingAgentActions; kiểm tra grants, người dùng, session, expiry, xác nhận và claim thực thi. |
@@ -49,16 +49,26 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 
 Web/Nginx proxy `/agent-api/*` tới Agent Service. Agent gọi HR và Leave qua HTTP nội bộ với Bearer Agent token; không gọi trực tiếp DbContext hoặc repository của hai service.
 
+### Ngữ cảnh hội thoại
+
+- Mỗi lượt chat gửi tối đa 20 tin nhắn `user`/`assistant` gần nhất tới AgentLoop.
+- Transcript được giữ trong `sessionStorage` để không mất khi refresh trang trong cùng phiên trình duyệt, nhưng được xóa khi đăng xuất hoặc hết phiên đăng nhập.
+- Agent tự liên kết tham chiếu nhân viên trong transcript; nếu tham chiếu mơ hồ hoặc có nhiều nhân viên, Agent phải hỏi lại thay vì đoán.
+- Không lưu transcript, nhân viên hoặc mã nhân viên trong database Agent. Không sử dụng dữ liệu của phiên chat cũ sau khi phiên trình duyệt kết thúc.
+
 ### Giới hạn tần suất chat
 
 - Chỉ endpoint `POST /api/v1/agent/chat` áp dụng token bucket theo employee ID.
 - Bucket có sức chứa ban đầu 12 yêu cầu và bổ sung 12 token mỗi phút. Khi hết token, API trả HTTP 429 cùng header `Retry-After`.
-- Limiter hiện ở trong bộ nhớ từng tiến trình; nhiều replica có quota riêng, không phải rate limit phân tán toàn cụm.
+- Limiter chat sử dụng Redis cho deployment nhiều replica; bucket được chia sẻ theo employee ID hoặc remote IP khi không có JWT claim.
+- Redis Lua script tăng số request và TTL atomically trong key `agent:chat:rate:<partition>`.
+- Khi Redis không khả dụng, Agent cho phép request và ghi log thay vì làm sập luồng chat.
+- Nếu Redis chưa được cấu hình, Agent sử dụng in-memory limiter làm fallback; fallback này chỉ áp dụng trong từng tiến trình.
 - Endpoint execute và MCP không dùng chính sách rate limit chat này.
 
 ## 4. Danh mục MCP tools hiện tại
 
-Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/scope trên các API đích; danh sách tool không phải danh sách quyền được cấp cho mọi tài khoản.
+Agent hiện công bố **18 tool**. Backend tiếp tục áp dụng permission/scope trên các API đích; danh sách tool không phải danh sách quyền được cấp cho mọi tài khoản.
 
 | Nhóm | Tool | Công dụng và giới hạn chính |
 |---|---|---|
@@ -69,6 +79,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 | Chính sách và số dư | `get_leave_policies` | Tra cứu các phiên bản chính sách HR theo năm; bỏ trống year để dùng năm hiện tại. |
 | Chính sách và số dư | `get_my_balances` | Tra cứu số dư của caller; bỏ trống year để dùng năm hiện tại. `status=no_data` nghĩa là chưa có dữ liệu, không phải số dư bằng 0. |
 | Nhân viên | `search_employee_information` | Tra cứu hồ sơ theo họ tên/mã nhân viên; yêu cầu employees.read Team hoặc All. Nếu trùng tên phải hỏi người dùng chọn, không tự chọn. |
+| Nhân viên | `list_managed_employees` | Liệt kê nhân viên trực tiếp trong scope Team/All bằng `directReportsOnly=true`; dùng cho câu hỏi danh sách hoặc “những người tôi phụ trách”. |
 | Nhân viên | `get_employee_summary` | Thống kê nhân sự qua HR overview; yêu cầu employees.read Team hoặc All. Số liệu Team và All phải được diễn giải đúng phạm vi. |
 | Đơn nghỉ | `get_my_leave_requests` | Tra cứu đơn của caller, lọc trạng thái tùy chọn; mặc định 10 và tối đa 20 đơn mới nhất. ID trả về chỉ dùng nội bộ để gọi tool tiếp theo, không hiển thị cho người dùng. Không suy luận tổng số từ số dòng trả về. |
 | Đơn nghỉ | `search_employee_leave_requests` | Tìm đơn theo nhân viên trong scope cho phép; mặc định 10, tối đa 20. Cần bộ lọc trạng thái/loại/khoảng ngày; ngoại lệ `recent=true` cho yêu cầu đơn gần đây/mới nhất. Hỏi chọn theo mã nếu trùng tên; ID đơn chỉ dùng nội bộ, không hiển thị. |
@@ -84,6 +95,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 
 - Khi hỏi năm nay/năm hiện tại, gọi `get_my_balances` không truyền year. Không tự đặt quota; SICK có thể có hạn mức theo chính sách HR, còn UNPAID không có quota năm.
 - Khi hỏi đơn của người khác, phải xác định nhân viên và có bộ lọc trước khi gọi `search_employee_leave_requests`. Nếu tên trùng, hỏi chọn theo mã nhân viên.
+- Khi hỏi danh sách nhân viên trực tiếp, nhân viên được quản lý/phụ trách hoặc “gồm những ai”, phải dùng `list_managed_employees`. Không thay danh sách bằng tổng số hoặc department summary.
 - Không suy luận thống kê toàn hệ thống từ danh sách có giới hạn. Phải dùng summary tool và nói rõ scope.
 - Khi duyệt đơn cụ thể, phải xác định đúng một đơn Pending. Yêu cầu duyệt đơn mới nhất không nêu nhân viên có thể dùng tool đề xuất đơn mới nhất; nếu nhiều đơn phù hợp thì hỏi người dùng, không tự chọn.
 - Khi tạo nghỉ, chỉ suy luận loại nghỉ nếu có dấu hiệu rõ: lý do ốm/sốt là SICK; nếu người dùng nêu rõ ANNUAL thì giữ ANNUAL; UNPAID chỉ chọn khi người dùng nói rõ hoặc xác nhận.
@@ -105,7 +117,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 6. Nếu một trong bốn tool đề xuất tạo/hủy/duyệt/từ chối trả về PendingAction hợp lệ, dừng loop và trả `awaiting_confirmation` cùng thẻ đề xuất.
 7. Nếu model trả câu trả lời thông thường, trả `completed`. Nếu output bị cắt hoặc vượt MaxIterations, trả lỗi có mã an toàn.
 
-Host mặc định `Agent:MaxIterations=8`, `Agent:MaxToolCalls=8` và `Agent:Temperature=0` trong `appsettings.json`. Effective limit được clamp tối đa 8. Docker Compose có thể ghi đè MaxIterations qua `AGENT_MAX_ITERATIONS` (mặc định 8) và Temperature qua `AGENT_TEMPERATURE` (mặc định 0). Mỗi chat request nhận tối đa 20 message; mỗi message tối đa 2.000 ký tự; LLM output giới hạn 256 token mỗi lượt. LLM inference và tool chỉ đọc có thể retry tối đa 2 lần với lỗi tạm thời; tool ghi không retry tự động.
+Host mặc định `Agent:MaxIterations=12`, `Agent:MaxToolCalls=12` và `Agent:Temperature=0` trong `appsettings.json`. Effective limit được clamp tối đa 12. Docker Compose có thể ghi đè MaxIterations qua `AGENT_MAX_ITERATIONS` (mặc định 12) và Temperature qua `AGENT_TEMPERATURE` (mặc định 0). Mỗi chat request nhận tối đa 20 message; mỗi message tối đa 2.000 ký tự; LLM output giới hạn 512 token mỗi lượt. LLM inference và tool chỉ đọc có thể retry tối đa 2 lần với lỗi tạm thời; tool ghi không retry tự động.
 
 ## 6. Tạo và xác minh Agent session
 
@@ -125,7 +137,7 @@ Lưu ý: khả năng tra cứu nhân viên khác/thống kê nhân sự vẫn c�
 
 - Balance: `get_my_balances` đọc dữ liệu Leave sau khi đồng bộ PolicyDays authoritative từ HR.
 - Tra cứu đơn: dùng get_my_leave_requests hoặc search_employee_leave_requests tùy đối tượng; truy vấn chi tiết dùng get_leave_request_details với ID từ kết quả hợp lệ.
-- Hồ sơ/thống kê: dùng search_employee_information/get_employee_summary và tuân theo employees.read scope.
+- Hồ sơ/thống kê: dùng search_employee_information/get_employee_summary/list_managed_employees và tuân theo employees.read scope.
 - Inbox/tổng hợp đơn: dùng get_pending_leave_approvals/get_leave_request_summary; backend áp dụng decision/read scope tương ứng.
 - Lịch/policy: dùng get_my_leave_calendar, check_working_day_calendar, get_hr_holidays hoặc get_leave_policies theo đúng câu hỏi và giới hạn khoảng ngày.
 

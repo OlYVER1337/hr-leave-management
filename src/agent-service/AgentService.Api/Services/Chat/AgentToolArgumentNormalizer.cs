@@ -79,50 +79,6 @@ internal static class AgentToolArgumentNormalizer
         return arguments;
     }
 
-    public static bool HasUnsubstantiatedGenericReason(
-        IReadOnlyDictionary<string, object?> arguments,
-        IEnumerable<(string Role, string Content)> conversation)
-    {
-        if (!TryGetString(arguments, "reason", out var reason))
-            return true;
-
-        var normalizedReason = NormalizeWords(reason);
-        if (normalizedReason is "ly do" or "ly do nghi" or "ly do nghi phep" or "no reason provided")
-            return true;
-
-        var placeholders = new[]
-        {
-            "ly do viec ca nhan",
-            "ly do ca nhan",
-            "viec ca nhan",
-            "personal reasons",
-            "personal matters",
-        };
-
-        var matchingPlaceholder = placeholders.FirstOrDefault(placeholder =>
-            normalizedReason.Contains(placeholder, StringComparison.Ordinal));
-        if (matchingPlaceholder is null)
-            return false;
-
-        var userText = NormalizeWords(string.Join(
-            " ",
-            conversation
-                .Where(message => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
-                .TakeLast(4)
-                .Select(message => message.Content)));
-
-        var requiredEvidence = matchingPlaceholder switch
-        {
-            "ly do viec ca nhan" => "viec ca nhan",
-            "ly do ca nhan" => "ca nhan",
-            "personal reasons" => "personal reasons",
-            "personal matters" => "personal matters",
-            _ => matchingPlaceholder
-        };
-
-        return !userText.Contains(requiredEvidence, StringComparison.Ordinal);
-    }
-
     private static string NormalizeWords(string value)
     {
         var decomposed = value.Normalize(NormalizationForm.FormD);

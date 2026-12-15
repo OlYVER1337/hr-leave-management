@@ -50,6 +50,24 @@ public sealed class AgentAudienceGateMiddlewareTests
     }
 
     [Fact]
+    public async Task BlocksAgentActionPathWhenAuthorizeMetadataIsMissing()
+    {
+        var nextCalled = false;
+        var context = CreateAgentContext(null);
+        context.Request.Path = "/api/v1/agent-actions/11111111-1111-1111-1111-111111111111/confirm";
+        var middleware = new AgentAudienceGateMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(context);
+
+        Assert.False(nextCalled);
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+    }
+
+    [Fact]
     public async Task DoesNotApplyAgentGateToHumanJwt()
     {
         var nextCalled = false;

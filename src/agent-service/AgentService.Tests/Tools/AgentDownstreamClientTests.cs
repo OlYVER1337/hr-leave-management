@@ -10,6 +10,130 @@ namespace AgentService.Tests;
 
 public sealed class AgentDownstreamClientTests
 {
+    [Fact]
+    public async Task SearchEmployeeInformationAsync_ErrorEnvelopeContainsStableFields()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "HTTP should not be called for an invalid employee query."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var result = JsonDocument.Parse(await service.SearchEmployeeInformationAsync(
+            " ",
+            CancellationToken.None));
+
+        Assert.Equal("error", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("invalid_employee_query", result.RootElement.GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(
+            result.RootElement.GetProperty("message").GetString()));
+        Assert.False(result.RootElement.GetProperty("retryable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ListManagedEmployeesAsync_ReturnsDirectReportsInTeamScope()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/employees"
+                ? JsonResponse(
+                    """[{"id":"11111111-1111-1111-1111-111111111111","code":"Employee001","fullName":"Nguyen Van B","email":"examble01@gmail.com","role":"Employee","hireDate":"2026-12-01","isActive":true,"departmentId":1,"departmentName":"Demo","managerId":"22222222-2222-2222-2222-222222222222","managerName":"Nguyen Van A"}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["Team"]}]""");
+
+        using var result = JsonDocument.Parse(await service.ListManagedEmployeesAsync(
+            20,
+            null,
+            null,
+            null,
+            1,
+            CancellationToken.None));
+
+        Assert.Equal("ok", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("Team", result.RootElement.GetProperty("scope").GetString());
+        Assert.True(result.RootElement.GetProperty("directReportsOnly").GetBoolean());
+        Assert.Equal(1, result.RootElement.GetProperty("returnedCount").GetInt32());
+        Assert.Equal("Employee001", result.RootElement.GetProperty("employees")[0].GetProperty("code").GetString());
+        Assert.Equal(
+            "/api/v1/employees?page=1&pageSize=20&sortBy=fullName&sortDirection=asc&directReportsOnly=true",
+            handler.FirstPathAndQuery);
+    }
+
+    [Fact]
+    public async Task ListManagedEmployeesAsync_ReturnsAllEmployeesInHrAllScope()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/employees"
+                ? JsonResponse(
+                    """[{"id":"11111111-1111-1111-1111-111111111111","code":"Employee001","fullName":"Nguyen Van B","email":"examble01@gmail.com","role":"Employee","hireDate":"2026-12-01","isActive":true,"departmentId":1,"departmentName":"Demo","managerId":"22222222-2222-2222-2222-222222222222","managerName":"Nguyen Van A"},{"id":"33333333-3333-3333-3333-333333333333","code":"Manager001","fullName":"Nguyen Van A","email":"examble@gmail.com","role":"Manager","hireDate":"2026-12-01","isActive":true,"departmentId":1,"departmentName":"Demo","managerId":null,"managerName":null}]""")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.ListManagedEmployeesAsync(
+            20,
+            null,
+            null,
+            null,
+            1,
+            CancellationToken.None));
+
+        Assert.Equal("ok", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("All", result.RootElement.GetProperty("scope").GetString());
+        Assert.False(result.RootElement.GetProperty("directReportsOnly").GetBoolean());
+        Assert.Equal(2, result.RootElement.GetProperty("returnedCount").GetInt32());
+        Assert.DoesNotContain(
+            "directReportsOnly=true",
+            handler.FirstPathAndQuery,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ListManagedEmployeesAsync_RejectsLimitAbove20AndInvalidPage()
+    {
+        var handler = new TestHandler((_, _) => throw new InvalidOperationException(
+            "HTTP should not be called for invalid paging."));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var tooLarge = JsonDocument.Parse(await service.ListManagedEmployeesAsync(
+            21, null, null, null, 1, CancellationToken.None));
+        using var badPage = JsonDocument.Parse(await service.ListManagedEmployeesAsync(
+            10, null, null, null, 0, CancellationToken.None));
+
+        Assert.Equal("invalid_limit", tooLarge.RootElement.GetProperty("code").GetString());
+        Assert.Equal("invalid_page", badPage.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task ListManagedEmployeesAsync_PassesPageAndReportsMoreFromTotalCount()
+    {
+        var handler = new TestHandler((_, _) =>
+        {
+            var response = JsonResponse(
+                """[{"id":"11111111-1111-1111-1111-111111111111","code":"E001","fullName":"Nguyen Van B","role":"Employee"}]""");
+            response.Headers.Add("X-Total-Count", "25");
+            return Task.FromResult(response);
+        });
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(
+            httpClient,
+            permissionJson: """[{"p":"employees.read","s":["All"]}]""");
+
+        using var result = JsonDocument.Parse(await service.ListManagedEmployeesAsync(
+            10, null, null, null, 2, CancellationToken.None));
+
+        Assert.Equal(2, result.RootElement.GetProperty("page").GetInt32());
+        Assert.Equal(25, result.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.True(result.RootElement.GetProperty("mayHaveMore").GetBoolean());
+        Assert.Contains("page=2&pageSize=10", handler.FirstPathAndQuery, StringComparison.Ordinal);
+    }
+
     private static readonly DateTimeOffset FixedUtcNow =
         new(2026, 12, 1, 16, 30, 0, TimeSpan.Zero);
     private const string ActiveLeaveTypesJson =
