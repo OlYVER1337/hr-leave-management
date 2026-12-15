@@ -616,8 +616,17 @@ public sealed partial class AgentDownstreamClient(
         var path = $"/api/v1/leave-requests/mine?page=1&pageSize={limit}" +
                    (statusFilter is null ? string.Empty : $"&status={Uri.EscapeDataString(statusFilter)}");
         using var request = AgentHttpRequest.Create(HttpMethod.Get, path, authorization);
+        int? totalCount = null;
         var (leaveRequests, error) = await SendJsonAsync<AgentLeaveRequest[]>(
-            AgentHttpClients.Leave, request, cancellationToken);
+            AgentHttpClients.Leave,
+            request,
+            cancellationToken,
+            response =>
+            {
+                if (response.Headers.TryGetValues("X-Total-Count", out var values) &&
+                    int.TryParse(values.FirstOrDefault(), out var parsedCount))
+                    totalCount = parsedCount;
+            });
         if (error is not null)
             return ReadErrorMessage(error, "Không thể tra cứu đơn nghỉ của bạn lúc này. Vui lòng thử lại.");
 
@@ -627,8 +636,12 @@ public sealed partial class AgentDownstreamClient(
             return JsonSerializer.Serialize(new
             {
                 status = "ok",
+                source = "mine",
                 returnedCount = 0,
+                totalCount = 0,
                 limit,
+                mayHaveMore = false,
+                requests = Array.Empty<object>(),
                 message = statusFilter is null
                     ? "Bạn chưa có đơn nghỉ phép nào."
                     : $"Bạn chưa có đơn nghỉ phép ở trạng thái {statusFilter}."
@@ -667,8 +680,12 @@ public sealed partial class AgentDownstreamClient(
         return JsonSerializer.Serialize(new
         {
             status = "ok",
+            source = "mine",
             returnedCount = formattedRequests.Count,
+            totalCount = totalCount ?? formattedRequests.Count,
             limit,
+            mayHaveMore = totalCount.HasValue &&
+                         (long)formattedRequests.Count < totalCount.Value,
             requests = formattedRequests
         }, AgentHttpRequest.JsonOptions);
     }

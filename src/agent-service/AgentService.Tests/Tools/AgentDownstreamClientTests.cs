@@ -713,7 +713,10 @@ public sealed class AgentDownstreamClientTests
         using var json = JsonDocument.Parse(result);
         var root = json.RootElement;
         Assert.Equal("ok", root.GetProperty("status").GetString());
+        Assert.Equal("mine", root.GetProperty("source").GetString());
         Assert.Equal(1, root.GetProperty("returnedCount").GetInt32());
+        Assert.Equal(1, root.GetProperty("totalCount").GetInt32());
+        Assert.False(root.GetProperty("mayHaveMore").GetBoolean());
         var item = root.GetProperty("requests")[0];
         Assert.Equal(requestId, item.GetProperty("id").GetString());
         Assert.Equal("Nghỉ ốm", item.GetProperty("leaveType").GetString());
@@ -1112,6 +1115,27 @@ public sealed class AgentDownstreamClientTests
 
         Assert.Equal("invalid_date_range", result.RootElement.GetProperty("code").GetString());
         Assert.Empty(handler.RequestedPathAndQueries);
+    }
+
+    [Fact]
+    public async Task GetMyLeaveRequestsAsync_EmptyResultIncludesStableRequestsShape()
+    {
+        var handler = new TestHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/api/v1/leave-requests/mine"
+                ? JsonResponse("[]")
+                : JsonResponse("{}", HttpStatusCode.NotFound)));
+        using var httpClient = CreateHttpClient(handler);
+        var service = CreateService(httpClient);
+
+        using var json = JsonDocument.Parse(await service.GetMyLeaveRequestsAsync(
+            null, 10, CancellationToken.None));
+        var root = json.RootElement;
+
+        Assert.Equal("mine", root.GetProperty("source").GetString());
+        Assert.Equal(0, root.GetProperty("returnedCount").GetInt32());
+        Assert.Equal(0, root.GetProperty("totalCount").GetInt32());
+        Assert.False(root.GetProperty("mayHaveMore").GetBoolean());
+        Assert.Empty(root.GetProperty("requests").EnumerateArray());
     }
 
     [Fact]

@@ -93,6 +93,13 @@ public sealed class AgentToolResultRouter(ILogger<AgentChatLoop> logger)
             return Completed(employeeLeaveRequestsMessage);
         }
 
+        if (functionCallCount == 1 &&
+            toolName == "get_my_leave_requests" &&
+            AgentToolResultParser.TryFormatEmployeeLeaveRequestsResult(resultText, out var myLeaveRequestsMessage))
+        {
+            return Completed(myLeaveRequestsMessage);
+        }
+
         if (AgentToolResultParser.TryReadToolError(resultText, out var toolErrorCode, out _))
         {
             logger.LogWarning(
