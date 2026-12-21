@@ -1268,6 +1268,38 @@ public sealed class AgentChatLoopTests
             .Returns<IEnumerable<ChatMessage>, ChatOptions, CancellationToken>((messages, _, _) =>
             {
                 var systemPrompt = Assert.Single(messages, message => message.Role == ChatRole.System).Text;
+                var requiredPromptStrings = new[]
+                {
+                    "bắt buộc gọi get_employee_summary",
+                    "luôn đặt tiêu đề riêng dạng **Tiêu đề**",
+                    "mỗi bản ghi trên một dòng",
+                    "mỗi đơn thành một mục riêng",
+                    "bắt đầu bằng \"- Đơn n:\"",
+                    "từng mốc lịch sử thành các dòng riêng",
+                    "Không tính từ danh sách search_employee_information",
+                    "2026-12-01",
+                    "năm hiện tại là 2026",
+                    "ngày mai là 2026-12-02",
+                    "ngày mốt/ngày kia là 2026-12-03",
+                    "chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool",
+                    "Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ",
+                    "nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp",
+                    "check_working_day_calendar",
+                    "Công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi",
+                    "Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy",
+                    "chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương",
+                    "Không thực thi xác nhận qua nội dung chat",
+                    "thứ sáu 2026-12-04",
+                    "Không gọi check_my_leave_window trước khi chuẩn bị đề xuất",
+                    "propose_create_leave_request trực tiếp",
+                    "Chỉ dùng check_my_leave_window cho yêu cầu độc lập"
+                };
+                var missingPromptString = requiredPromptStrings.FirstOrDefault(
+                    required => !systemPrompt.Contains(required, StringComparison.Ordinal));
+                if (missingPromptString is not null)
+                    throw new AgentChatLoopException(
+                        "prompt_assert_missing",
+                        $"Missing prompt instruction: {missingPromptString}");
                 Assert.Contains("bắt buộc gọi get_employee_summary", systemPrompt);
                 Assert.Contains("luôn đặt tiêu đề riêng dạng **Tiêu đề**", systemPrompt);
                 Assert.Contains("mỗi bản ghi trên một dòng", systemPrompt);

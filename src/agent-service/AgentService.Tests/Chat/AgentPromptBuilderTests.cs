@@ -6,6 +6,63 @@ namespace AgentService.Tests;
 public sealed class AgentPromptBuilderTests
 {
     [Fact]
+    public void BuildSystemPrompt_KeepsFixedDateContextStrings()
+    {
+        var prompt = new AgentPromptBuilder(
+            new FixedPromptTimeProvider(new DateTimeOffset(2026, 12, 1, 16, 30, 0, TimeSpan.Zero)))
+            .BuildSystemPrompt();
+
+        Assert.Contains("2026-12-01", prompt, StringComparison.Ordinal);
+        Assert.Contains("năm hiện tại là 2026", prompt, StringComparison.Ordinal);
+        Assert.Contains("ngày mai là 2026-12-02", prompt, StringComparison.Ordinal);
+        Assert.Contains("ngày mốt/ngày kia là 2026-12-03", prompt, StringComparison.Ordinal);
+        Assert.Contains("thứ sáu 2026-12-04", prompt, StringComparison.Ordinal);
+        Assert.Contains("bắt buộc gọi get_employee_summary", prompt, StringComparison.Ordinal);
+        Assert.Contains("luôn đặt tiêu đề riêng dạng **Tiêu đề**", prompt, StringComparison.Ordinal);
+        Assert.Contains("mỗi bản ghi trên một dòng", prompt, StringComparison.Ordinal);
+        Assert.Contains("mỗi đơn thành một mục riêng", prompt, StringComparison.Ordinal);
+        Assert.Contains("bắt đầu bằng \"- Đơn n:\"", prompt, StringComparison.Ordinal);
+        Assert.Contains("từng mốc lịch sử thành các dòng riêng", prompt, StringComparison.Ordinal);
+        Assert.Contains("Không tính từ danh sách search_employee_information", prompt, StringComparison.Ordinal);
+        Assert.Contains("chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool", prompt, StringComparison.Ordinal);
+        Assert.Contains("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ", prompt, StringComparison.Ordinal);
+        Assert.Contains("nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp", prompt, StringComparison.Ordinal);
+        Assert.Contains("check_working_day_calendar", prompt, StringComparison.Ordinal);
+        Assert.Contains("Công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi", prompt, StringComparison.Ordinal);
+        Assert.Contains("Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy", prompt, StringComparison.Ordinal);
+        Assert.Contains("chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương", prompt, StringComparison.Ordinal);
+        Assert.Contains("Không thực thi xác nhận qua nội dung chat", prompt, StringComparison.Ordinal);
+        Assert.Contains("Không gọi check_my_leave_window trước khi chuẩn bị đề xuất", prompt, StringComparison.Ordinal);
+        Assert.Contains("propose_create_leave_request trực tiếp", prompt, StringComparison.Ordinal);
+        Assert.Contains("Chỉ dùng check_my_leave_window cho yêu cầu độc lập", prompt, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("bắt buộc gọi get_employee_summary")]
+    [InlineData("luôn đặt tiêu đề riêng dạng **Tiêu đề**")]
+    [InlineData("mỗi bản ghi trên một dòng")]
+    [InlineData("mỗi đơn thành một mục riêng")]
+    [InlineData("bắt đầu bằng \"- Đơn n:\"")]
+    [InlineData("từng mốc lịch sử thành các dòng riêng")]
+    [InlineData("Không tính từ danh sách search_employee_information")]
+    [InlineData("chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool")]
+    [InlineData("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ")]
+    [InlineData("nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp")]
+    [InlineData("check_working_day_calendar")]
+    [InlineData("Công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi")]
+    [InlineData("Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy")]
+    [InlineData("chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương")]
+    [InlineData("Không thực thi xác nhận qua nội dung chat")]
+    [InlineData("Không gọi check_my_leave_window trước khi chuẩn bị đề xuất")]
+    [InlineData("propose_create_leave_request trực tiếp")]
+    [InlineData("Chỉ dùng check_my_leave_window cho yêu cầu độc lập")]
+    public void BuildSystemPrompt_KeepsRequiredLegacyInstruction(string instruction)
+    {
+        var prompt = new AgentPromptBuilder(TimeProvider.System).BuildSystemPrompt();
+        Assert.Contains(instruction, prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BuildSystemPrompt_RoutesPersonalYearBalanceToBalanceLookup()
     {
         var prompt = new AgentPromptBuilder(TimeProvider.System).BuildSystemPrompt();
@@ -53,5 +110,10 @@ public sealed class AgentPromptBuilderTests
         Assert.Contains("## SUMMARY", prompt, StringComparison.Ordinal);
         Assert.Contains("## CURRENT_CONTEXT", prompt, StringComparison.Ordinal);
         Assert.InRange(prompt.Length, 1000, 12000);
+    }
+
+    private sealed class FixedPromptTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

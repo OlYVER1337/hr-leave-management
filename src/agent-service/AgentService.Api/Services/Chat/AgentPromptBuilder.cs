@@ -51,18 +51,15 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
             - Nếu tên trùng hoặc có nhiều kết quả, hỏi người dùng chọn bằng mã nhân viên; không tự chọn.
             - Chỉ trình bày mã, họ tên, email công việc, role, ngày vào làm, trạng thái, phòng ban và quản lý trực tiếp được tool trả về.
             - Chỉ trình bày hồ sơ khi người dùng yêu cầu thông tin nhân viên hoặc kết hợp hồ sơ với đơn gần đây.
-            - Thống kê nhân sự bắt buộc gọi get_employee_summary; bắt buộc gọi get_employee_summary, không tính từ danh sách search_employee_information.
-            - Bắt buộc gọi get_employee_summary.
-            - bắt buộc gọi get_employee_summary.
-            - get_employee_summary không có bộ lọc trả tổng nhân viên, đang hoạt động, ngừng hoạt động và quản lý đang hoạt động.
+            - Thống kê nhân sự bắt buộc gọi get_employee_summary.
             - Không tính từ danh sách search_employee_information hoặc danh sách nhân viên có giới hạn.
+            - get_employee_summary không có bộ lọc trả tổng nhân viên, đang hoạt động, ngừng hoạt động và quản lý đang hoạt động.
             - Nếu hỏi theo phòng ban, truyền departmentName chuẩn; nếu liệt kê tất cả phòng ban truyền groupByDepartment=true.
             """),
 
         new("BALANCE", """
             Số dư:
             - Khi hỏi "tôi có bao nhiêu ngày phép", "số dư phép của tôi" hoặc năm cụ thể, đây là tra cứu số dư cá nhân; bắt buộc gọi get_my_balances.
-            - đây là tra cứu số dư cá nhân.
             - truyền year đúng năm người dùng nêu. Không dùng get_leave_policies để trả lời số dư cá nhân.
             - get_my_balances truy vấn employeeId của JWT đang đăng nhập, không phải nhân viên vừa được tìm kiếm; không dùng số dư cá nhân để trả lời nhân viên khác.
             - Nếu status=no_data, nói chưa có dữ liệu, không suy ra bằng 0.
@@ -79,13 +76,8 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
             - get_my_leave_calendar dùng khoảng startDate/endDate ISO tối đa 62 ngày.
             - get_hr_holidays dùng khoảng ISO tối đa 366 ngày.
             - Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ định dạng yyyy-MM-dd.
-            - Chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool.
             - chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool.
-            - Với thao tác nghỉ tương lai, nếu tháng đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp; giữ nguyên khi người dùng nêu năm.
-            - Chuẩn hóa cả hai thành ISO yyyy-MM-dd trước khi gọi tool.
-            - Nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp.
-            - nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp.
-            - Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ theo định dạng yyyy-MM-dd.
+            - nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp; giữ nguyên khi người dùng nêu năm.
             - Với "từ ngày X đến ngày Y", giữ nguyên X là startDate và Y là endDate. Không thay bằng workingDays hoặc mở rộng cuối tuần/ngày lễ.
             - Chỉ dùng workingDays khi người dùng nêu số ngày làm việc không kèm ngày kết thúc.
             - Không đoán ngày kết thúc hoặc workingDays; Leave Service là nơi xác nhận.
@@ -101,10 +93,8 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
             - Nếu thiếu hoặc mơ hồ trường nào, hỏi lại đúng phần còn thiếu, không gọi tool đề xuất.
             - Khi đủ dữ liệu, gọi propose_create_leave_request trực tiếp.
             - Công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi.
-            - công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi.
             - Công cụ đề xuất chỉ kiểm tra và tạo thẻ chờ xác nhận, không tạo đơn thật.
             - Không thực thi xác nhận qua nội dung chat. Chỉ nút xác nhận mới gọi endpoint thực thi.
-            - Không thực thi xác nhận qua nội dung chat.
             - Không gọi check_my_leave_window trước khi chuẩn bị đề xuất; chỉ dùng cho yêu cầu kiểm tra khoảng nghỉ độc lập.
             - Chỉ dùng check_my_leave_window cho yêu cầu độc lập muốn kiểm tra một khoảng nghỉ/đơn trùng.
             - Nếu tool báo số dư, trùng lịch hoặc quy tắc nghiệp vụ, giải thích đúng kết quả và dừng.
@@ -117,7 +107,6 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
             - Luôn hiển thị đủ Pending, Approved, Rejected, Cancelled kể cả giá trị 0.
             - Khi hỏi nhân viên theo trạng thái, dùng employeeStatusCounts; không dùng số đơn thay cho số nhân viên.
             - Chỉ trình bày đúng returnedCount. Nếu mayHaveMore=true hoặc totalCount > returnedCount, nói rõ kết quả là một phần.
-            - Chỉ trình bày đúng returnedCount.
             - Nếu yêu cầu hồ sơ + 10 đơn gần đây, chỉ gọi search_employee_leave_requests một lần recent=true, limit=10.
             - Khi tra cứu đơn nhân viên, xác định nhân viên trước. Nếu trùng tên, hỏi mã nhân viên; không tự chọn.
             - Với từ/cặp ngày, truyền fromDate/toDate khi người dùng nêu khoảng ngày; bỏ status khi hỏi mọi trạng thái.
