@@ -73,7 +73,7 @@ Người dùng đã xác nhận các luồng Employee xem số dư/tạo đơn, 
 - Chưa có CRUD tổng quát cho Role/Permission catalog hoặc Department data scope.
 - Chưa có worker bulk reconciliation số dư.
 - Access JWT đã phát không bị thu hồi tức thời; có hiệu lực đến expiry.
-- Agent chat rate limiter dùng Redis khi có connection string; Redis không khả dụng thì fail-open. Khi Redis chưa cấu hình, fallback in-memory chỉ nằm trong từng process.
+- Agent chat rate limiter dùng Redis khi có connection string; Redis không khả dụng thì chuyển sang in-memory limiter từng process thay vì mở traffic hoàn toàn. Khi Redis chưa cấu hình, dùng in-memory limiter trực tiếp.
 - Chưa có backend export/notification delivery.
 
 Các giới hạn này không phủ nhận kết quả E2E local; chỉ cần xử lý khi yêu cầu triển khai hoặc nghiệp vụ tương ứng phát sinh.

@@ -9,6 +9,7 @@ using AgentService.Application;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Caching.Memory;
 using Google.GenAI;
 using Google.GenAI.Types;
 using ModelContextProtocol.AspNetCore;
@@ -44,6 +45,7 @@ if (!float.IsFinite(agentOptions.Temperature) ||
 }
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins(webOrigin)
         .WithMethods("GET", "POST", "OPTIONS")
@@ -98,11 +100,18 @@ builder.Services.AddHttpClient(AgentHttpClients.Leave, client =>
     client.BaseAddress = leaveServiceUrl;
     client.Timeout = TimeSpan.FromSeconds(15);
 });
+builder.Services.AddHttpClient(AgentHttpClients.Mcp, client =>
+{
+    client.BaseAddress = mcpEndpoint;
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
 builder.Services.AddScoped<AgentDownstreamClient>();
 builder.Services.AddScoped<AgentExecutionService>();
 builder.Services.AddSingleton<IAgentMcpSessionFactory>(serviceProvider =>
     new McpAgentSessionFactory(
         mcpEndpoint,
+        serviceProvider.GetRequiredService<IHttpClientFactory>(),
+        serviceProvider.GetRequiredService<IMemoryCache>(),
         serviceProvider.GetRequiredService<ILoggerFactory>()));
 builder.Services.AddSingleton<AgentPromptBuilder>();
 builder.Services.AddScoped<AgentToolResultRouter>();

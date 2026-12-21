@@ -1,4 +1,9 @@
 using System.Net.Http.Headers;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using AgentService.Application;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 
@@ -6,8 +11,13 @@ namespace AgentService.Api.Services;
 
 public sealed class McpAgentSessionFactory(
     Uri endpoint,
+    IHttpClientFactory httpClientFactory,
+    IMemoryCache cache,
     ILoggerFactory loggerFactory) : IAgentMcpSessionFactory
 {
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> sessionLocks = new();
+
     public async Task<IAgentMcpSession> CreateAsync(
         string authorization,
         CancellationToken cancellationToken)
@@ -18,10 +28,41 @@ public sealed class McpAgentSessionFactory(
             throw new InvalidOperationException("A bearer agent token is required.");
         }
 
-        var httpClient = new HttpClient
+        var cacheKey = CreateCacheKey(authorization);
+        if (cache.TryGetValue(cacheKey, out CachedMcpSession? cachedSession) &&
+            cachedSession is not null)
         {
-            Timeout = TimeSpan.FromSeconds(30)
-        };
+            return new McpAgentSessionLease(cachedSession);
+        }
+
+        var sessionLock = sessionLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
+        await sessionLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (cache.TryGetValue(cacheKey, out cachedSession) &&
+                cachedSession is not null)
+            {
+                return new McpAgentSessionLease(cachedSession);
+            }
+
+            return await CreateAndCacheSessionAsync(
+                cacheKey,
+                authorizationHeader,
+                cancellationToken);
+        }
+        finally
+        {
+            sessionLock.Release();
+            sessionLocks.TryRemove(cacheKey, out _);
+        }
+    }
+
+    private async Task<IAgentMcpSession> CreateAndCacheSessionAsync(
+        string cacheKey,
+        AuthenticationHeaderValue authorizationHeader,
+        CancellationToken cancellationToken)
+    {
+        var httpClient = httpClientFactory.CreateClient(AgentHttpClients.Mcp);
         httpClient.DefaultRequestHeaders.Authorization = authorizationHeader;
 
         var transport = new HttpClientTransport(
@@ -35,7 +76,7 @@ public sealed class McpAgentSessionFactory(
             },
             httpClient,
             loggerFactory,
-            ownsHttpClient: true);
+            ownsHttpClient: false);
 
         McpClient? client = null;
         try
@@ -45,7 +86,21 @@ public sealed class McpAgentSessionFactory(
                 loggerFactory: loggerFactory,
                 cancellationToken: cancellationToken);
             var tools = await client.ListToolsAsync(cancellationToken: cancellationToken);
-            return new McpAgentSession(client, transport, tools.Cast<AIFunction>().ToArray());
+            var session = new CachedMcpSession(
+                client,
+                transport,
+                tools.Cast<AIFunction>().ToArray());
+
+            using var entry = cache.CreateEntry(cacheKey);
+            entry.AbsoluteExpirationRelativeToNow = CacheLifetime;
+            entry.Value = session;
+            entry.RegisterPostEvictionCallback(static (_, value, _, _) =>
+            {
+                if (value is CachedMcpSession evictedSession)
+                    _ = evictedSession.DisposeAsync();
+            });
+
+            return new McpAgentSessionLease(session);
         }
         catch
         {
@@ -64,7 +119,13 @@ public sealed class McpAgentSessionFactory(
         }
     }
 
-    private sealed class McpAgentSession(
+    internal static string CreateCacheKey(string authorization)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(authorization));
+        return $"mcp-agent-session:{Convert.ToHexString(digest).ToLowerInvariant()}";
+    }
+
+    private sealed class CachedMcpSession(
         McpClient client,
         HttpClientTransport transport,
         IReadOnlyList<AIFunction> tools) : IAgentMcpSession
@@ -82,5 +143,12 @@ public sealed class McpAgentSessionFactory(
                 await transport.DisposeAsync();
             }
         }
+    }
+
+    private sealed class McpAgentSessionLease(CachedMcpSession session) : IAgentMcpSession
+    {
+        public IReadOnlyList<AIFunction> Tools { get; } = session.Tools;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

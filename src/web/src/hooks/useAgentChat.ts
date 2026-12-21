@@ -287,11 +287,41 @@ export function useAgentChat() {
     }
   }
 
+  async function resendLastMessage() {
+    if (!retryDraft || isSending || actingEntryId) return;
+    setIsSending(true);
+    setErrorMessage(null);
+
+    try {
+      const agentToken = await getAgentToken();
+      const requestMessages: AgentChatMessage[] = entries
+        .slice(-20)
+        .map(({ role, content: messageContent }) => ({ role, content: messageContent }));
+      const response = await sendAgentChat(agentToken, requestMessages);
+      const assistantEntry: AgentChatEntry = {
+        id: createEntryId(),
+        role: 'assistant',
+        content: response.text,
+        pendingAction: response.status === 'awaiting_confirmation'
+          ? response.pendingAction ?? undefined
+          : undefined,
+        actionState: response.status === 'awaiting_confirmation' && response.pendingAction
+          ? 'pending'
+          : undefined,
+      };
+      setEntries((current) => [...current, assistantEntry]);
+      setRetryDraft(null);
+      if (!isOpenRef.current) setHasUnread(true);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
+    } finally {
+      setIsSending(false);
+    }
+  }
+
   async function retryLastMessage() {
     if (!retryDraft || isSending || actingEntryId) return;
-    const content = retryDraft;
-    setRetryDraft(null);
-    await submitMessage(content);
+    await resendLastMessage();
   }
 
   return {

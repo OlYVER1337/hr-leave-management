@@ -32,7 +32,7 @@ Mermaid là source chỉnh sửa. PNG/SVG chỉ được coi là bản xuất đ
 
 Leave_DB lưu HR IDs như scalar references; không có cross-database foreign keys. Leave Service không dùng EF context hoặc connection tới HR_DB. Employee, Manager, leave type, policy và holiday data được lấy qua HR REST API.
 
-Agent Service không đọc/ghi SQL trực tiếp. HR_DB sở hữu AgentSessions và PendingAgentActions; Leave_DB tiếp tục sở hữu số dư, đơn nghỉ, allocations và history. Agent dùng Gemini qua Google.GenAI/Microsoft.Extensions.AI và host MCP server HTTP Stateless tại /mcp. Chi tiết 18 MCP tools hiện tại và quy trình xác nhận xem AGENT_DESIGN.md.
+Agent Service không đọc/ghi SQL trực tiếp. HR_DB sở hữu AgentSessions và PendingAgentActions; Leave_DB tiếp tục sở hữu số dư, đơn nghỉ, allocations và history. Agent dùng Gemini qua Google.GenAI/Microsoft.Extensions.AI và host MCP server HTTP Stateless tại /mcp. MCP session/tool object được cache tối đa 5 phút theo hash Bearer, không lưu Bearer thô; `IHttpClientFactory` reuse pooled HTTP connection. Chi tiết 18 MCP tools hiện tại và quy trình xác nhận xem AGENT_DESIGN.md.
 
 ## 3. Dynamic Authorization V1
 
@@ -144,7 +144,7 @@ Leave Service gọi HR với `authoritative=true` khi lấy leave types/policies
 - SQL startup: HR áp dụng migrations, seed Initial HR/Demo nếu bật và Authorization baseline; có retry transient SQL khi khởi tạo. Leave áp dụng migrations lúc startup.
 - Exception middleware trả Problem Details đã sanitize.
 - HR/Leave expose `/health` dạng generic health checks; chưa có liveness/readiness hoặc health check riêng cho database/Redis. Agent expose `GET /health/ready` để Web/Compose kiểm tra readiness.
-- Agent chat có fixed-window Redis Lua limiter 12 request/60 giây theo employee ID hoặc IP fallback. Redis outage fail-open; khi không cấu hình Redis, dùng in-memory limiter process-local.
+- Agent chat có fixed-window Redis Lua limiter 12 request/60 giây theo employee ID hoặc IP fallback. Redis outage chuyển sang in-memory limiter process-local; khi Redis chưa cấu hình, dùng in-memory limiter trực tiếp.
 - Agent Service gọi HR/Leave qua HTTP với timeout cấu hình riêng; LLM được gọi qua Gemini Developer API. Lỗi LLM/MCP/downstream được phân loại và không được chuyển thành kết quả nghiệp vụ thành công.
 - OpenAPI/Swagger HR/Leave chỉ bật ở Development; Agent Service hiện expose health readiness và MCP/chat endpoints, không có Swagger UI riêng.
 

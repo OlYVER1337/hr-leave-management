@@ -127,6 +127,12 @@ describe('AgentChatWidget', () => {
 
     expect(await screen.findByText('Đã phản hồi sau khi thử lại.')).toBeInTheDocument();
     expect(mocks.sendAgentChat).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText('Thử lại tin nhắn này')).toHaveLength(1);
+
+    const retryMessages = mocks.sendAgentChat.mock.calls[1][1];
+    expect(retryMessages.filter((message: { role: string; content: string }) =>
+      message.role === 'user' &&
+      message.content === 'Thử lại tin nhắn này')).toHaveLength(1);
   });
 
   it('opens and closes the chat from the floating bubble', async () => {

@@ -13,6 +13,20 @@ namespace AgentService.Tests;
 public sealed class AgentChatLoopTests
 {
     [Fact]
+    public void McpCacheKey_HashesAuthorizationWithoutExposingRawToken()
+    {
+        var first = McpAgentSessionFactory.CreateCacheKey("Bearer first-agent-token");
+        var same = McpAgentSessionFactory.CreateCacheKey("Bearer first-agent-token");
+        var second = McpAgentSessionFactory.CreateCacheKey("Bearer second-agent-token");
+
+        Assert.Equal(first, same);
+        Assert.NotEqual(first, second);
+        Assert.StartsWith("mcp-agent-session:", first);
+        Assert.DoesNotContain("Bearer", first);
+        Assert.DoesNotContain("agent-token", first);
+    }
+
+    [Fact]
     public async Task RunAsync_ExposesProposalToolToLanguageModel()
     {
         var proposal = AIFunctionFactory.Create(
@@ -1315,7 +1329,7 @@ public sealed class AgentChatLoopTests
                 Assert.Contains("Mỗi trường startDate/endDate chỉ chứa một ngày ISO đầy đủ", systemPrompt);
                 Assert.Contains("nếu tháng được nêu đã qua trong năm hiện tại thì dùng lần xuất hiện kế tiếp", systemPrompt);
                 Assert.Contains("check_working_day_calendar", systemPrompt);
-                Assert.Contains("công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi", systemPrompt);
+                Assert.Contains("Công cụ chỉ nhận ngày bắt đầu từ hôm nay trở đi", systemPrompt);
                 Assert.Contains("Không dùng check_my_leave_window hoặc propose_create_leave_request cho yêu cầu tra cứu lịch thuần túy", systemPrompt);
                 Assert.Contains("chỉ chọn UNPAID khi người dùng nói rõ hoặc xác nhận nghỉ không lương", systemPrompt);
                 Assert.Contains("Không thực thi xác nhận qua nội dung chat", systemPrompt);

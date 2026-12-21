@@ -41,7 +41,7 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 | React Web | Nút chat nổi, transcript, thẻ kết quả, thẻ đề xuất và nút xác nhận/hủy/đối soát. Lưu Agent token trong component memory; lưu tối đa 20 tin nhắn chat trong `sessionStorage` của phiên trình duyệt; gọi Agent qua `/agent-api`. |
 | AgentService.Api | Xác thực Agent JWT, kiểm tra session hiện hành, quản lý Agent Loop, gọi Gemini, MCP client, execute action và rate limit chat. |
 | MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 18 tool nghiệp vụ. |
-| MCP client | Lấy tool list và gọi tools; chuyển tiếp Authorization của request hiện tại. |
+| MCP client | Lấy tool list và gọi tools; chuyển tiếp Authorization của request hiện tại; reuse pooled `IHttpClientFactory` client. MCP session/tool object được cache tối đa 5 phút theo hash Bearer, không lưu Bearer thô. |
 | Gemini | Hiểu ngôn ngữ tự nhiên, lựa chọn tool và soạn câu trả lời tiếng Việt. Không thực hiện ghi dữ liệu trực tiếp. |
 | HR Service | Phát/thu hồi Agent session; lưu PendingAgentActions; kiểm tra grants, người dùng, session, expiry, xác nhận và claim thực thi. |
 | Leave Service | Nguồn authoritative cho số dư, đơn nghỉ, lịch, lịch sử và các thao tác create/cancel/decision. |
@@ -62,7 +62,7 @@ Web/Nginx proxy `/agent-api/*` tới Agent Service. Agent gọi HR và Leave qua
 - Implement Redis dùng cửa sổ cố định 60 giây; tối đa 12 request trong cửa sổ, phân vùng theo employee ID hoặc IP fallback. Khi hết quota, API trả HTTP 429 cùng header `Retry-After`.
 - Limiter chat sử dụng Redis cho deployment nhiều replica; cửa sổ được chia sẻ theo employee ID hoặc remote IP khi không có JWT claim. Implement hiện tại dùng Lua `INCR + EXPIRE` với cửa sổ 60 giây và giới hạn 12 request.
 - Redis Lua script tăng số request và TTL atomically trong key `agent:chat:rate:<partition>`.
-- Khi Redis không khả dụng, Agent cho phép request và ghi log thay vì làm sập luồng chat.
+- Khi Redis không khả dụng, Agent chuyển sang in-memory limiter fallback cho process hiện tại, ghi log, và vẫn giữ giới hạn 12 request trong cửa sổ cục bộ thay vì cho request chạy không giới hạn.
 - Nếu Redis chưa được cấu hình, Agent sử dụng in-memory limiter làm fallback; fallback này chỉ áp dụng trong từng tiến trình.
 - Endpoint execute và MCP không dùng chính sách rate limit chat này.
 
@@ -196,7 +196,7 @@ Không có database thứ ba cho Agent. Không lưu bản sao dữ liệu nghi�
 - Calendar và kiểm tra trùng của Agent bị giới hạn Self ở Leave Service; Team/All trong token không làm lộ lịch cá nhân của người khác.
 - HR timeout/session không hợp lệ hoặc permission thiếu thì fail closed.
 - Prompt injection: lý do, note và dữ liệu HR/Leave được xem là dữ liệu, không phải chỉ dẫn.
-- Chat endpoint có Redis fixed-window 12 request/60 giây theo employee ID, fallback IP; Redis outage fail-open. Không dùng giới hạn này để suy ra quota Gemini provider. Quota thực tế phải xem trong AI Studio theo project và model.
+- Chat endpoint có Redis fixed-window 12 request/60 giây theo employee ID, fallback IP; khi Redis outage, dùng in-memory limiter fallback trong từng process thay vì mở toàn bộ traffic. Không dùng giới hạn này để suy ra quota Gemini provider. Quota thực tế phải xem trong AI Studio theo project và model.
 - Gemini Developer API nhận nội dung hội thoại và phần dữ liệu tool cần thiết. Bảng giá/điều khoản công khai của Google ghi rõ nội dung Free Tier có thể được dùng để cải thiện sản phẩm, còn Paid Tier ghi không dùng cho mục đích này ([Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), đối chiếu 10/12/2026). Do tool result có thể chứa dữ liệu nhân viên/đơn nghỉ, chỉ dùng dữ liệu giả trên Free Tier; không gửi dữ liệu nhân viên thật hoặc dữ liệu nhạy cảm.
 
 ## 11. Cấu hình và chạy

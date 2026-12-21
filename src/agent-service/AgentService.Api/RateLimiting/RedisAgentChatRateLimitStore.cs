@@ -8,6 +8,8 @@ public sealed class RedisAgentChatRateLimitStore(
 {
     public const int RequestLimit = 12;
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    private readonly InMemoryAgentChatRateLimitStore fallback =
+        new();
 
     private static readonly string Script = """
         local count = redis.call('INCR', KEYS[1])
@@ -37,7 +39,9 @@ public sealed class RedisAgentChatRateLimitStore(
             if (result is not { Length: 2 })
             {
                 logger.LogWarning("Redis rate-limit script returned an unexpected payload.");
-                return new AgentChatRateLimitResult(true, 60);
+                return await fallback.TryAcquireAsync(
+                    partitionKey,
+                    cancellationToken);
             }
 
             var allowed = (long)result[0] == 1;
@@ -49,13 +53,21 @@ public sealed class RedisAgentChatRateLimitStore(
         }
         catch (RedisException exception)
         {
-            logger.LogWarning(exception, "Redis chat rate limiting is unavailable; allowing the request.");
-            return new AgentChatRateLimitResult(true, 60);
+            logger.LogWarning(
+                exception,
+                "Redis chat rate limiting is unavailable; using the in-memory fallback.");
+            return await fallback.TryAcquireAsync(
+                partitionKey,
+                cancellationToken);
         }
         catch (TimeoutException exception)
         {
-            logger.LogWarning(exception, "Redis chat rate limiting timed out; allowing the request.");
-            return new AgentChatRateLimitResult(true, 60);
+            logger.LogWarning(
+                exception,
+                "Redis chat rate limiting timed out; using the in-memory fallback.");
+            return await fallback.TryAcquireAsync(
+                partitionKey,
+                cancellationToken);
         }
     }
 }

@@ -23,4 +23,5 @@ public static class AgentHttpClients
 {
     public const string Hr = "AgentHr";
     public const string Leave = "AgentLeave";
+    public const string Mcp = "AgentMcp";
 }

@@ -93,6 +93,23 @@ public sealed class AgentChatRateLimitPolicyTests
     }
 
     [Fact]
+    public async Task InMemoryFallback_AllowsTwelveRequestsAndRejectsThirteenth()
+    {
+        var fallback = new InMemoryAgentChatRateLimitStore();
+        var partition = "employee:outage-test";
+
+        for (var i = 0; i < 12; i++)
+        {
+            var allowed = await fallback.TryAcquireAsync(partition, CancellationToken.None);
+            Assert.True(allowed.IsAllowed);
+        }
+
+        var rejected = await fallback.TryAcquireAsync(partition, CancellationToken.None);
+        Assert.False(rejected.IsAllowed);
+        Assert.True(rejected.RetryAfterSeconds > 0);
+    }
+
+    [Fact]
     public void PartitionedLimiter_UsesAnIndependentBucketForEachEmployee()
     {
         using var limiter = PartitionedRateLimiter.Create<HttpContext, string>(
