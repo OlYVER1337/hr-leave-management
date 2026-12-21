@@ -256,7 +256,7 @@ Validation:
 - Từ 1 đến 20 message; message cuối phải có role `user`.
 - Role chỉ nhận `user` hoặc `assistant`.
 - Mỗi message có nội dung từ 1 đến 2.000 ký tự.
-- Chat giới hạn tốc độ theo employee ID: bucket tối đa 12 request, bổ sung 12 token mỗi phút. Khi vượt ngưỡng trả HTTP 429 và header `Retry-After`.
+- Chat giới hạn 12 request trong cửa sổ Redis cố định 60 giây, phân vùng theo employee ID hoặc IP fallback. Khi Redis không cấu hình, dùng in-memory limiter process-local. Khi vượt ngưỡng trả HTTP 429 cùng `Retry-After`; Redis outage fail-open.
 
 Response thông thường:
 

@@ -43,7 +43,7 @@ Các lượt chạy ngày 10/12/2026 do người dùng cung cấp:
 | Leave Service | a8e7b24013a0ea331ac8ad7965fbe3fccea0e794 | 182/182 passed |
 | Web | Node 20; lockfile fix 1740d004e06e92d818780f02d9bc524fdfdede3f | 138/138 passed, 21 files |
 
-Tổng **847/847 tests** qua bốn lượt riêng, không phải một full regression trên cùng SHA. Web TypeScript check, Vite production build và npm audit (exit code 0) đều thành công. SHA chính xác của checkout Web khi test không được ghi lại; console output chưa được lưu thành TRX/log trong repository.
+Các số liệu trên là bằng chứng của các bản trước đó, không thay thế việc chạy regression trên checkout hiện tại. Tài liệu bàn giao này cần ghi lại Agent/HR/Leave/Web pass/fail, SHA, command, ngày chạy và TRX trước khi chốt nghiệm thu.
 
 Chi tiết và giới hạn bằng chứng tại [Demo và acceptance](testing/demo-and-acceptance.md). Benchmark lịch sử tại [benchmark results](testing/dynamic-authorization-benchmark-results.md).
 
@@ -61,9 +61,9 @@ Người dùng đã xác nhận các luồng Employee xem số dư/tạo đơn, 
 ## 5. Ranh giới kiến trúc cần giữ
 
 - HR Service sở hữu HR_DB; Leave Service sở hữu Leave_DB. Leave gọi HR qua HTTP để lấy dữ liệu HR authoritative; không truy cập trực tiếp HR_DB.
-- Redis là cache best-effort; SQL Server là nguồn dữ liệu nghiệp vụ.
+- Redis là cache best-effort cho HR catalog và backing store cho chat rate limit; SQL Server là nguồn dữ liệu nghiệp vụ.
 - Dynamic RBAC dùng permission và scope Self/Team/All. Backend là lớp enforcement cuối; menu/route guard frontend không thay thế kiểm tra API.
-- Agent có 17 MCP tools (13 read-only, 4 proposal). HR xác minh Agent session/grants; Agent JWT dùng aud=agent, token_use=agent.
+- Agent có 18 MCP tools (14 read-only, 4 proposal). HR xác minh Agent session/grants; Agent JWT dùng aud=agent, token_use=agent.
 - Các thao tác Agent ghi tạo PendingAgentAction; chỉ nút xác nhận trên thẻ mới thực thi. Không thực thi chỉ dựa trên nội dung chat.
 - Leave Service tiếp tục xác minh policy, ngày làm việc, balance, overlap và quyền tại thời điểm ghi.
 
@@ -73,7 +73,7 @@ Người dùng đã xác nhận các luồng Employee xem số dư/tạo đơn, 
 - Chưa có CRUD tổng quát cho Role/Permission catalog hoặc Department data scope.
 - Chưa có worker bulk reconciliation số dư.
 - Access JWT đã phát không bị thu hồi tức thời; có hiệu lực đến expiry.
-- Agent rate limiter là process-local, chưa phải quota chia sẻ giữa nhiều replica.
+- Agent chat rate limiter dùng Redis khi có connection string; Redis không khả dụng thì fail-open. Khi Redis chưa cấu hình, fallback in-memory chỉ nằm trong từng process.
 - Chưa có backend export/notification delivery.
 
 Các giới hạn này không phủ nhận kết quả E2E local; chỉ cần xử lý khi yêu cầu triển khai hoặc nghiệp vụ tương ứng phát sinh.
