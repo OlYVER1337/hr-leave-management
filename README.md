@@ -17,7 +17,7 @@ Hệ thống quản lý nhân sự và nghỉ phép, gồm ba backend .NET 10 (H
 | Leave Service | Đơn nghỉ, số dư, phân bổ theo năm và lịch sử |
 | Agent Service | Gemini + MCP Stateless; tra cứu và chuẩn bị đề xuất thao tác có xác nhận |
 | HR_DB / Leave_DB | Hai database SQL Server do HR và Leave sở hữu độc lập |
-| Redis | Cache catalog; không phải nguồn dữ liệu nghiệp vụ |
+| Redis | Cache catalog và distributed chat rate limit; không phải nguồn dữ liệu nghiệp vụ |
 
 HR quản lý permission và data scope. Các scope đang dùng là Self, Team, All. Agent dùng quyền hiện hành từ HR; thao tác ghi chỉ thực hiện sau khi người dùng bấm xác nhận trên thẻ đề xuất.
 

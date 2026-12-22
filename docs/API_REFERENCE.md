@@ -256,7 +256,7 @@ Validation:
 - Từ 1 đến 20 message; message cuối phải có role `user`.
 - Role chỉ nhận `user` hoặc `assistant`.
 - Mỗi message có nội dung từ 1 đến 2.000 ký tự.
-- Chat giới hạn tốc độ theo employee ID: bucket tối đa 12 request, bổ sung 12 token mỗi phút. Khi vượt ngưỡng trả HTTP 429 và header `Retry-After`.
+- Chat giới hạn 12 request trong cửa sổ Redis cố định 60 giây, phân vùng theo employee ID hoặc IP fallback. Khi Redis lỗi hoặc chưa cấu hình, dùng in-memory limiter process-local thay vì mở traffic hoàn toàn. Khi vượt ngưỡng trả HTTP 429 cùng `Retry-After`.
 
 Response thông thường:
 
@@ -280,7 +280,7 @@ Response cần xác nhận thao tác:
       }
     }
 
-MCP công bố **17 tool** gồm **13 tool chỉ đọc** và **4 tool đề xuất**: `propose_create_leave_request`, `propose_cancel_leave_request`, `propose_approve_latest_leave_request`, `propose_leave_decision`. Bốn tool đề xuất ánh xạ vào ba `actionType`: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION` (duyệt đơn mới nhất và duyệt/từ chối đơn cụ thể cùng dùng `LEAVE_DECISION`). Danh mục kỹ thuật và giới hạn từng tool được duy trì tại [Agent design](architecture/AGENT_DESIGN.md). Web chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; tin nhắn chat không phải xác nhận.
+MCP công bố **18 tool** gồm **14 tool chỉ đọc** và **4 tool đề xuất**: `propose_create_leave_request`, `propose_cancel_leave_request`, `propose_approve_latest_leave_request`, `propose_leave_decision`. Bốn tool đề xuất ánh xạ vào ba `actionType`: `LEAVE_CREATE`, `LEAVE_CANCEL`, `LEAVE_DECISION` (duyệt đơn mới nhất và duyệt/từ chối đơn cụ thể cùng dùng `LEAVE_DECISION`). Danh mục kỹ thuật và giới hạn từng tool được duy trì tại [Agent design](architecture/AGENT_DESIGN.md). Web chỉ gọi HR confirm khi người dùng bấm nút trên thẻ; tin nhắn chat không phải xác nhận.
 
 ### Execute
 

@@ -1,4 +1,5 @@
 using System.Reflection;
+using HrService.Api.Authorization;
 using HrService.Api.Controllers;
 using HrService.Application.Dtos;
 using HrService.Application.Services;
@@ -41,7 +42,10 @@ public sealed class PermissionMigrationTests
         var method = controllerType.GetMethod(actionName);
         Assert.NotNull(method);
 
-        var authorization = method!.GetCustomAttributes<AuthorizeAttribute>(inherit: true).ToArray();
+        var authorization = method!
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .ToArray();
         Assert.Contains(authorization, attribute => attribute.Policy == $"permission:{expectedPermission}");
         Assert.DoesNotContain(authorization, attribute => !string.IsNullOrWhiteSpace(attribute.Roles));
     }
@@ -63,8 +67,8 @@ public sealed class PermissionMigrationTests
     public void EmployeeLookupEndpoints_UseEmployeeReadPermissionPolicies()
     {
         var lookup = typeof(EmployeeLookupController);
-        AssertPolicy(lookup, nameof(EmployeeLookupController.GetById), "permission:employees.read");
-        AssertPolicy(lookup, nameof(EmployeeLookupController.GetBatch), "permission:employees.read");
+        AssertPolicy(lookup, nameof(EmployeeLookupController.GetById), AgentPolicies.AccessibleEmployeesRead);
+        AssertPolicy(lookup, nameof(EmployeeLookupController.GetBatch), AgentPolicies.AccessibleEmployeesRead);
 
         // Direct report listing uses EmployeesController.GetAll with directReportsOnly.
         Assert.Null(lookup.GetMethod("GetTeam"));
@@ -93,9 +97,12 @@ public sealed class PermissionMigrationTests
         foreach (var controllerType in controllerTypes)
         {
             var attributes = controllerType
-                .GetCustomAttributes<AuthorizeAttribute>(inherit: true)
+                .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+                .Cast<AuthorizeAttribute>()
                 .Concat(controllerType.GetMethods()
-                    .SelectMany(method => method.GetCustomAttributes<AuthorizeAttribute>(inherit: true)));
+                    .SelectMany(method => method
+                        .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+                        .Cast<AuthorizeAttribute>()));
             Assert.DoesNotContain(attributes, attribute => attribute.Roles?.Split(',')
                 .Any(role => role.Trim().Equals("HR", StringComparison.OrdinalIgnoreCase)) == true);
         }
@@ -106,7 +113,7 @@ public sealed class PermissionMigrationTests
         var method = controller.GetMethod(action);
         Assert.NotNull(method);
         Assert.Contains(
-            method!.GetCustomAttributes<AuthorizeAttribute>(inherit: true),
+            method!.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true).Cast<AuthorizeAttribute>(),
             attribute => attribute.Policy == expectedPolicy && attribute.Roles is null);
     }
 }

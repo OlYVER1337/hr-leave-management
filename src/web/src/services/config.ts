@@ -5,3 +5,4 @@ export const AGENT_API_BASE_URL = import.meta.env.VITE_AGENT_API_BASE_URL || '/a
 
 export const TOKEN_STORAGE_KEY = 'hr_leave_access_token';
 export const USER_STORAGE_KEY = 'hr_leave_user';
+export const AGENT_CHAT_TRANSCRIPT_STORAGE_KEY = 'hr_agent_chat_transcript_v1';

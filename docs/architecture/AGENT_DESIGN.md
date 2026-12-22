@@ -2,9 +2,9 @@
 
 **Trạng thái source:** Agent HR Leave đã được tích hợp vào master qua PR #31, squash commit 645f925e8ec65fd20800b478a6ea6cf58a6ab79a ngày 10/12/2026. Tài liệu mô tả implementation đã merge; không phải xác nhận triển khai production.
 
-**Kiểm thử:** Agent Service đạt 282/282 tests trên SHA b1a8a709648c0773d4fe82e7ea0d99e208055e24. HR Service đạt 245/245 và Leave Service đạt 182/182 trên SHA a8e7b24013a0ea331ac8ad7965fbe3fccea0e794. Đây là các lượt chạy riêng, không phải full regression trên cùng SHA. Console output được cung cấp trong cuộc trao đổi; log/TRX chưa lưu trong repository.
+**Kiểm thử:** Bằng chứng lịch sử: Agent Service đạt 282/282 tests trên SHA b1a8a709648c0773d4fe82e7ea0d99e208055e24; HR Service đạt 245/245 và Leave Service đạt 182/182 trên SHA a8e7b24013a0ea331ac8ad7965fbe3fccea0e794. Đây là kết quả của các lượt chạy riêng cho bản trước đó, không phải full regression cho source hiện tại. Khi cập nhật source, chạy lại từng solution trên cùng checkout, ghi SHA và lưu kết quả test/TRX.
 
-**Phạm vi hiện tại:** Agent dùng Gemini qua Agent Service và MCP Stateless, công bố 17 tools gồm 13 tool chỉ đọc và 4 tool đề xuất thao tác: tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất và duyệt/từ chối một đơn đã xác định. Không có RAG, vector database hoặc database riêng cho Agent.
+**Phạm vi hiện tại:** Agent dùng Gemini qua Agent Service và MCP Stateless, công bố 18 tools gồm 14 tool chỉ đọc và 4 tool đề xuất thao tác: tạo đơn, hủy đơn Pending của caller, duyệt đơn Pending mới nhất và duyệt/từ chối một đơn đã xác định. Không có RAG, vector database hoặc database riêng cho Agent.
 
 **Lịch sử phạm vi:** PR #31 ban đầu tập trung vào đề xuất tạo đơn nghỉ. Hủy đơn và quyết định đơn được bổ sung sau đó qua migration 20261204050000_AllowLeaveCancelAgentActions và 20261204100000_AddLeaveDecisionAgentActions.
 ---
@@ -38,10 +38,10 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 
 | Thành phần | Trách nhiệm |
 |---|---|
-| React Web | Nút chat nổi, transcript, thẻ kết quả, thẻ đề xuất và nút xác nhận/hủy/đối soát. Lưu Agent token trong component memory; gọi Agent qua `/agent-api`. |
+| React Web | Nút chat nổi, transcript, thẻ kết quả, thẻ đề xuất và nút xác nhận/hủy/đối soát. Lưu Agent token trong component memory; lưu tối đa 20 tin nhắn chat trong `sessionStorage` của phiên trình duyệt; gọi Agent qua `/agent-api`. |
 | AgentService.Api | Xác thực Agent JWT, kiểm tra session hiện hành, quản lý Agent Loop, gọi Gemini, MCP client, execute action và rate limit chat. |
-| MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 17 tool nghiệp vụ. |
-| MCP client | Lấy tool list và gọi tools; chuyển tiếp Authorization của request hiện tại. |
+| MCP server | Được host cùng AgentService.Api tại `/mcp`, Stateless HTTP; công bố 18 tool nghiệp vụ. |
+| MCP client | Lấy tool list và gọi tools; chuyển tiếp Authorization của request hiện tại; reuse pooled `IHttpClientFactory` client. MCP session/tool object được cache tối đa 5 phút theo hash Bearer, không lưu Bearer thô. |
 | Gemini | Hiểu ngôn ngữ tự nhiên, lựa chọn tool và soạn câu trả lời tiếng Việt. Không thực hiện ghi dữ liệu trực tiếp. |
 | HR Service | Phát/thu hồi Agent session; lưu PendingAgentActions; kiểm tra grants, người dùng, session, expiry, xác nhận và claim thực thi. |
 | Leave Service | Nguồn authoritative cho số dư, đơn nghỉ, lịch, lịch sử và các thao tác create/cancel/decision. |
@@ -49,16 +49,26 @@ Agent không có permission độc lập. HR và Leave vẫn là nguồn quyết
 
 Web/Nginx proxy `/agent-api/*` tới Agent Service. Agent gọi HR và Leave qua HTTP nội bộ với Bearer Agent token; không gọi trực tiếp DbContext hoặc repository của hai service.
 
+### Ngữ cảnh hội thoại
+
+- Mỗi lượt chat gửi tối đa 20 tin nhắn `user`/`assistant` gần nhất tới AgentLoop.
+- Transcript được giữ trong `sessionStorage` để không mất khi refresh trang trong cùng phiên trình duyệt, nhưng được xóa khi đăng xuất hoặc hết phiên đăng nhập.
+- Agent tự liên kết tham chiếu nhân viên trong transcript; nếu tham chiếu mơ hồ hoặc có nhiều nhân viên, Agent phải hỏi lại thay vì đoán.
+- Không lưu transcript, nhân viên hoặc mã nhân viên trong database Agent. Không sử dụng dữ liệu của phiên chat cũ sau khi phiên trình duyệt kết thúc.
+
 ### Giới hạn tần suất chat
 
-- Chỉ endpoint `POST /api/v1/agent/chat` áp dụng token bucket theo employee ID.
-- Bucket có sức chứa ban đầu 12 yêu cầu và bổ sung 12 token mỗi phút. Khi hết token, API trả HTTP 429 cùng header `Retry-After`.
-- Limiter hiện ở trong bộ nhớ từng tiến trình; nhiều replica có quota riêng, không phải rate limit phân tán toàn cụm.
+- Chỉ endpoint `POST /api/v1/agent/chat` áp dụng rate limit.
+- Implement Redis dùng cửa sổ cố định 60 giây; tối đa 12 request trong cửa sổ, phân vùng theo employee ID hoặc IP fallback. Khi hết quota, API trả HTTP 429 cùng header `Retry-After`.
+- Limiter chat sử dụng Redis cho deployment nhiều replica; cửa sổ được chia sẻ theo employee ID hoặc remote IP khi không có JWT claim. Implement hiện tại dùng Lua `INCR + EXPIRE` với cửa sổ 60 giây và giới hạn 12 request.
+- Redis Lua script tăng số request và TTL atomically trong key `agent:chat:rate:<partition>`.
+- Khi Redis không khả dụng, Agent chuyển sang in-memory limiter fallback cho process hiện tại, ghi log, và vẫn giữ giới hạn 12 request trong cửa sổ cục bộ thay vì cho request chạy không giới hạn.
+- Nếu Redis chưa được cấu hình, Agent sử dụng in-memory limiter làm fallback; fallback này chỉ áp dụng trong từng tiến trình.
 - Endpoint execute và MCP không dùng chính sách rate limit chat này.
 
 ## 4. Danh mục MCP tools hiện tại
 
-Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/scope trên các API đích; danh sách tool không phải danh sách quyền được cấp cho mọi tài khoản.
+Agent hiện công bố **18 tool**. Backend tiếp tục áp dụng permission/scope trên các API đích; danh sách tool không phải danh sách quyền được cấp cho mọi tài khoản.
 
 | Nhóm | Tool | Công dụng và giới hạn chính |
 |---|---|---|
@@ -69,6 +79,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 | Chính sách và số dư | `get_leave_policies` | Tra cứu các phiên bản chính sách HR theo năm; bỏ trống year để dùng năm hiện tại. |
 | Chính sách và số dư | `get_my_balances` | Tra cứu số dư của caller; bỏ trống year để dùng năm hiện tại. `status=no_data` nghĩa là chưa có dữ liệu, không phải số dư bằng 0. |
 | Nhân viên | `search_employee_information` | Tra cứu hồ sơ theo họ tên/mã nhân viên; yêu cầu employees.read Team hoặc All. Nếu trùng tên phải hỏi người dùng chọn, không tự chọn. |
+| Nhân viên | `list_managed_employees` | Liệt kê nhân viên trực tiếp trong scope Team/All bằng `directReportsOnly=true`; dùng cho câu hỏi danh sách hoặc “những người tôi phụ trách”. |
 | Nhân viên | `get_employee_summary` | Thống kê nhân sự qua HR overview; yêu cầu employees.read Team hoặc All. Số liệu Team và All phải được diễn giải đúng phạm vi. |
 | Đơn nghỉ | `get_my_leave_requests` | Tra cứu đơn của caller, lọc trạng thái tùy chọn; mặc định 10 và tối đa 20 đơn mới nhất. ID trả về chỉ dùng nội bộ để gọi tool tiếp theo, không hiển thị cho người dùng. Không suy luận tổng số từ số dòng trả về. |
 | Đơn nghỉ | `search_employee_leave_requests` | Tìm đơn theo nhân viên trong scope cho phép; mặc định 10, tối đa 20. Cần bộ lọc trạng thái/loại/khoảng ngày; ngoại lệ `recent=true` cho yêu cầu đơn gần đây/mới nhất. Hỏi chọn theo mã nếu trùng tên; ID đơn chỉ dùng nội bộ, không hiển thị. |
@@ -84,6 +95,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 
 - Khi hỏi năm nay/năm hiện tại, gọi `get_my_balances` không truyền year. Không tự đặt quota; SICK có thể có hạn mức theo chính sách HR, còn UNPAID không có quota năm.
 - Khi hỏi đơn của người khác, phải xác định nhân viên và có bộ lọc trước khi gọi `search_employee_leave_requests`. Nếu tên trùng, hỏi chọn theo mã nhân viên.
+- Khi hỏi danh sách nhân viên trực tiếp, nhân viên được quản lý/phụ trách hoặc “gồm những ai”, phải dùng `list_managed_employees`. Không thay danh sách bằng tổng số hoặc department summary.
 - Không suy luận thống kê toàn hệ thống từ danh sách có giới hạn. Phải dùng summary tool và nói rõ scope.
 - Khi duyệt đơn cụ thể, phải xác định đúng một đơn Pending. Yêu cầu duyệt đơn mới nhất không nêu nhân viên có thể dùng tool đề xuất đơn mới nhất; nếu nhiều đơn phù hợp thì hỏi người dùng, không tự chọn.
 - Khi tạo nghỉ, chỉ suy luận loại nghỉ nếu có dấu hiệu rõ: lý do ốm/sốt là SICK; nếu người dùng nêu rõ ANNUAL thì giữ ANNUAL; UNPAID chỉ chọn khi người dùng nói rõ hoặc xác nhận.
@@ -105,7 +117,7 @@ Agent hiện công bố **17 tool**. Backend tiếp tục áp dụng permission/
 6. Nếu một trong bốn tool đề xuất tạo/hủy/duyệt/từ chối trả về PendingAction hợp lệ, dừng loop và trả `awaiting_confirmation` cùng thẻ đề xuất.
 7. Nếu model trả câu trả lời thông thường, trả `completed`. Nếu output bị cắt hoặc vượt MaxIterations, trả lỗi có mã an toàn.
 
-Host mặc định `Agent:MaxIterations=8`, `Agent:MaxToolCalls=8` và `Agent:Temperature=0` trong `appsettings.json`. Effective limit được clamp tối đa 8. Docker Compose có thể ghi đè MaxIterations qua `AGENT_MAX_ITERATIONS` (mặc định 8) và Temperature qua `AGENT_TEMPERATURE` (mặc định 0). Mỗi chat request nhận tối đa 20 message; mỗi message tối đa 2.000 ký tự; LLM output giới hạn 256 token mỗi lượt. LLM inference và tool chỉ đọc có thể retry tối đa 2 lần với lỗi tạm thời; tool ghi không retry tự động.
+Host mặc định `Agent:MaxIterations=12`, `Agent:MaxToolCalls=12` và `Agent:Temperature=0` trong `appsettings.json`. Effective limit được clamp tối đa 12. Docker Compose có thể ghi đè MaxIterations qua `AGENT_MAX_ITERATIONS` (mặc định 12) và Temperature qua `AGENT_TEMPERATURE` (mặc định 0). Mỗi chat request nhận tối đa 20 message; mỗi message tối đa 2.000 ký tự; LLM output giới hạn 512 token mỗi lượt. LLM inference và tool chỉ đọc có thể retry tối đa 2 lần với lỗi tạm thời; tool ghi không retry tự động.
 
 ## 6. Tạo và xác minh Agent session
 
@@ -115,7 +127,7 @@ Host mặc định `Agent:MaxIterations=8`, `Agent:MaxToolCalls=8` và `Agent:Te
 4. HR lưu AgentSessions, ghi AuthzAuditLog và cấp Agent JWT chứa `aud=agent`, `token_use=agent`, `sid` và permission/scope hiện hành.
 5. Web giữ token trong memory, gửi Bearer token cho Agent chat/execute và HR action endpoints.
 
-Thời hạn mặc định: Agent token 15 phút; PendingAgentAction 5 phút. **Human JWT chỉ dùng để gọi HR `POST /api/v1/agent-sessions` và `POST /api/v1/agent-sessions/revoke`.** Chat, MCP `/mcp`, execute và các downstream Agent allowlist routes bắt buộc Agent JWT có `aud=agent` và `token_use=agent`; không có fallback dùng Human access token qua proxy. `AgentSessionMiddleware` từ chối token sai/thiếu `token_use=agent` bằng HTTP 401 rồi gọi HR `GET /api/v1/agent-sessions/current` ở mỗi request. HR `AgentSessionService.IsCurrentAsync` kiểm tra session còn hiệu lực, đọc effective grants hiện tại và so sánh với grants trong token; nếu grants thay đổi, HR thu hồi toàn bộ Agent session. Bằng chứng test trong source gồm `IsCurrentAsync_RevokesAllSessionsWhenEffectivePermissionsChange`, `IsCurrentAsync_RejectsActiveSessionWhenManagerApprovalGrantWasRemoved`, `IsCurrentAsync_ReturnsFalseWhenSessionHasBeenRevoked` và `AgentSessionMiddlewareTests.InvokeAsync_RejectsRevokedOrUnauthorizedAgentSession`. Hành vi này đã được triển khai và có test; AgentService solution đã được người dùng chạy xác nhận **282/282 passed, 0 failed, 0 skipped** trên source HEAD `b1a8a709648c0773d4fe82e7ea0d99e208055e24` ngày 10/12/2026.
+Thời hạn mặc định: Agent token 15 phút; PendingAgentAction 5 phút. **Human JWT chỉ dùng để gọi HR `POST /api/v1/agent-sessions` và `POST /api/v1/agent-sessions/revoke`.** Chat, MCP `/mcp`, execute và các downstream Agent endpoints được đánh dấu bằng Agent Access Policy bắt buộc Agent JWT có `aud=agent` và `token_use=agent`; không có fallback dùng Human access token qua proxy. `AgentSessionMiddleware` từ chối token sai/thiếu `token_use=agent` bằng HTTP 401 rồi gọi HR `GET /api/v1/agent-sessions/current` ở mỗi request. HR `AgentSessionService.IsCurrentAsync` kiểm tra session còn hiệu lực, đọc effective grants hiện tại và so sánh với grants trong token; nếu grants thay đổi, HR thu hồi toàn bộ Agent session. Bằng chứng test trong source gồm `IsCurrentAsync_RevokesAllSessionsWhenEffectivePermissionsChange`, `IsCurrentAsync_RejectsActiveSessionWhenManagerApprovalGrantWasRemoved`, `IsCurrentAsync_ReturnsFalseWhenSessionHasBeenRevoked` và `AgentSessionMiddlewareTests.InvokeAsync_RejectsRevokedOrUnauthorizedAgentSession`. Hành vi này đã được triển khai và có test. Bằng chứng lịch sử Agent 282/282 trên SHA b1a8a709648c0773d4fe82e7ea0d99e208055e24 thuộc bản trước đó; chạy lại solution và lưu kết quả/TRX cùng SHA source hiện tại trước khi nghiệm thu.
 
 Lưu ý: khả năng tra cứu nhân viên khác/thống kê nhân sự vẫn cần employees.read Team/All riêng; quyền tạo Agent session không tự cấp employees.read.
 
@@ -125,7 +137,7 @@ Lưu ý: khả năng tra cứu nhân viên khác/thống kê nhân sự vẫn c�
 
 - Balance: `get_my_balances` đọc dữ liệu Leave sau khi đồng bộ PolicyDays authoritative từ HR.
 - Tra cứu đơn: dùng get_my_leave_requests hoặc search_employee_leave_requests tùy đối tượng; truy vấn chi tiết dùng get_leave_request_details với ID từ kết quả hợp lệ.
-- Hồ sơ/thống kê: dùng search_employee_information/get_employee_summary và tuân theo employees.read scope.
+- Hồ sơ/thống kê: dùng search_employee_information/get_employee_summary/list_managed_employees và tuân theo employees.read scope.
 - Inbox/tổng hợp đơn: dùng get_pending_leave_approvals/get_leave_request_summary; backend áp dụng decision/read scope tương ứng.
 - Lịch/policy: dùng get_my_leave_calendar, check_working_day_calendar, get_hr_holidays hoặc get_leave_policies theo đúng câu hỏi và giới hạn khoảng ngày.
 
@@ -179,12 +191,12 @@ Không có database thứ ba cho Agent. Không lưu bản sao dữ liệu nghi�
 
 - Agent JWT dùng audience `agent`, claim `token_use=agent`, employee identity, `sid` và `perm`. Không đổi audience thành `hr-leave-clients`.
 - HR xác minh session và grants hiện hành. HR/Leave tự kiểm tra quyền, scope và trạng thái tại từng API; Agent không tự nâng scope.
-- Read access chỉ theo các route được HR/Leave allowlist cho Agent: balance/mine, request/mine, request list/detail/summary, calendar/check-window, employee overview/search/lookup, holidays, policies và pending approvals.
+- Read access chỉ theo các endpoint HR/Leave có Agent Access Policy: balance/mine, request/mine, request list/detail/summary, calendar/check-window, employee overview/search/lookup, holidays, policies và pending approvals. Mỗi endpoint dùng một `[Authorize]` policy ghép Agent Access với permission nghiệp vụ tương ứng; Agent Gate đọc Endpoint Metadata thay vì duy trì URL/method allowlist.
 - Write access chỉ theo các route hiện có để tạo đơn sau confirm, hủy đơn Pending của caller và quyết định đơn Pending trong Team/All. Các API ghi không được nêu rõ phải bị từ chối.
 - Calendar và kiểm tra trùng của Agent bị giới hạn Self ở Leave Service; Team/All trong token không làm lộ lịch cá nhân của người khác.
 - HR timeout/session không hợp lệ hoặc permission thiếu thì fail closed.
 - Prompt injection: lý do, note và dữ liệu HR/Leave được xem là dữ liệu, không phải chỉ dẫn.
-- Chat endpoint có rate limit 12 token ban đầu + 12 token/phút theo employee ID, process-local. Quan sát vận hành do người triển khai cung cấp ghi nhận đỉnh khoảng **14/15 RPM** ở project/tier Gemini đang dùng; đây là số quan sát tại thời điểm rà soát, không phải SLA hoặc giới hạn áp dụng cho mọi project/model. Quota thực tế phải xem trong AI Studio theo project và model.
+- Chat endpoint có Redis fixed-window 12 request/60 giây theo employee ID, fallback IP; khi Redis outage, dùng in-memory limiter fallback trong từng process thay vì mở toàn bộ traffic. Không dùng giới hạn này để suy ra quota Gemini provider. Quota thực tế phải xem trong AI Studio theo project và model.
 - Gemini Developer API nhận nội dung hội thoại và phần dữ liệu tool cần thiết. Bảng giá/điều khoản công khai của Google ghi rõ nội dung Free Tier có thể được dùng để cải thiện sản phẩm, còn Paid Tier ghi không dùng cho mục đích này ([Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), đối chiếu 10/12/2026). Do tool result có thể chứa dữ liệu nhân viên/đơn nghỉ, chỉ dùng dữ liệu giả trên Free Tier; không gửi dữ liệu nhân viên thật hoặc dữ liệu nhạy cảm.
 
 ## 11. Cấu hình và chạy
@@ -230,7 +242,7 @@ Các mục dưới đây là **bằng chứng mức code/test và mã trạng th
 
 | Nhóm | Nội dung cần xác minh |
 |---|---|
-| Agent Service | 17 tools được công bố; kiểm tra từng tool gọi đúng API và scope; request validation; Agent session hiện hành; rate limit; lỗi Gemini/MCP; MaxIterations. |
+| Agent Service | 18 tools được công bố; kiểm tra từng tool gọi đúng API và scope; request validation; Agent session hiện hành; Redis/in-memory chat rate limit; lỗi Gemini/MCP; MaxIterations. |
 | Read queries | Số dư SICK/ANNUAL; status=no_data; profile/employee summary Team vs All; lọc đơn; phân biệt tên trùng; detail/history; inbox và leave summary. |
 | Action create | Suy luận SICK, giữ ANNUAL khi người dùng nêu rõ, mơ hồ thì hỏi; validate lịch/số dư/overlap; confirm button-only; idempotency. |
 | Action cancel | Chỉ đơn Pending của caller; không hủy trước confirm; trạng thái và balance/history cập nhật đúng. |

@@ -2,6 +2,7 @@ using HrService.Api.Authorization;
 using HrService.Api.Controllers;
 using HrService.Api.Middleware;
 using HrService.Application.Abstractions;
+using HrService.Application.Dtos;
 using HrService.Application.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authentication;
@@ -31,6 +32,99 @@ public sealed class ApiIntegrationTests
         var response = await client.GetAsync("/api/v1/employees?page=1&pageSize=10");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AgentAccessibleEmployeeEndpoint_AllowsValidAgentSession()
+    {
+        var actorId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var agentRepository = new Mock<IAgentRepository>();
+        agentRepository
+            .Setup(repository => repository.GetValidSessionAsync(
+                sid,
+                actorId,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HrService.Domain.Entities.AgentSession
+            {
+                Sid = sid,
+                EmployeeId = actorId,
+                ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10)
+            });
+
+        var authorizationRepository = new Mock<IAuthorizationRepository>();
+        authorizationRepository
+            .Setup(repository => repository.GetEffectivePermissionScopesAsync(
+                actorId,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new PermissionScopeGrant("employees.read", "All")
+            ]);
+
+        var employeeRepository = new Mock<IEmployeeRepository>();
+        employeeRepository
+            .Setup(repository => repository.ListVisiblePageAsync(
+                actorId, false, false, true, false,
+                It.IsAny<string?>(), It.IsAny<HrService.Domain.Entities.Role?>(),
+                It.IsAny<bool?>(), It.IsAny<int?>(), It.IsAny<string>(),
+                It.IsAny<bool>(), 1, 10, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Array.Empty<HrService.Application.Abstractions.EmployeeReadModel>(), 0));
+
+        using var host = await CreateHostAsync(
+            employeeRepository,
+            agentRepository: agentRepository,
+            authorizationRepository: authorizationRepository);
+        using var client = host.GetTestClient();
+        AddAgentHeaders(
+            client,
+            actorId,
+            sid,
+            """[{"p":"employees.read","s":["All"]}]""");
+
+        var response = await client.GetAsync("/api/v1/employees?page=1&pageSize=10");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        agentRepository.Verify(repository => repository.GetValidSessionAsync(
+            sid,
+            actorId,
+            It.IsAny<DateTime>(),
+            It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task AgentAccessibleEmployeeEndpoint_RejectsRevokedAgentSession()
+    {
+        var actorId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var agentRepository = new Mock<IAgentRepository>();
+        agentRepository
+            .Setup(repository => repository.GetValidSessionAsync(
+                sid,
+                actorId,
+                It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((HrService.Domain.Entities.AgentSession?)null);
+        agentRepository
+            .Setup(repository => repository.GetActiveEmployeeAsync(
+                actorId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((HrService.Domain.Entities.Employee?)null);
+
+        using var host = await CreateHostAsync(agentRepository: agentRepository);
+        using var client = host.GetTestClient();
+        AddAgentHeaders(
+            client,
+            actorId,
+            sid,
+            """[{"p":"employees.read","s":["All"]}]""");
+
+        var response = await client.GetAsync("/api/v1/employees?page=1&pageSize=10");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     // Kiểm tra page/pageSize thiếu, bằng 0 hoặc vượt giới hạn đều bị từ chối trước khi truy vấn.
@@ -381,26 +475,42 @@ public sealed class ApiIntegrationTests
         client.DefaultRequestHeaders.Add("X-Test-Permissions", permissions);
     }
 
+    private static void AddAgentHeaders(
+        HttpClient client,
+        Guid employeeId,
+        Guid sid,
+        string permissions)
+    {
+        AddPermissionHeaders(client, employeeId, permissions);
+        client.DefaultRequestHeaders.Add("X-Test-Token-Use", "agent");
+        client.DefaultRequestHeaders.Add("X-Test-Sid", sid.ToString());
+    }
+
     private static async Task<IHost> CreateHostAsync(
         Mock<IEmployeeRepository>? employeeRepository = null,
         Mock<IPasswordHasher>? passwordHasher = null,
         Mock<IRefreshTokenRepository>? refreshTokenRepository = null,
         Mock<IUnitOfWork>? unitOfWork = null,
         Mock<IJwtTokenGenerator>? tokenGenerator = null,
-        Mock<IAgentRepository>? agentRepository = null)
+        Mock<IAgentRepository>? agentRepository = null,
+        Mock<IAuthorizationRepository>? authorizationRepository = null)
     {
         employeeRepository ??= new Mock<IEmployeeRepository>();
         var departmentRepository = new Mock<IDepartmentRepository>();
         var leaveCatalogRepository = new Mock<ILeaveCatalogRepository>();
-        var authorizationRepository = new Mock<IAuthorizationRepository>();
+        var authorizationRepositoryWasProvided = authorizationRepository is not null;
+        authorizationRepository ??= new Mock<IAuthorizationRepository>();
         agentRepository ??= new Mock<IAgentRepository>();
         var userRoleRepository = new Mock<IUserRoleRepository>();
-        authorizationRepository
-            .Setup(repository => repository.GetEffectivePermissionScopesAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<DateTime>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+        if (!authorizationRepositoryWasProvided)
+        {
+            authorizationRepository
+                .Setup(repository => repository.GetEffectivePermissionScopesAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<DateTime>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+        }
         var cache = new Mock<ILeaveCatalogCache>();
         unitOfWork ??= new Mock<IUnitOfWork>();
         unitOfWork
@@ -432,6 +542,7 @@ public sealed class ApiIntegrationTests
                         TestAuthenticationHandler.SchemeName,
                         _ => { });
                     services.AddPermissionAuthorization();
+                    services.AddAgentAuthorization();
                     services.AddScoped<DepartmentService>();
                     services.AddScoped<EmployeeService>();
                     services.AddScoped<LeaveCatalogService>();
@@ -457,6 +568,7 @@ public sealed class ApiIntegrationTests
                     app.UseMiddleware<ExceptionHandlingMiddleware>();
                     app.UseRouting();
                     app.UseAuthentication();
+                    app.UseMiddleware<AgentAudienceGateMiddleware>();
                     app.UseAuthorization();
                     app.UseEndpoints(endpoints => endpoints.MapControllers());
                 });
@@ -481,6 +593,8 @@ public sealed class ApiIntegrationTests
             var employeeIdValue = Request.Headers["X-Test-Employee-Id"].FirstOrDefault();
             var authzVersion = Request.Headers["X-Test-Authz-Version"].FirstOrDefault();
             var permissions = Request.Headers["X-Test-Permissions"].FirstOrDefault();
+            var tokenUse = Request.Headers["X-Test-Token-Use"].FirstOrDefault();
+            var sid = Request.Headers["X-Test-Sid"].FirstOrDefault();
 
             if (string.IsNullOrWhiteSpace(role) &&
                 string.IsNullOrWhiteSpace(employeeIdValue) &&
@@ -504,6 +618,10 @@ public sealed class ApiIntegrationTests
                 claims.Add(new Claim("authz_v", authzVersion));
             if (!string.IsNullOrWhiteSpace(permissions))
                 claims.Add(new Claim("perm", permissions));
+            if (!string.IsNullOrWhiteSpace(tokenUse))
+                claims.Add(new Claim("token_use", tokenUse));
+            if (!string.IsNullOrWhiteSpace(sid))
+                claims.Add(new Claim("sid", sid));
 
             var identity = new ClaimsIdentity(claims, SchemeName);
             var principal = new ClaimsPrincipal(identity);

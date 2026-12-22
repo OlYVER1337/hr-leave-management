@@ -4,9 +4,9 @@ public sealed class AgentHostOptions
 {
     public const string SectionName = "Agent";
 
-    public const int DefaultMaxIterations = 8;
-    public const int DefaultMaxToolCalls = 8;
-    public const int MaximumOrchestrationLimit = 8;
+    public const int DefaultMaxIterations = 12;
+    public const int DefaultMaxToolCalls = 12;
+    public const int MaximumOrchestrationLimit = 12;
 
     public int MaxIterations { get; init; } = DefaultMaxIterations;
 
@@ -23,4 +23,5 @@ public static class AgentHttpClients
 {
     public const string Hr = "AgentHr";
     public const string Leave = "AgentLeave";
+    public const string Mcp = "AgentMcp";
 }

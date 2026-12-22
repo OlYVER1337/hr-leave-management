@@ -18,6 +18,28 @@ x-dotnet-service: &dotnet-service
     start_period: 20s
 
 services:
+  hr-service-tests:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    profiles:
+      - test
+    working_dir: /workspace
+    volumes:
+      - ./src/hr-service:/workspace
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      HR_TEST_SQL_CONNECTION_STRING: "Server=sqlserver,1433;Database=${HR_TEST_DB_NAME:-LeaveService_Test};User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
+      HR_TEST_REDIS_CONNECTION_STRING: "redis:6379"
+    command:
+      - dotnet
+      - test
+      - HrService.slnx
+      - --logger
+      - "console;verbosity=minimal"
+
   leave-service-tests:
     image: mcr.microsoft.com/dotnet/sdk:10.0
     profiles:
@@ -126,6 +148,8 @@ services:
   agent-service:
     <<: *dotnet-service
     depends_on:
+      redis:
+        condition: service_healthy
       hr-service:
         condition: service_healthy
       leave-service:
@@ -140,7 +164,7 @@ services:
       <<: *dotnet-env
       Services__Hr: http://hr-service:8080
       Services__Leave: http://leave-service:8080
-      Agent__MaxIterations: ${AGENT_MAX_ITERATIONS:-8}
+      Agent__MaxIterations: ${AGENT_MAX_ITERATIONS:-12}
       Agent__Temperature: ${AGENT_TEMPERATURE:-0}
       Agent__McpEndpoint: http://localhost:8080/mcp
       Gemini__ApiKey: ${GEMINI_API_KEY:?GEMINI_API_KEY phải được khai báo trong file .env}

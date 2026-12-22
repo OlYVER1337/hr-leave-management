@@ -19,7 +19,7 @@ Người dùng xác nhận các luồng nghiệp vụ trên giao diện Employee
 
 ## 2. Automated test evidence
 
-Kết quả do người dùng cung cấp trong các lượt chạy riêng ngày 10/12/2026:
+Bảng dưới chỉ ghi nhận lịch sử kiểm thử cũ. Các revision/count này không được dùng làm bằng chứng cho source hiện tại:
 
 | Solution | Revision | Passed | Failed | Skipped |
 |---|---|---:|---:|---:|
@@ -28,9 +28,9 @@ Kết quả do người dùng cung cấp trong các lượt chạy riêng ngày 
 | Leave Service | a8e7b24013a0ea331ac8ad7965fbe3fccea0e794 | 182 | 0 | 0 |
 | Web | Node 20; lockfile fix 1740d004e06e92d818780f02d9bc524fdfdede3f | 138 | 0 | 0 |
 
-Tổng **847/847 tests** qua bốn lượt chạy riêng, không phải một lệnh full regression trên cùng SHA. Web chạy 21 test files; TypeScript check, Vite 6.4.5 production build và npm audit (exit code 0) đều thành công. Checkout SHA chính xác của lượt Web chưa được ghi nhận. Console output chưa được lưu thành log/TRX trong repository.
+Các count trên là bằng chứng lịch sử, không cộng thành một tổng nghiệm thu source hiện tại. Khi chạy lại, dùng một checkout/SHA cho Agent, HR, Leave và Web; lưu command, pass/fail/skipped, TRX hoặc console log và ngày chạy.
 
-Một lượt regression HR/Leave/Web cũ đạt 398/398 trên cùng SHA edd71414809d155261498836763ab44000e712e5 ngày 27/11/2026. Đây là bằng chứng lịch sử trước các PR #27, #29 và #31, không thay thế các lượt test mới hơn.
+Tổng lịch sử: **847/847 tests** qua bốn lượt chạy riêng, không phải full regression trên cùng SHA.
 
 ## 3. Demo luồng nghiệp vụ
 

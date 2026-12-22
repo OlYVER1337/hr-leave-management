@@ -6,6 +6,7 @@ using LeaveService.Api.Controllers;
 using LeaveService.Application.Abstractions;
 using LeaveService.Application.Dtos;
 using LeaveService.Application.Services;
+using LeaveService.Api.Middleware;
 using LeaveService.Domain.Entities;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -260,6 +261,64 @@ public sealed class LeavePaginationApiTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task AgentCallingAccessibleLeaveRoute_AllowsValidSession()
+    {
+        var employeeId = Guid.NewGuid();
+        var emptyRows = Array.Empty<(LeaveRequest Request, IReadOnlyList<LeaveBalance> Balances)>();
+        var repository = new Mock<ILeaveRequestRepository>();
+        repository
+            .Setup(item => item.ListByEmployeePageAsync(
+                employeeId,
+                null,
+                null,
+                null,
+                1,
+                10,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((emptyRows, 0));
+        var hrClient = new Mock<ILeaveHrClient>();
+        var sessionClient = new HttpClient(new SessionValidationHandler(HttpStatusCode.OK))
+        {
+            BaseAddress = new Uri("http://hr.test")
+        };
+
+        using var host = await CreateHostAsync(
+            repository,
+            hrClient,
+            new FixedHttpClientFactory(sessionClient));
+        using var client = host.GetTestClient();
+        AddAgentHeaders(client, employeeId);
+
+        var response = await client.GetAsync(
+            "/api/v1/leave-requests/mine?page=1&pageSize=10");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AgentCallingUnlistedLeaveRoute_IsRejectedBeforeSessionValidation()
+    {
+        var repository = new Mock<ILeaveRequestRepository>();
+        var hrClient = new Mock<ILeaveHrClient>();
+        var sessionClient = new HttpClient(new SessionValidationHandler(HttpStatusCode.OK))
+        {
+            BaseAddress = new Uri("http://hr.test")
+        };
+
+        using var host = await CreateHostAsync(
+            repository,
+            hrClient,
+            new FixedHttpClientFactory(sessionClient));
+        using var client = host.GetTestClient();
+        AddAgentHeaders(client, Guid.NewGuid());
+
+        var response = await client.GetAsync(
+            "/api/v1/leave-requests/not-an-guid/history");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private static void AddPermissionHeaders(HttpClient client, Guid employeeId)
     {
         client.DefaultRequestHeaders.Add("X-Test-Employee-Id", employeeId.ToString());
@@ -269,9 +328,16 @@ public sealed class LeavePaginationApiTests
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "test-token");
     }
 
+    private static void AddAgentHeaders(HttpClient client, Guid employeeId)
+    {
+        AddPermissionHeaders(client, employeeId);
+        client.DefaultRequestHeaders.Add("X-Test-Token-Use", "agent");
+    }
+
     private static async Task<IHost> CreateHostAsync(
         Mock<ILeaveRequestRepository> repository,
-        Mock<ILeaveHrClient> hrClient)
+        Mock<ILeaveHrClient> hrClient,
+        IHttpClientFactory? httpClientFactory = null)
     {
         var host = new HostBuilder()
             .ConfigureWebHost(webHost =>
@@ -293,16 +359,21 @@ public sealed class LeavePaginationApiTests
                             TestAuthenticationHandler.SchemeName,
                             _ => { });
                     services.AddLeavePermissionAuthorization();
+                    services.AddAgentAuthorization();
                     services.AddScoped<LeaveRequestService>();
                     services.AddScoped<LeaveBalanceService>();
                     services.AddSingleton<ILeaveRequestRepository>(repository.Object);
                     services.AddSingleton<ILeaveHrClient>(hrClient.Object);
+                    services.AddSingleton<IHttpClientFactory>(
+                        httpClientFactory ?? new FixedHttpClientFactory(
+                            new HttpClient(new SessionValidationHandler(HttpStatusCode.OK))));
                     services.AddSingleton(TimeProvider.System);
                 });
                 webHost.Configure(app =>
                 {
                     app.UseRouting();
                     app.UseAuthentication();
+                    app.UseMiddleware<AgentAudienceGateMiddleware>();
                     app.UseAuthorization();
                     app.UseEndpoints(endpoints => endpoints.MapControllers());
                 });
@@ -326,6 +397,7 @@ public sealed class LeavePaginationApiTests
             var employeeId = Request.Headers["X-Test-Employee-Id"].FirstOrDefault();
             var authzVersion = Request.Headers["X-Test-Authz-Version"].FirstOrDefault();
             var permissions = Request.Headers["X-Test-Permissions"].FirstOrDefault();
+            var tokenUse = Request.Headers["X-Test-Token-Use"].FirstOrDefault();
 
             if (string.IsNullOrWhiteSpace(employeeId) ||
                 string.IsNullOrWhiteSpace(authzVersion) ||
@@ -334,16 +406,31 @@ public sealed class LeavePaginationApiTests
                 return Task.FromResult(AuthenticateResult.NoResult());
             }
 
-            var claims = new[]
+            var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, employeeId),
                 new Claim("authz_v", authzVersion),
                 new Claim("perm", permissions)
             };
+            if (!string.IsNullOrWhiteSpace(tokenUse))
+                claims.Add(new Claim("token_use", tokenUse));
             var identity = new ClaimsIdentity(claims, SchemeName);
             var principal = new ClaimsPrincipal(identity);
             var ticket = new AuthenticationTicket(principal, SchemeName);
             return Task.FromResult(AuthenticateResult.Success(ticket));
         }
+    }
+
+    private sealed class FixedHttpClientFactory(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
+    }
+
+    private sealed class SessionValidationHandler(HttpStatusCode statusCode) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(statusCode));
     }
 }

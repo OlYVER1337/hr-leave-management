@@ -57,7 +57,19 @@ builder.Services
         options.ForwardDefaultSelector = AgentAuthenticationDefaults.SelectScheme)
     .AddJwtBearer(AgentAuthenticationDefaults.HumanScheme, options =>
         ConfigureJwt(options, jwtOptions, jwtOptions.Audience))
-    .AddJwtBearer(AgentAuthenticationDefaults.Scheme, options => ConfigureJwt(options, jwtOptions, "agent"));
+    .AddJwtBearer(AgentAuthenticationDefaults.Scheme, options =>
+    {
+        ConfigureJwt(options, jwtOptions, "agent");
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                if (context.Principal?.FindFirst("token_use")?.Value != "agent")
+                    context.Fail("Agent tokens must contain token_use=agent.");
+                return Task.CompletedTask;
+            }
+        };
+    });
 
 builder.Services.AddPermissionAuthorization();
 builder.Services.AddAgentAuthorization();
@@ -66,6 +78,8 @@ var app = builder.Build();
 
 await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync();
 
+app.UseRouting();
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
 app.UseMiddleware<AgentAudienceGateMiddleware>();

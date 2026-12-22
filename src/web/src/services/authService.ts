@@ -1,6 +1,11 @@
 import type { AuthUser, PermissionGrant, UserRole } from '../types';
 import { readPermissionGrants } from '../utils/authorization';
-import { DEMO_MODE, TOKEN_STORAGE_KEY, USER_STORAGE_KEY } from './config';
+import {
+  AGENT_CHAT_TRANSCRIPT_STORAGE_KEY,
+  DEMO_MODE,
+  TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+} from './config';
 import { getApiErrorMessage, hrApi } from './apiClient';
 import { loadDemoState } from './mockStore';
 
@@ -161,6 +166,7 @@ export function getStoredUser(): AuthUser | null {
 export function clearSession(): void {
   sessionStorage.removeItem(TOKEN_STORAGE_KEY);
   sessionStorage.removeItem(USER_STORAGE_KEY);
+  sessionStorage.removeItem(AGENT_CHAT_TRANSCRIPT_STORAGE_KEY);
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {

@@ -71,6 +71,12 @@ const agentApi = axios.create({
   timeout: 180000,
 });
 
+function createCorrelationId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+}
+
 const agentHrApi = axios.create({
   baseURL: HR_API_BASE_URL,
   timeout: 12000,
@@ -81,6 +87,7 @@ function withAgentAuthorization(agentToken: string) {
   return {
     headers: {
       Authorization: 'Bearer ' + agentToken,
+      'X-Correlation-ID': createCorrelationId(),
     },
   };
 }

@@ -1,148 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
-  Bot, CalendarDays, Check, CheckCircle2, ChevronDown, LoaderCircle, MessageCircle,
-  Send, Sparkles, X, XCircle,
+  Bot, CalendarDays, ChevronDown, LoaderCircle, MessageCircle,
+  Send, Sparkles, X,
 } from 'lucide-react';
-import {
-  cancelAgentAction, confirmAgentAction, createAgentSession, executeAgentAction,
-  sendAgentChat, type AgentChatMessage, type AgentPendingAction,
-} from '../services/agentService';
+import { useAgentChat } from '../hooks/useAgentChat';
+import { AgentActionCard } from './AgentActionCard';
 import { DEMO_MODE } from '../services/config';
 import './AgentChatWidget.css';
-
-type ActionState = 'pending' | 'processing' | 'succeeded' | 'cancelled' | 'failed' | 'unknown';
-
-type ChatEntry = {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  pendingAction?: AgentPendingAction;
-  actionState?: ActionState;
-  actionConfirmed?: boolean;
-  actionResult?: string;
-};
-
-function isSupportedPendingAction(action: AgentPendingAction): boolean {
-  if (action.actionType === 'LEAVE_DECISION')
-    return action.decision === 'approve' || action.decision === 'reject';
-  return action.actionType === 'LEAVE_CREATE' || action.actionType === 'LEAVE_CANCEL';
-}
-
-function getActionTitle(action: AgentPendingAction): string {
-  switch (action.actionType) {
-    case 'LEAVE_CANCEL': return 'Đề xuất hủy đơn nghỉ';
-    case 'LEAVE_DECISION':
-      return action.decision === 'approve' ? 'Đề xuất duyệt đơn nghỉ'
-        : action.decision === 'reject' ? 'Đề xuất từ chối đơn nghỉ' : 'Đề xuất xử lý đơn nghỉ';
-    case 'LEAVE_CREATE': return 'Đề xuất tạo đơn nghỉ';
-    default: return 'Đề xuất không hợp lệ';
-  }
-}
-
-type ActionSummaryRow = { label: string; value: string };
-
-function formatActionDate(value: string): string {
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
-}
-
-function parseActionSummary(summary: string, action: AgentPendingAction): ActionSummaryRow[] {
-  const match = summary.match(
-    /^(.*?)\s+từ\s+(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s+đến\s+(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s+\(([\d.,]+)\s+ngày làm việc\)\.\s*Lý do:\s*([\s\S]*)$/i,
-  );
-  if (!match) {
-    return [{ label: 'Chi tiết', value: summary }];
-  }
-
-  let descriptor = match[1].trim();
-  let actionLabel = 'Tạo đơn';
-  if (action.actionType === 'LEAVE_CANCEL') {
-    actionLabel = 'Hủy đơn';
-    descriptor = descriptor.replace(/^Hủy đơn\s+/i, '');
-  } else if (action.actionType === 'LEAVE_DECISION') {
-    actionLabel = action.decision === 'reject' ? 'Từ chối đơn' : 'Duyệt đơn';
-    descriptor = descriptor.replace(/^(?:Duyệt|Từ chối) đơn\s+/i, '');
-  }
-
-  const rows: ActionSummaryRow[] = [{ label: 'Thao tác', value: actionLabel }];
-  if (action.actionType === 'LEAVE_DECISION') {
-    const employeeSeparator = descriptor.lastIndexOf(' của ');
-    if (employeeSeparator > 0) {
-      rows.push({ label: 'Loại nghỉ', value: descriptor.slice(0, employeeSeparator).trim() });
-      rows.push({ label: 'Nhân viên', value: descriptor.slice(employeeSeparator + 5).trim() });
-    } else {
-      rows.push({ label: 'Đơn nghỉ', value: descriptor });
-    }
-  } else {
-    rows.push({ label: 'Loại nghỉ', value: descriptor });
-  }
-
-  rows.push({
-    label: 'Thời gian',
-    value: `${formatActionDate(match[2])} – ${formatActionDate(match[3])}`,
-  });
-  rows.push({ label: 'Số ngày làm việc', value: match[4] });
-  if (match[5].trim()) rows.push({ label: 'Lý do', value: match[5].trim() });
-  return rows;
-}
-
-function getActionConfirmLabel(action: AgentPendingAction): string {
-  switch (action.actionType) {
-    case 'LEAVE_CANCEL': return 'Xác nhận hủy đơn';
-    case 'LEAVE_DECISION':
-      return action.decision === 'approve' ? 'Xác nhận duyệt đơn'
-        : action.decision === 'reject' ? 'Xác nhận từ chối đơn' : 'Xác nhận quyết định';
-    case 'LEAVE_CREATE': return 'Xác nhận tạo đơn';
-    default: return 'Không thể xác nhận';
-  }
-}
-
-function getActionSuccessMessage(action: AgentPendingAction, verified = false): string {
-  switch (action.actionType) {
-    case 'LEAVE_CANCEL':
-      return verified ? 'Đã xác minh đơn nghỉ đã được hủy thành công.' : 'Đã hủy đơn nghỉ thành công.';
-    case 'LEAVE_DECISION':
-      if (action.decision === 'approve')
-        return verified ? 'Đã xác minh đơn nghỉ đã được duyệt thành công.' : 'Đã duyệt đơn nghỉ thành công.';
-      if (action.decision === 'reject')
-        return verified ? 'Đã xác minh đơn nghỉ đã bị từ chối.' : 'Đã từ chối đơn nghỉ thành công.';
-      return verified ? 'Đã xác minh quyết định xử lý đơn nghỉ thành công.' : 'Đã xử lý đơn nghỉ thành công.';
-    case 'LEAVE_CREATE':
-      return verified ? 'Đã xác minh đơn nghỉ được tạo thành công. Đơn đang chờ xử lý.'
-        : 'Đã tạo đơn nghỉ thành công. Đơn đang chờ xử lý.';
-    default:
-      return verified ? 'Đã xác minh đề xuất được thực hiện thành công.' : 'Đề xuất đã được thực hiện thành công.';
-  }
-}
-
-type AgentSession = {
-  agentToken: string;
-  expiresAtUtc: string;
-};
-
-function createEntryId(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : String(Date.now()) + '-' + Math.random().toString(36).slice(2);
-}
-
-function isUnknownActionOutcome(error: unknown): boolean {
-  return typeof error === 'object' &&
-    error !== null &&
-    'outcomeUnknown' in error &&
-    error.outcomeUnknown === true;
-}
-
-function formatExpiry(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'thời hạn ngắn';
-  return date.toLocaleString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    day: '2-digit',
-    month: '2-digit',
-  });
-}
 
 type LeaveRequestView = {
   leaveType: string;
@@ -151,6 +14,17 @@ type LeaveRequestView = {
   workingDays: string;
   status: string;
   reason: string;
+};
+
+type EmployeeView = {
+  code: string;
+  name: string;
+  email: string;
+  role: string;
+  hireDate: string;
+  status: string;
+  department: string;
+  manager: string;
 };
 
 type StructuredMessage = {
@@ -169,6 +43,11 @@ type StructuredMessage = {
     returnedCount: number;
     totalCount: number;
     items: LeaveRequestView[];
+  };
+  employees?: {
+    returnedCount: number;
+    totalCount: number;
+    items: EmployeeView[];
   };
 };
 
@@ -297,6 +176,137 @@ function parseLeaveRequestsMessage(lines: string[]): StructuredMessage | null {
   };
 }
 
+function parseEmployeeField(segment: string): { label: string; value: string } | null {
+  const match = segment.trim().match(/^([^:：]+)\s*[:：]\s*(.+)$/);
+  if (!match) return null;
+  return {
+    label: match[1].replace(/^\*\*|\*\*$/g, '').trim(),
+    value: match[2].replace(/^\*\*|\*\*$/g, '').trim(),
+  };
+}
+
+const EMPLOYEE_FIELD_LABELS =
+  'Mã nhân viên|Mã NV|Mã|Họ và tên|Họ tên|Tên|Email|Vai trò|Ngày vào làm|Trạng thái|Phòng ban|Quản lý trực tiếp';
+
+function splitEmployeeSegments(text: string): string[] {
+  let body = text.replace(/\*\*/g, '').trim();
+  const segments: string[] = [];
+
+  const leadingCode = body.match(
+    new RegExp(`^([A-Za-z]+\\d+[A-Za-z0-9]*)\\s*[-–—:]\\s+(?=(?:${EMPLOYEE_FIELD_LABELS})\\s*:)`, 'i'),
+  );
+  if (leadingCode) {
+    segments.push(`Mã nhân viên: ${leadingCode[1]}`);
+    body = body.slice(leadingCode[0].length);
+  }
+
+  const nameWithCode = body.match(/^([^:|]+?)\s*\(\s*(?:Mã nhân viên|Mã NV|Mã)\s*:\s*([^)]+)\)\s*(?:[|,;-]\s*)?(.*)$/i);
+  if (nameWithCode) {
+    segments.push(`Họ tên: ${nameWithCode[1].trim()}`, `Mã nhân viên: ${nameWithCode[2].trim()}`);
+    body = nameWithCode[3];
+  }
+
+  const splitter = new RegExp(`\\s*(?:\\||[-–—,;])\\s+(?=(?:${EMPLOYEE_FIELD_LABELS})\\s*:)`, 'i');
+  segments.push(...body.split(splitter).filter((segment) => segment.trim()));
+  return segments;
+}
+
+function parseManagedEmployeesMessage(lines: string[]): StructuredMessage | null {
+  const titleIndex = lines.findIndex((line) =>
+    /^#*\s*\*\*Danh sách nhân viên|^#*\s*Danh sách nhân viên/i.test(line));
+  if (titleIndex < 0) return null;
+
+  const title = lines[titleIndex]
+    .replace(/^#*\s*/, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/Hiển thị\s*\d+\s*\/\s*\d+\s*nhân viên/i, '')
+    .replace(/[\s:]+$/, '')
+    .trim();
+
+  const countLine = lines.find((line) =>
+    /(?:Số nhân viên trả về\s*:?|Hiển thị)\s*\d+\s*\/\s*\d+/i.test(line));
+  const countMatch = countLine?.match(/(?:Số nhân viên trả về\s*:?|Hiển thị)\s*(\d+)\s*\/\s*(\d+)/i);
+  const returnedCount = Number(countMatch?.[1] ?? 0);
+  const totalCount = Number(countMatch?.[2] ?? returnedCount);
+
+  const employees: EmployeeView[] = [];
+  let current: EmployeeView | null = null;
+  for (const line of lines.slice(titleIndex + 1)) {
+    if (/^\*\*Số nhân viên trả về\s*:/i.test(line)) continue;
+    const bulletMatch = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+    const bareEmployeeLine = !bulletMatch &&
+      new RegExp(`^[A-Za-z]+\\d+\\S*\\s*[-–—:]\\s+(?:${EMPLOYEE_FIELD_LABELS})\\s*:`, 'i').test(line);
+    const itemText = bulletMatch?.[1] ?? (bareEmployeeLine ? line : null);
+    if (!itemText) continue;
+
+    const segments = splitEmployeeSegments(itemText);
+    const fields = segments
+      .map(parseEmployeeField)
+      .filter((field): field is { label: string; value: string } => field !== null);
+
+    if (fields.length === 0) continue;
+    const codeField = fields.find((field) =>
+      /mã\s*(nhân viên)?|code/i.test(field.label));
+    const nameField = fields.find((field) =>
+      /họ\s*(và tên|tên)|tên|name/i.test(field.label));
+
+    if (codeField || nameField) {
+      if (current &&
+          (fields.length === 1 || (codeField && current.code !== '')) &&
+          !nameField) {
+        for (const field of fields) {
+          if (/họ\s*(và tên|tên)|tên|name/i.test(field.label)) current.name = field.value;
+          if (/email/i.test(field.label)) current.email = field.value;
+          if (/vai trò|role/i.test(field.label)) current.role = field.value;
+          if (/ngày vào làm|hire/i.test(field.label)) current.hireDate = field.value;
+          if (/trạng thái|status/i.test(field.label)) current.status = field.value;
+          if (/phòng ban|department/i.test(field.label)) current.department = field.value;
+          if (/quản lý trực tiếp|manager/i.test(field.label)) current.manager = field.value;
+        }
+        continue;
+      }
+
+      const record: EmployeeView = {
+        code: '',
+        name: '',
+        email: '',
+        role: '',
+        hireDate: '',
+        status: '',
+        department: '',
+        manager: '',
+      };
+      for (const field of fields) {
+        if (/mã\s*(nhân viên)?|code/i.test(field.label)) record.code = field.value;
+        if (/họ\s*(và tên|tên)|tên|name/i.test(field.label)) record.name = field.value;
+        if (/email/i.test(field.label)) record.email = field.value;
+        if (/vai trò|role/i.test(field.label)) record.role = field.value;
+        if (/ngày vào làm|hire/i.test(field.label)) record.hireDate = field.value;
+        if (/trạng thái|status/i.test(field.label)) record.status = field.value;
+        if (/phòng ban|department/i.test(field.label)) record.department = field.value;
+        if (/quản lý trực tiếp|manager/i.test(field.label)) record.manager = field.value;
+      }
+      if (record.code || record.name) {
+        employees.push(record);
+        current = record;
+      }
+    }
+  }
+
+  if (employees.length === 0) return null;
+  return {
+    title,
+    rows: [],
+    items: [],
+    notes: [],
+    employees: {
+      returnedCount: returnedCount || employees.length,
+      totalCount: totalCount || employees.length,
+      items: employees,
+    },
+  };
+}
+
 function parseStructuredMessage(content: string): StructuredMessage | null {
   const leaveBalance = parseLeaveBalanceMessage(content);
   if (leaveBalance) return leaveBalance;
@@ -306,6 +316,9 @@ function parseStructuredMessage(content: string): StructuredMessage | null {
 
   const leaveRequests = parseLeaveRequestsMessage(lines);
   if (leaveRequests) return leaveRequests;
+
+  const managedEmployees = parseManagedEmployeesMessage(lines);
+  if (managedEmployees) return managedEmployees;
 
   const titleMatch = lines[0].match(/^\*\*(.+?)\*\*(?:\s*[-–—:]\s*(.+))?$/)
     ?? lines[0].match(/^#{1,3}\s+(.+)$/);
@@ -534,6 +547,47 @@ function AssistantMessage({ content }: { content: string }) {
           )}
         </section>
       )}
+      {structured.employees && (
+        <section className="agent-result-employees" aria-label="Danh sách nhân viên">
+          <div className="agent-result-employees-heading">
+            <strong>
+              Hiển thị {structured.employees.returnedCount}/{structured.employees.totalCount} nhân viên
+            </strong>
+          </div>
+          <div className="agent-result-employee-list">
+            {structured.employees.items.map((employee, index) => (
+              <article className="agent-result-employee" key={employee.code || employee.name || index}>
+                <header>
+                  <div className="agent-result-employee-avatar">
+                    {(employee.name || employee.code || '?').charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <strong>{employee.name || 'Chưa có tên'}</strong>
+                    {employee.code && <span>{employee.code}</span>}
+                  </div>
+                  {employee.status && (
+                    <span className={'agent-result-employee-status ' + (employee.status === 'Đang hoạt động' ? 'is-active' : '')}>
+                      {employee.status}
+                    </span>
+                  )}
+                </header>
+                <dl>
+                  {employee.email && <div><dt>Email</dt><dd>{employee.email}</dd></div>}
+                  {employee.role && <div><dt>Vai trò</dt><dd>{employee.role}</dd></div>}
+                  {employee.department && <div><dt>Phòng ban</dt><dd>{employee.department}</dd></div>}
+                  {employee.manager && <div><dt>Quản lý trực tiếp</dt><dd>{employee.manager}</dd></div>}
+                  {employee.hireDate && <div><dt>Ngày vào làm</dt><dd>{employee.hireDate}</dd></div>}
+                </dl>
+              </article>
+            ))}
+          </div>
+          {structured.employees.returnedCount < structured.employees.totalCount && (
+            <p className="agent-result-employee-more">
+              Danh sách còn nhiều nhân viên. Hãy thêm tên/mã, vai trò, phòng ban hoặc trạng thái để lọc bớt.
+            </p>
+          )}
+        </section>
+      )}
       {structured.table && (
         <div className="agent-result-card-table-wrap">
           <table className="agent-result-card-table" aria-label={structured.table.ariaLabel}>
@@ -568,198 +622,26 @@ function AssistantMessage({ content }: { content: string }) {
 }
 
 export function AgentChatWidget() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [entries, setEntries] = useState<ChatEntry[]>([]);
-  const [isSending, setIsSending] = useState(false);
-  const [actingEntryId, setActingEntryId] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [hasUnread, setHasUnread] = useState(false);
-  const sessionRef = useRef<AgentSession | null>(null);
-  const isOpenRef = useRef(isOpen);
-  const transcriptRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-
-  useEffect(() => {
-    isOpenRef.current = isOpen;
-    if (isOpen) {
-      setHasUnread(false);
-      inputRef.current?.focus();
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    transcriptRef.current?.scrollTo?.({
-      top: transcriptRef.current.scrollHeight,
-      behavior: 'smooth',
-    });
-  }, [entries, isSending, isOpen]);
-
-  useEffect(() => {
-    const clearAgentSession = () => {
-      sessionRef.current = null;
-    };
-    window.addEventListener('auth:session-expired', clearAgentSession);
-    return () => window.removeEventListener('auth:session-expired', clearAgentSession);
-  }, []);
-
-
-  async function getAgentToken(): Promise<string> {
-    const current = sessionRef.current;
-    if (current && new Date(current.expiresAtUtc).getTime() > Date.now() + 30000) {
-      return current.agentToken;
-    }
-
-    sessionRef.current = null;
-    const session = await createAgentSession();
-    sessionRef.current = {
-      agentToken: session.agentToken,
-      expiresAtUtc: session.expiresAtUtc,
-    };
-    return session.agentToken;
-  }
-
-  async function submitMessage(value: string) {
-    const content = value.trim();
-    if (!content || isSending || content.length > 2000) return;
-
-    const userEntry: ChatEntry = { id: createEntryId(), role: 'user', content };
-    const conversation = [...entries, userEntry];
-    setEntries(conversation);
-    setDraft('');
-    setErrorMessage(null);
-    setIsSending(true);
-
-    try {
-      const agentToken = await getAgentToken();
-      const requestMessages: AgentChatMessage[] = conversation
-        .slice(-20)
-        .map(({ role, content: messageContent }) => ({ role, content: messageContent }));
-      const response = await sendAgentChat(agentToken, requestMessages);
-      const assistantEntry: ChatEntry = {
-        id: createEntryId(),
-        role: 'assistant',
-        content: response.text,
-        pendingAction: response.status === 'awaiting_confirmation'
-          ? response.pendingAction ?? undefined
-          : undefined,
-        actionState: response.status === 'awaiting_confirmation' && response.pendingAction
-          ? 'pending'
-          : undefined,
-      };
-      setEntries((current) => [...current, assistantEntry]);
-      if (!isOpenRef.current) setHasUnread(true);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Không thể kết nối trợ lý.');
-    } finally {
-      setIsSending(false);
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    await submitMessage(draft);
-  }
-
-  function handleInputKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      void submitMessage(draft);
-    }
-  }
-
-  async function handleConfirm(entry: ChatEntry) {
-    if (!entry.pendingAction || !isSupportedPendingAction(entry.pendingAction) ||
-        entry.actionState !== 'pending' || actingEntryId) return;
-    setActingEntryId(entry.id);
-    setErrorMessage(null);
-    setEntries((current) => current.map((item) =>
-      item.id === entry.id ? { ...item, actionState: 'processing' } : item));
-
-    let confirmed = false;
-    try {
-      const agentToken = await getAgentToken();
-      await confirmAgentAction(agentToken, entry.pendingAction.id);
-      confirmed = true;
-      await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = getActionSuccessMessage(entry.pendingAction);
-      setEntries((current) => current.map((item) => item.id === entry.id
-        ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
-        : item));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Không thể thực hiện đề xuất.';
-      const outcomeUnknown = isUnknownActionOutcome(error);
-      setEntries((current) => current.map((item) => item.id === entry.id
-        ? {
-            ...item,
-            actionState: outcomeUnknown ? 'unknown' : 'failed',
-            actionConfirmed: confirmed,
-          }
-        : item));
-      setErrorMessage(outcomeUnknown
-        ? message + ' Kết quả chưa xác định; hãy đối soát lại chính đề xuất này.'
-        : message);
-    } finally {
-      setActingEntryId(null);
-    }
-  }
-
-  async function handleRetry(entry: ChatEntry) {
-    if (!entry.pendingAction || !isSupportedPendingAction(entry.pendingAction) ||
-        entry.actionState !== 'unknown' || actingEntryId) return;
-    setActingEntryId(entry.id);
-    setErrorMessage(null);
-    setEntries((current) => current.map((item) =>
-      item.id === entry.id ? { ...item, actionState: 'processing' } : item));
-
-    let confirmed = entry.actionConfirmed === true;
-    try {
-      const agentToken = await getAgentToken();
-      // Nếu lần xác nhận trước bị timeout, HR có thể đã ghi nhận Confirmed.
-      // Endpoint confirm idempotent nên gọi lại chỉ xác nhận cùng action, không tạo action mới.
-      if (!confirmed) {
-        await confirmAgentAction(agentToken, entry.pendingAction.id);
-        confirmed = true;
-      }
-      await executeAgentAction(agentToken, entry.pendingAction.id);
-      const resultText = getActionSuccessMessage(entry.pendingAction, true);
-      setEntries((current) => current.map((item) => item.id === entry.id
-        ? { ...item, actionState: 'succeeded' as const, actionConfirmed: true, actionResult: resultText }
-        : item));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Chưa thể xác minh kết quả thực hiện.';
-      const outcomeUnknown = isUnknownActionOutcome(error);
-      setEntries((current) => current.map((item) => item.id === entry.id
-        ? {
-            ...item,
-            actionState: outcomeUnknown ? 'unknown' as const : 'failed' as const,
-            actionConfirmed: confirmed,
-          }
-        : item));
-      setErrorMessage(outcomeUnknown
-        ? message + ' Có thể thử đối soát lại bằng chính đề xuất này; không tạo đề xuất mới.'
-        : message);
-    } finally {
-      setActingEntryId(null);
-    }
-  }
-
-  async function handleCancel(entry: ChatEntry) {
-    if (!entry.pendingAction || entry.actionState !== 'pending' || actingEntryId) return;
-    setActingEntryId(entry.id);
-    setErrorMessage(null);
-    try {
-      const agentToken = await getAgentToken();
-      await cancelAgentAction(agentToken, entry.pendingAction.id);
-      setEntries((current) => current.map((item) => item.id === entry.id
-        ? { ...item, actionState: 'cancelled' }
-        : item));
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Không thể hủy đề xuất.');
-    } finally {
-      setActingEntryId(null);
-    }
-  }
+  const {
+    isOpen,
+    setIsOpen,
+    draft,
+    setDraft,
+    entries,
+    isSending,
+    actingEntryId,
+    errorMessage,
+    retryLastMessage,
+    hasUnread,
+    transcriptRef,
+    inputRef,
+    submitMessage,
+    handleSubmit,
+    handleInputKeyDown,
+    handleConfirm,
+    handleRetry,
+    handleCancel,
+  } = useAgentChat();
 
   return (
     <div className="agent-chat-widget">
@@ -818,72 +700,13 @@ export function AgentChatWidget() {
                     ? <AssistantMessage content={entry.content} />
                     : <div className="agent-chat-bubble">{entry.content}</div>}
                   {entry.pendingAction && (
-                    <section
-                      className="agent-action-card agent-chat-result-card"
-                      role="group"
-                      aria-label={getActionTitle(entry.pendingAction)}
-                    >
-                      <header className="agent-action-card-title agent-result-card-heading">
-                        <CalendarDays size={16} />
-                        <strong>{getActionTitle(entry.pendingAction)}</strong>
-                      </header>
-                      <dl className="agent-result-card-rows">
-                        {parseActionSummary(entry.pendingAction.summary, entry.pendingAction).map((row, index) => (
-                          <div className="agent-result-card-row" key={row.label + '-' + index}>
-                            <dt>{row.label}</dt>
-                            <dd>{row.value}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                      <small className="agent-action-expiry">Đề xuất hết hạn lúc {formatExpiry(entry.pendingAction.expiresAtUtc)}</small>
-                      {entry.actionState === 'pending' && (
-                        <div className="agent-action-buttons">
-                          <button
-                            type="button"
-                            className="agent-action-confirm"
-                            disabled={actingEntryId !== null || !isSupportedPendingAction(entry.pendingAction)}
-                            onClick={() => void handleConfirm(entry)}
-                          >
-                            <Check size={15} /> {getActionConfirmLabel(entry.pendingAction)}
-                          </button>
-                          <button
-                            type="button"
-                            className="agent-action-cancel"
-                            disabled={actingEntryId !== null}
-                            onClick={() => void handleCancel(entry)}
-                          >
-                            Bỏ đề xuất
-                          </button>
-                        </div>
-                      )}
-                      {entry.actionState === 'processing' && (
-                        <div className="agent-action-status"><LoaderCircle size={15} /> Đang thực hiện...</div>
-                      )}
-                      {entry.actionState === 'succeeded' && (
-                        <div className="agent-action-status is-success"><CheckCircle2 size={15} /> {entry.actionResult}</div>
-                      )}
-                      {entry.actionState === 'cancelled' && (
-                        <div className="agent-action-status"><XCircle size={15} /> Đã hủy đề xuất</div>
-                      )}
-                      {entry.actionState === 'failed' && (
-                        <div className="agent-action-status is-error"><XCircle size={15} /> Không thể xác nhận đề xuất</div>
-                      )}
-                      {entry.actionState === 'unknown' && (
-                        <>
-                          <div className="agent-action-status is-warning"><XCircle size={15} /> Chưa xác định kết quả thực hiện</div>
-                          <div className="agent-action-buttons">
-                            <button
-                              type="button"
-                              className="agent-action-confirm"
-                              disabled={actingEntryId !== null}
-                              onClick={() => void handleRetry(entry)}
-                            >
-                              <Check size={15} /> Thử đối soát lại
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </section>
+                    <AgentActionCard
+                      entry={entry}
+                      actingEntryId={actingEntryId}
+                      onConfirm={(item) => void handleConfirm(item)}
+                      onRetry={(item) => void handleRetry(item)}
+                      onCancel={(item) => void handleCancel(item)}
+                    />
                   )}
                 </div>
               </article>
@@ -896,7 +719,14 @@ export function AgentChatWidget() {
             )}
           </div>
 
-          {errorMessage && <div className="agent-chat-error" role="alert">{errorMessage}</div>}
+          {errorMessage && (
+            <div className="agent-chat-error" role="alert">
+              <span>{errorMessage}</span>
+              <button type="button" onClick={() => void retryLastMessage()}>
+                Thử lại
+              </button>
+            </div>
+          )}
 
           <form className="agent-chat-compose" onSubmit={handleSubmit}>
             <textarea
