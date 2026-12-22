@@ -1,6 +1,6 @@
 # Thiết kế tích hợp Agent — implementation hiện tại
 
-**Trạng thái source:** Agent HR Leave đã được tích hợp vào master qua PR #31, squash commit 645f925e8ec65fd20800b478a6ea6cf58a6ab79a ngày 10/12/2026. Tài liệu mô tả implementation đã merge; không phải xác nhận triển khai production.
+**Trạng thái source:** Agent HR Leave đã được tích hợp vào master qua PR #31, squash commit 645f925e8ec65fd20800b478a6ea6cf58a6ab79a ngày 10/12/2026. Tài liệu mô tả implementation đã merge; các thay đổi MCP cache, downstream split và memory prompt sau đó vẫn cần được ghi ngày/source SHA khi chạy regression tiếp theo.
 
 **Kiểm thử:** Bằng chứng lịch sử: Agent Service đạt 282/282 tests trên SHA b1a8a709648c0773d4fe82e7ea0d99e208055e24; HR Service đạt 245/245 và Leave Service đạt 182/182 trên SHA a8e7b24013a0ea331ac8ad7965fbe3fccea0e794. Đây là kết quả của các lượt chạy riêng cho bản trước đó, không phải full regression cho source hiện tại. Khi cập nhật source, chạy lại từng solution trên cùng checkout, ghi SHA và lưu kết quả test/TRX.
 
@@ -238,7 +238,7 @@ Các mục dưới đây là **bằng chứng mức code/test và mã trạng th
 
 `AgentDownstreamClient` chuyển tiếp Bearer token của request hiện tại tới API nghiệp vụ. Để so sánh MCP với gọi API trực tiếp, cần dùng **cùng Agent JWT** (`aud=agent`, `token_use=agent`) và cùng downstream route/parameters; gọi bằng Human access token không phải phép so sánh hợp lệ vì các Agent routes yêu cầu Agent token.
 
-**Còn thiếu để hoàn tất B1:** repository chưa lưu request/response log, status code quan sát thực tế hoặc ảnh Network cho ba kịch bản; chưa có bảng đối chiếu HTTP trực tiếp và kết quả gọi qua MCP trên cùng token. Cần chạy thủ công, lưu ngày, source SHA, grants, route, status, correlation ID và hai kết quả cạnh nhau trước khi ghi là đã nghiệm thu.
+**Trạng thái hiện tại:** MCP cache session/tool đã được triển khai theo hash Bearer và TTL 5 phút. Redis chat limiter đã có in-memory degraded fallback. Tài liệu hiện trạng vẫn cần evidence live mới (request/response log, status code, Network capture, SHA source) để ghi là nghiệm thu production.
 
 | Nhóm | Nội dung cần xác minh |
 |---|---|

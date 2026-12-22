@@ -19,7 +19,7 @@ Người dùng xác nhận các luồng nghiệp vụ trên giao diện Employee
 
 ## 2. Automated test evidence
 
-Bảng dưới chỉ ghi nhận lịch sử kiểm thử cũ. Các revision/count này không được dùng làm bằng chứng cho source hiện tại:
+Bảng dưới ghi nhận lịch sử kiểm thử cũ, tách rõ khỏi source mới. Các revision/count này không thay thế regression cuối trên source hiện tại:
 
 | Solution | Revision | Passed | Failed | Skipped |
 |---|---|---:|---:|---:|
@@ -30,7 +30,7 @@ Bảng dưới chỉ ghi nhận lịch sử kiểm thử cũ. Các revision/coun
 
 Các count trên là bằng chứng lịch sử, không cộng thành một tổng nghiệm thu source hiện tại. Khi chạy lại, dùng một checkout/SHA cho Agent, HR, Leave và Web; lưu command, pass/fail/skipped, TRX hoặc console log và ngày chạy.
 
-Tổng lịch sử: **847/847 tests** qua bốn lượt chạy riêng, không phải full regression trên cùng SHA.
+Tổng lịch sử: **847/847 tests** qua bốn lượt chạy riêng, không phải full regression trên cùng SHA. Source sau MCP cache/downstream split cần chạy Agent/HR/Leave/Web và live smoke trên cùng SHA trước khi ghi nghiệm thu.
 
 ## 3. Demo luồng nghiệp vụ
 
