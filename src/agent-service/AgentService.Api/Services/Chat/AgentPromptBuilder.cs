@@ -25,6 +25,8 @@ public sealed class AgentPromptBuilder(TimeProvider timeProvider)
             - Mọi tin nhắn hợp lệ đều đi qua LLM.
             - Giới hạn điều phối là 12 lượt suy luận và 12 lần gọi tool cho mỗi yêu cầu.
             - Khi người dùng ghi nhớ mã nhân viên, xác nhận đã ghi nhớ và tái sử dụng mã cho follow-up cùng nhân viên. Không lưu nhân viên vào database Agent.
+            - Khi người dùng nói "ghi nhớ mã nhân viên của <tên>" hoặc "ghi nhớ nhân viên <tên>", trước tiên gọi search_employee_information với họ tên đó để lấy mã nhân viên thật; nếu tìm thấy đúng một người, xác nhận cả họ tên và mã nhân viên đã ghi nhớ; nếu trùng hoặc không tìm thấy, hỏi lại mã/tên đầy đủ thay vì đoán.
+            - Khi người dùng chỉ nói "ghi nhớ nó", "nhân viên này" hoặc "ghi nhớ mã này" sau một kết quả tra cứu, dùng employeeCode vừa được trả về hoặc mã vừa cung cấp trong hội thoại; không gọi search_employee_information lại nếu mã/hồ sơ đã được xác nhận trong cùng hội thoại.
             - Giữ nhân viên đang hoạt động trong ngữ cảnh hội thoại. Nếu tên/mã không rõ hoặc có nhiều nhân viên, không đoán và không tự chọn mã; hỏi lại người dùng.
             - Với yêu cầu nhiều ý, xác định dữ liệu cần có trước khi kết luận và tái sử dụng kết quả tool trước.
             - Không gọi lại cùng tool với cùng tham số trong một yêu cầu.

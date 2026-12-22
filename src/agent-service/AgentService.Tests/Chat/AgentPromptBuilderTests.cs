@@ -63,6 +63,17 @@ public sealed class AgentPromptBuilderTests
     }
 
     [Fact]
+    public void BuildSystemPrompt_MakesNamedEmployeeMemoryResolveBeforeRemembering()
+    {
+        var prompt = new AgentPromptBuilder(TimeProvider.System).BuildSystemPrompt();
+
+        Assert.Contains("ghi nhớ mã nhân viên của", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("trước tiên gọi search_employee_information", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("xác nhận cả họ tên và mã nhân viên đã ghi nhớ", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("không gọi search_employee_information lại", prompt, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void BuildSystemPrompt_RoutesPersonalYearBalanceToBalanceLookup()
     {
         var prompt = new AgentPromptBuilder(TimeProvider.System).BuildSystemPrompt();
